@@ -9,6 +9,7 @@ export function animate(art, initial, reduced) {
   const weights = palettes.map((_, i) => Number(i === initial))
   const angles = new Float32Array(3)
   let target = initial
+  let paused = false
   let frame,
     previous = 0,
     time = 0,
@@ -25,6 +26,7 @@ export function animate(art, initial, reduced) {
   let slowFrames = 0
 
   function resize() {
+    if (paused) art.classList.remove('ready')
     renderer.resize(Math.min(1440, art.clientWidth * resolution))
   }
 
@@ -57,10 +59,10 @@ export function animate(art, initial, reduced) {
 
   function sync() {
     cancelAnimationFrame(frame)
-    if (!lost && active && !reduced.matches && !document.hidden) {
+    if (!lost && active && !paused && !reduced.matches && !document.hidden) {
       previous = performance.now()
       frame = requestAnimationFrame(draw)
-    } else {
+    } else if (!paused || lost || reduced.matches) {
       art.classList.remove('ready')
     }
   }
@@ -76,6 +78,7 @@ export function animate(art, initial, reduced) {
     sync()
   })
   canvas.addEventListener('pointerdown', (e) => {
+    if (paused || !e.isPrimary) return
     anchor = { left: e.clientX, angle: turn }
     canvas.setPointerCapture(e.pointerId)
   })
@@ -93,7 +96,13 @@ export function animate(art, initial, reduced) {
     x = y = 0
   })
   return {
+    setPaused(value) {
+      if (paused === value) return
+      paused = value
+      sync()
+    },
     change(next) {
+      if (paused) art.classList.remove('ready')
       if (target !== next) turn += 0.7
       target = next
     },

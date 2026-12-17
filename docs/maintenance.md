@@ -1,34 +1,43 @@
 # 站点维护
 
-## 修改文案和导航
+## 页面与导航
 
-1. 首个产品发布时，在 `index.html` 中替换 `#products .upcoming`。保留 `id="products"`，它同时被导航和首屏按钮引用。把新样式放进 `src/home/home.css`。
-2. 中英文文案放在同一文本元素。元素正文是中文，`data-en` 是英文。带图标的链接应把翻译放在独立的 `span` 上，因为翻译逻辑会替换文本。无文字的按钮同时设置 `aria-label` 与 `data-label`。
-3. 在 `src/shared` 修改共享头尾。Vite 在构建阶段展开 HTML 引用。增加页面时，把 HTML 文件加入 `vite.config.js` 的构建入口并补充导航及独立的 canonical 地址。
-4. `src/shared/site.js` 将语言和明暗偏好存入浏览器本地的 `alicebyte` 项。禁用存储时，单页切换仍可用。
+- `src/shared/pages.js` 同时决定静态构建入口与全站导航。新增顶级页面时，在根目录增加对应的 HTML 文件，填写规范网址、标题、描述，在注册表增加路径和中英文名称。导航的当前项在构建时生成。
+- `vite.config.js` 将共享 head、header、footer 和主题样式写入 HTML。顶栏随内容滚动。首页首屏和顶栏共用背景，只有首页用负下边距让渐变铺到顶部。小屏菜单仅在点开时覆盖页面。
+- 首页保留旧书签 `/#products` 和 `/#about`，由 `src/home/home.js` 跳转到独立页面。
+- 中文正文与 `data-en` 放在同一个纯文本元素。包含图标的链接用单独的 span 包裹文案。无可见文本的按钮使用 `aria-label` 和 `data-label`。
+- 添加页面后检查中英文与 320px 宽度，更新测试和 README。构建插件依赖的文件修改后若未热更新，重启开发服务。
 
-## 品牌和字体
+## 产品接入
 
-使用 AliceByte B Forum Brand Kit 的 `01_Logos` 目录。导航和页脚用 Horizontal，关于区用 Primary，深色主题使用各自的 White 版。花饰原稿 AliceByte_Aster_Color.svg 在站内名为 `aster.svg`。Forum 字标已转为曲线，不依赖在线字体。原稿不经过轮廓简化或自动描摹。每次更新素材后同时检查彩色与反白版本。确认新稿后可运行 `shasum -a 256 public/brand/*.svg > design/brand.sha256` 更新基线。
+在 `src/products/catalog.js` 的 categories 中按展示顺序添加分组。下面是数据结构示意，实际接入时替换中英文名称与路径。
 
-首页大标题使用 Manrope，英文界面使用 DM Sans，中文使用 Noto Sans SC。共享 head 中的 Google Fonts 请求异步加载，在字体可用前由系统字体显示文本。浏览器会访问 fonts.googleapis.com 和 fonts.gstatic.com。构建脚本 `scripts/google-fonts.js` 只从公开页面和固定色板文案提取汉字并去重，控制字体体积。若新增了动态中文来源，请同步更新字符来源。请求过长时回退到 Google 提供的标准字体分片。
+```js
+{
+  zh: '分类名',
+  en: 'Category',
+  products: [{ zh: '产品名', en: 'Product name', href: '/example' }]
+}
+```
 
-## 色板
+渲染函数会转义文本、忽略空分类并检查链接，只接受站内绝对路径或 HTTPS 地址。产品详情需先有可访问的页面，目录本身不生成详情。全部分类为空时保留占位。正式上架时检查产品页链接与键盘焦点，运行目录单元测试。
 
-- `src/palette/colors.js` 是颜色名称和数值的来源。每行按英文名、中文名和六位大写 HEX 排列，不带井号。英文名同时决定导出的键名。修改后验证导出文件中的键是否保持兼容。
-- 紫菀前四项来自品牌原稿。玫瑰与抹茶是本站扩展配色。可以分享 `/color#aster`、`/color#rose` 或 `/color#matcha`。
-- 前景和背景初始选用第 1、4 项。色带取第 6、7、8、3 项。调换顺序时检查 `src/home/home.js` 和 `src/palette/page.js`。
-- `values.js` 独立计算色值与不透明 sRGB 对比度。等级由未舍入的比值判断。复制遵循当前显示格式，CSS 与 JSON 统一导出原始 HEX。
-- 当前三种材质对应着色器的三个权重。增加新主题时同步改动材质权重、首页渐变、主题按钮和静帧生成脚本。给新主题增加测试。
+## 品牌与排版
 
-## 立体紫菀
+品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。页头使用彩色 Emblem 和按明暗切换的 Forum 矢量字标。页脚只显示版权与回顶按钮。色板中更换颜色仅作用于页面内的预览副本，原稿保持不变。确认更换品牌资产后再更新 `design/brand.sha256`。原版字体和授权保存在 design，不参与发布。
 
-`petal.vert` 生成一瓣的曲面并按实例旋转，`glass.frag` 根据视线、法线和材质权重计算亮带与边缘。网格密度位于 `renderer.js`。时间、拖动、滚动、帧间平滑和可见性由 `motion.js` 控制。离屏和切到后台时暂停绘制。连续慢帧触发降采样。
+英文主标题使用 Newsreader，光学尺寸 48、字重 450，首字母和 y、t 间距单独校正。中文品牌名使用 Noto Serif SC。导航和正文使用 DM Sans 与 Noto Sans SC，内页标题使用 Manrope。首页标题通过 Google Fonts 的 text 参数按需请求，改字时同步调整 index.html。构建脚本 scripts/google-fonts.js 从公开模板和固定文案抽取汉字，超出长度预算时回退到标准字体分片。CDN 不可达时使用系统字体。
 
-修改几何或材质后运行 `npm run posters`，检查透明背景、浅色与深色边缘、三组配色和首帧方向。静帧来自同一着色器。省流模式、减少动态效果、WebGL 不可用或上下文丢失时页面使用静帧。
+## 主题与色板
 
-## 验收范围
+- `src/palette/colors.js` 定义三套十二色原色。每项按英文名、中文名、六位大写 HEX 排列。紫菀的前四项对应爱丽丝的缎带、紫菀、金发和瓷白底色。玫瑰、抹茶是衍生配色。英文名用于导出键，前四项顺序还用于角色取色。
+- `src/palette/roles.js` 定义三套配色的明暗变体，并共享状态色。主题样式和「界面用途」导出都取自这个模块。主强调色搭配按钮文字，页面与表面搭配正文、辅助文字、链接和反馈色。边框只用于装饰性分隔。用途分组与说明在 page.js 的 roleGroups。
+- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。复制使用当前显示格式。两个视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。对比度等级按未舍入结果判断。
+- `src/shared/head.html` 在首屏恢复偏好，theme.js 保存语言、明暗、配色和暂停状态，存储键为 alicebyte。禁用本地存储时只能在当前页保持偏好。分享时可使用 `/#matcha` 或 `/color#matcha`，另可替换为 aster 或 rose。明确指定的配色会覆盖已保存的配色。
+- 增加配色时检查着色器权重、首页渐变、静帧、取色映射和测试。当前着色器按紫菀、玫瑰、抹茶的顺序混合三种材质。
 
-- `tests/colors.test.js` 校验代表性色值、对比度和三套导出数据。
-- `tests/site.mjs` 检查 Chromium 桌面和 WebKit 手机尺寸下的导航、品牌图、拖动、主题、语言、色板和文件下载。剪贴板由测试替身接收，防止覆盖真实内容。
-- `tests/fallback.mjs` 屏蔽 Google Fonts 并禁用 WebGL，在中英两种语言、两个页面和五种宽度下检查横向溢出及首屏重叠。浏览器模拟无法覆盖全部实机 GPU 和网络环境。
+## 动效与验收
+
+`src/sculpture/petal.vert` 和 glass.frag 分别定义花瓣曲面和细纹玻璃着色。renderer.js 以实例化绘制首版的 15 片花瓣。motion.js 负责鼠标倾斜、拖动、暂停、离屏停帧和慢帧降采样。修改外观后运行 `npm run posters` 检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
+
+单元测试覆盖颜色转换、主题前景对比度、目录和导出。tests/site.mjs 检查四个入口、历史书签、语言与主题持久化、移动菜单、动效和下载。tests/fallback.mjs 在字体 CDN 与 WebGL 都不可用时检查四页两种语言和五种宽度。

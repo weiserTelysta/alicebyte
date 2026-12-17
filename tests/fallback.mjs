@@ -8,10 +8,10 @@ try {
   const page = await browser.newPage({ baseURL: server.resolvedUrls.local[0] })
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
   await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
-  for (const url of ['/', '/color']) {
+  for (const url of ['/', '/color', '/products', '/about']) {
     await page.goto(url)
     await page.waitForSelector('h1')
-    await page.waitForSelector(url === '/' ? '.swatches button' : '.tile')
+    if (url === '/color') await page.waitForSelector('.tile')
     if (url === '/') {
       assert.ok(await page.isVisible('.art img'))
       assert.equal(await page.isVisible('canvas'), false)
@@ -35,7 +35,7 @@ try {
       }
     }
   }
-  console.log('CDN blocked, WebGL disabled, 20 responsive cases passed')
+  console.log('CDN blocked, WebGL disabled, 40 responsive cases passed')
 } finally {
   await browser.close()
   await server.close()

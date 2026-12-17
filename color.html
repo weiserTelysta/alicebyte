@@ -2,10 +2,10 @@
 <html lang="zh-CN">
   <head>
     <!-- include head -->
-    <title data-en="Color palettes — AliceByte">色板 — AliceByte</title>
+    <title data-en="Alice’s palette — AliceByte">爱丽丝的色板 — 绮境数语 AliceByte</title>
     <meta
       name="description"
-      content="AliceByte 的紫菀、玫瑰、抹茶三组色板。复制 HEX、RGB 和 HSL 色值，预览文字对比度，下载 CSS 或 JSON。"
+      content="用绮境数语的紫菀、玫瑰与抹茶三组色板，为爱丽丝试色。切换全站主题，复制 HEX、RGB、HSL 色值，预览文字对比度，导出 CSS 或 JSON。"
     />
     <link rel="canonical" href="https://alicebyte.com/color" />
     <link rel="stylesheet" href="/src/palette/palette.css" />
@@ -15,12 +15,40 @@
     <!-- include header -->
     <main class="wrap colors">
       <div class="palette-heading">
-        <div>
+        <div class="palette-intro">
           <p class="kicker"><i></i>AliceByte Colors</p>
-          <h1 data-en="Color palettes">色板</h1>
-          <p class="subtitle" data-en="Select a color to copy its value, or export the full palette.">
-            点击色块复制色值，或导出整套配色。
+          <h1 data-en="Alice’s palette">爱丽丝的色板</h1>
+          <p class="subtitle" aria-live="polite">
+            爱丽丝的藏蓝缎带、发间紫菀、金发和瓷白肤色，是绮境数语的四种品牌色。
           </p>
+        </div>
+        <div class="palette-portrait">
+          <img src="/brand/AliceByte_Emblem_Color.svg" width="770" height="730" alt="Alice" />
+          <svg
+            class="guides"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path d="M-3 32H29 M14 6H24L46 28.5 M94 9H62L57 14 M105 54H85L78 47" />
+          </svg>
+        </div>
+        <div class="theme-picker">
+          <div class="tabs" role="group" aria-label="全站配色" data-label="Site colors"></div>
+          <span class="applied" role="status"></span>
+        </div>
+      </div>
+      <div class="tools glass">
+        <div class="views" role="group" aria-label="色板视图" data-label="Palette view">
+          <button data-view="roles" aria-pressed="true" data-en="UI roles">界面用途</button>
+          <button data-view="colors" aria-pressed="false" data-en="Original colors">原色</button>
+        </div>
+        <p data-en="Click a swatch to copy">点击色块复制色值</p>
+        <div class="formats" role="group" aria-label="色值格式" data-label="Color format">
+          <button aria-pressed="true">HEX</button>
+          <button aria-pressed="false">RGB</button>
+          <button aria-pressed="false">HSL</button>
         </div>
         <div class="export">
           <button id="save" class="button primary" aria-expanded="false" aria-controls="downloads">
@@ -33,15 +61,23 @@
           </div>
         </div>
       </div>
-      <div class="tools">
-        <div class="tabs" role="group" aria-label="选择色板" data-label="Choose a palette"></div>
-        <div class="formats" role="group" aria-label="色值格式" data-label="Color format">
-          <button aria-pressed="true">HEX</button>
-          <button aria-pressed="false">RGB</button>
-          <button aria-pressed="false">HSL</button>
-        </div>
-      </div>
       <div class="tiles"></div>
+      <div class="action-demo">
+        <button></button>
+        <small></small>
+      </div>
+      <template id="tile-template">
+        <button class="tile">
+          <span class="paint">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="9" width="12" height="12" rx="3" />
+              <path d="M15 5.7A2.7 2.7 0 0 0 12.3 3H6a3 3 0 0 0-3 3v6.3A2.7 2.7 0 0 0 5.7 15" />
+            </svg>
+          </span>
+          <span class="tone"><b></b><small></small></span>
+          <code></code>
+        </button>
+      </template>
       <noscript>请开启 JavaScript 以使用交互式色板。<a href="/">返回首页</a></noscript>
       <section class="pairing">
         <div class="pair-controls">
@@ -59,13 +95,13 @@
               ><select id="bg"></select
             ></label>
           </div>
-          <div class="ratio">
+          <div class="ratio" aria-live="polite">
             <span data-en="Contrast">对比度</span><strong></strong><span id="readability"></span>
           </div>
         </div>
         <div class="sample">
           <b>AliceByte</b>
-          <span data-en="Independent software &amp; creative technology">独立软件与创意科技工作室</span>
+          <span>绮境数语</span>
         </div>
       </section>
       <div id="notice" role="status" aria-live="polite"></div>

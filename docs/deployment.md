@@ -20,10 +20,12 @@ npx wrangler deploy --dry-run
 npm run deploy
 npm run test:live
 curl -I https://alicebyte.com/
+curl -I https://alicebyte.com/products
 curl -I https://alicebyte.com/color
+curl -I https://alicebyte.com/about
 ```
 
-两个入口应返回 200。`/color/` 应跳转至 `/color`。未知路径返回自定义 404。验证浏览器地址栏直接打开色板，切换英文和深色模式后返回首页，核对横标和竖标。修改字体时在开发者工具核对页面实际使用的字体，必要时屏蔽 Google 域名测试回退。
+四个入口都应返回 200。`/color/` 应跳转至 `/color`。未知路径返回自定义 404。验证浏览器地址栏直接打开色板，切换英文和深色模式后返回首页，核对彩色人物、反白字标、动效与主题。修改字体时在开发者工具核对页面实际使用的字体，必要时屏蔽 Google 域名测试回退。
 
 ## 缓存
 
@@ -40,4 +42,4 @@ npx wrangler rollback <version-id> --message "Restore verified AliceByte site"
 npm run test:live
 ```
 
-回滚不会改动本地 Git 工作区。若旧版本与当前测试中的选择器不一致，使用对应提交的测试并人工核对两个页面。修复源代码并重新验收后再发布。
+回滚不会改动本地 Git 工作区。若旧版本与当前测试中的选择器不一致，使用对应提交的测试并人工核对对应页面。修复源代码并重新验收后再发布。

@@ -1,9 +1,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#fafbfe" />
+<meta name="theme-color" content="#FAFBFF" />
 <link rel="icon" href="/brand/aster.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<!-- themes -->
 <link rel="stylesheet" href="/src/shared/site.css" />
 <link
   rel="stylesheet"
@@ -15,7 +16,11 @@
 <script>
   try {
     const settings = JSON.parse(localStorage.getItem('alicebyte') || '{}')
-    if (settings.theme === 'dark') document.documentElement.dataset.theme = 'dark'
+    const root = document.documentElement
+    const allowed = __PALETTE_IDS__
+    if (settings.theme === 'dark') root.dataset.theme = 'dark'
+    if (settings.paused) root.dataset.paused = 'true'
+    if (allowed.includes(settings.palette)) root.dataset.palette = settings.palette
     if (settings.lang === 'en') document.documentElement.lang = 'en'
   } catch {}
 </script>

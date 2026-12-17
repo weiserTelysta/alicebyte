@@ -5,6 +5,10 @@ export const palettes = [
     id: 'aster',
     title: 'Aster',
     zh: '紫菀',
+    caption: {
+      zh: '爱丽丝的藏蓝缎带、发间紫菀、金发和瓷白肤色，是绮境数语的四种品牌色。',
+      en: 'Alice’s navy bow, blue aster, golden curls and porcelain skin give AliceByte its four signature colors.',
+    },
     gradient: ['#c1d9ff', '#5671ed'],
     colors: [
       ['Midnight', '午夜蓝', '19385E'],
@@ -25,6 +29,10 @@ export const palettes = [
     id: 'rose',
     title: 'Rosé',
     zh: '玫瑰',
+    caption: {
+      zh: '想象暮色落在爱丽丝的发梢。缎带染上桑葚紫，紫菀也带了几分玫瑰色。',
+      en: 'Picture Alice at sunset. Her navy ribbon turns mulberry and a hint of rose settles into the aster.',
+    },
     gradient: ['#ffe1cf', '#d37eac'],
     colors: [
       ['Mulberry', '桑葚', '39283F'],
@@ -45,6 +53,10 @@ export const palettes = [
     id: 'matcha',
     title: 'Matcha',
     zh: '抹茶',
+    caption: {
+      zh: '从一场午后茶会取色。茶叶的深浅绿，配上爱丽丝的蜂蜜色卷发和奶白瓷器。',
+      en: 'An afternoon tea palette pairing fresh tea greens with the honey tones of Alice’s hair and a milk-white cup.',
+    },
     gradient: ['#e3edab', '#759953'],
     colors: [
       ['Forest', '深林', '243F33'],

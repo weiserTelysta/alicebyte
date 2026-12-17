@@ -1,13 +1,6 @@
+import { savePreferences } from './theme.js'
 const root = document.documentElement
 export const english = () => root.lang === 'en'
-
-function savePreferences() {
-  try {
-    localStorage.setItem('alicebyte', JSON.stringify({ lang: root.lang, theme: root.dataset.theme }))
-  } catch {
-    /* Private browsing can disable storage. */
-  }
-}
 
 function translate() {
   for (const item of document.querySelectorAll('[data-en]')) {
@@ -33,6 +26,7 @@ translate()
 document.querySelector('#theme').onclick = () => {
   root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'
   savePreferences()
+  tintBrowser()
 }
 
 const menu = document.querySelector('#menu')
@@ -59,19 +53,27 @@ document.addEventListener('focusin', (e) => {
   if (!header.contains(e.target)) showMenu(false)
 })
 
-const links = document.querySelectorAll('#nav a')
-const sections = [...document.querySelectorAll('main section[id]')]
-let currentLink
-function updateNavigation() {
-  header.classList.toggle('pinned', scrollY > 16)
-  const visible = sections.filter((section) => section.getBoundingClientRect().top < innerHeight * 0.5)
-  const active = visible.length ? '/#' + visible.at(-1).id : location.pathname.replace(/\/$/, '') || '/'
-  if (active === currentLink) return
-  currentLink = active
-  links.forEach((link) => {
-    if (link.getAttribute('href') === active) link.setAttribute('aria-current', 'page')
-    else link.removeAttribute('aria-current')
-  })
+function tintBrowser() {
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root)
+    .getPropertyValue('--background')
+    .trim()
 }
-updateNavigation()
-addEventListener('scroll', updateNavigation, { passive: true })
+tintBrowser()
+document.addEventListener('palettechange', tintBrowser)
+
+// Returning from another page may restore a snapshot with stale preferences.
+addEventListener('pageshow', (event) => {
+  if (!event.persisted) return
+  try {
+    const saved = JSON.parse(localStorage.getItem('alicebyte'))
+    if (
+      saved &&
+      (saved.lang !== root.lang ||
+        saved.theme !== root.dataset.theme ||
+        saved.palette !== root.dataset.palette ||
+        saved.paused !== (root.dataset.paused === 'true'))
+    ) {
+      location.reload()
+    }
+  } catch {}
+})
