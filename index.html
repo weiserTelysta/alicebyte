@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <!-- include head -->
+    <title data-en="AliceByte — Independent Software &amp; Creative Technology">
+      AliceByte — 独立软件与创意科技工作室
+    </title>
+    <meta
+      name="description"
+      content="AliceByte 是一家独立软件与创意科技工作室，专注于软件开发、界面设计与交互体验。探索 AliceByte 的产品与色板。"
+    />
+    <link rel="canonical" href="https://alicebyte.com/" />
+    <link rel="stylesheet" href="/src/home/home.css" />
+    <script type="module" src="/src/home/home.js"></script>
+  </head>
+  <body id="top">
+    <!-- include header -->
+    <main>
+      <div class="hero" data-palette="aster">
+        <div class="wrap stage">
+          <div class="intro">
+            <p class="kicker"><i></i> Creative Technology Studio</p>
+            <h1>AliceBy<span>te</span></h1>
+            <p class="tagline" data-en="Independent software &amp; creative technology.">
+              独立软件与创意科技工作室
+            </p>
+            <div class="actions">
+              <a class="button primary" href="#products"
+                ><span data-en="Products">探索产品</span><svg class="icon"><use href="#arrow" /></svg
+              ></a>
+              <a class="button secondary" href="/color"
+                ><span data-en="Palettes">浏览色板</span><svg class="icon"><use href="#diagonal" /></svg
+              ></a>
+            </div>
+          </div>
+          <div class="art" aria-hidden="true">
+            <img width="900" height="900" src="/art/aster.webp" alt="" fetchpriority="high" />
+            <canvas></canvas>
+          </div>
+          <div class="hero-base">
+            <a href="#products" class="scroll"
+              ><svg class="icon"><use href="#arrow" /></svg> Scroll to explore</a
+            >
+            <div class="swatches" role="group" aria-label="预览配色" data-label="Preview colors">
+              <span id="current-color" aria-live="polite">Aster</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <section class="wrap products" id="products">
+        <div class="section-title">
+          <p class="kicker"><i></i> Products</p>
+          <h2 data-en="Our products">产品</h2>
+        </div>
+        <div class="upcoming">
+          <span data-en="Coming soon">敬请期待</span
+          ><img src="/brand/aster.svg" width="32" height="32" alt="" />
+        </div>
+        <a class="color-link" href="/color">
+          <div>
+            <p class="kicker">AliceByte Colors</p>
+            <h3 data-en="Explore the palettes">探索色板</h3>
+          </div>
+          <div class="spectrum" aria-hidden="true"></div>
+          <svg class="icon"><use href="#diagonal" /></svg>
+        </a>
+      </section>
+      <section class="about" id="about">
+        <div class="wrap about-inner">
+          <div class="section-title">
+            <p class="kicker"><i></i> About</p>
+            <h2 data-en="About AliceByte">关于我们</h2>
+            <p
+              class="description"
+              data-en="AliceByte is an independent studio working across software development, interface design and creative technology."
+            >
+              AliceByte 是一家独立软件与创意科技工作室，专注于软件开发、界面设计与交互体验。
+            </p>
+            <p
+              class="description"
+              data-en="Our emblem pairs Alice from Telysta with her signature aster. The flower’s fifteen petals also form the rotating sculpture on our homepage."
+            >
+              我们的标志取自 Telysta 的 Alice 和她发间的紫菀。花饰的十五片花瓣，也是首页动态造型的原型。
+            </p>
+            <a
+              class="text-link"
+              href="https://telysta.com/gallery/#alice_character_primary_01"
+              target="_blank"
+              rel="noopener"
+              ><span data-en="Visit the Telysta gallery">前往 Telysta 画廊</span
+              ><svg class="icon"><use href="#diagonal" /></svg
+            ></a>
+          </div>
+          <div class="signature">
+            <img
+              class="original"
+              src="/brand/AliceByte_Primary_Color.svg"
+              width="275"
+              height="272"
+              alt="AliceByte"
+            />
+            <img
+              class="reverse"
+              src="/brand/AliceByte_Primary_White.svg"
+              width="275"
+              height="272"
+              alt="AliceByte"
+            />
+          </div>
+        </div>
+      </section>
+    </main>
+    <!-- include footer -->
+  </body>
+</html>

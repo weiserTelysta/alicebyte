@@ -1,0 +1,6 @@
+dist
+.wrangler
+.work
+design
+public/brand
+package-lock.json

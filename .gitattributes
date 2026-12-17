@@ -1,0 +1,6 @@
+* text=auto eol=lf
+# Preserve official assets and their license byte for byte.
+public/brand/*.svg -text
+design/OFL.txt -text whitespace=-blank-at-eol
+*.ttf binary
+*.webp binary

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <!-- include head -->
+    <title data-en="Color palettes — AliceByte">色板 — AliceByte</title>
+    <meta
+      name="description"
+      content="AliceByte 的紫菀、玫瑰、抹茶三组色板。复制 HEX、RGB 和 HSL 色值，预览文字对比度，下载 CSS 或 JSON。"
+    />
+    <link rel="canonical" href="https://alicebyte.com/color" />
+    <link rel="stylesheet" href="/src/palette/palette.css" />
+    <script type="module" src="/src/palette/page.js"></script>
+  </head>
+  <body id="top">
+    <!-- include header -->
+    <main class="wrap colors">
+      <div class="palette-heading">
+        <div>
+          <p class="kicker"><i></i>AliceByte Colors</p>
+          <h1 data-en="Color palettes">色板</h1>
+          <p class="subtitle" data-en="Select a color to copy its value, or export the full palette.">
+            点击色块复制色值，或导出整套配色。
+          </p>
+        </div>
+        <div class="export">
+          <button id="save" class="button primary" aria-expanded="false" aria-controls="downloads">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
+            <span data-en="Export palette">导出色板</span>
+          </button>
+          <div id="downloads" hidden>
+            <button data-format="css"><b>CSS</b><span data-en="Variables">自定义属性</span></button>
+            <button data-format="json"><b>JSON</b><span data-en="Hex values">HEX 色值</span></button>
+          </div>
+        </div>
+      </div>
+      <div class="tools">
+        <div class="tabs" role="group" aria-label="选择色板" data-label="Choose a palette"></div>
+        <div class="formats" role="group" aria-label="色值格式" data-label="Color format">
+          <button aria-pressed="true">HEX</button>
+          <button aria-pressed="false">RGB</button>
+          <button aria-pressed="false">HSL</button>
+        </div>
+      </div>
+      <div class="tiles"></div>
+      <noscript>请开启 JavaScript 以使用交互式色板。<a href="/">返回首页</a></noscript>
+      <section class="pairing">
+        <div class="pair-controls">
+          <h2 data-en="Color pairing">配色预览</h2>
+          <div class="choose">
+            <label
+              ><span data-en="Text">文字</span
+              ><select id="fg"></select
+            ></label>
+            <button id="swap" aria-label="交换文字和背景色" data-label="Swap text and background">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M3 7h17l-5-5M21 17H4l5 5" /></svg>
+            </button>
+            <label
+              ><span data-en="Background">背景</span
+              ><select id="bg"></select
+            ></label>
+          </div>
+          <div class="ratio">
+            <span data-en="Contrast">对比度</span><strong></strong><span id="readability"></span>
+          </div>
+        </div>
+        <div class="sample">
+          <b>AliceByte</b>
+          <span data-en="Independent software &amp; creative technology">独立软件与创意科技工作室</span>
+        </div>
+      </section>
+      <div id="notice" role="status" aria-live="polite"></div>
+    </main>
+    <!-- include footer -->
+  </body>
+</html>

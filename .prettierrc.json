@@ -1,0 +1,9 @@
+{
+  "singleQuote": true,
+  "semi": false,
+  "trailingComma": "es5",
+  "printWidth": 106,
+  "overrides": [
+    { "files": "*.html", "options": { "htmlWhitespaceSensitivity": "css" } }
+  ]
+}

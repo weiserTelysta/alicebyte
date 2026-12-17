@@ -1,0 +1,53 @@
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" /></symbol>
+  <symbol id="diagonal" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+  <symbol id="globe" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9.5" />
+    <ellipse cx="12" cy="12" rx="4.3" ry="9.5" />
+    <path d="M2.5 12h19" />
+  </symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13a9 9 0 0 1-10-10A9.2 9.2 0 1 0 21 13z" /></symbol>
+  <symbol id="sun" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="4.6" />
+    <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2 2m11.6 11.6 2 2M4.2 19.8l2-2M17.8 6.2l2-2" />
+  </symbol>
+</svg>
+<header class="masthead">
+  <div class="wrap navbar">
+    <a class="brand" href="/" aria-label="AliceByte">
+      <img
+        class="original"
+        src="/brand/AliceByte_Horizontal_Color.svg"
+        width="220"
+        height="58"
+        alt="AliceByte"
+      />
+      <img
+        class="reverse"
+        src="/brand/AliceByte_Horizontal_White.svg"
+        width="220"
+        height="58"
+        alt="AliceByte"
+      />
+    </a>
+    <nav id="nav">
+      <a href="/" data-en="Home">首页</a>
+      <a href="/#products" data-en="Products">产品</a>
+      <a href="/color" data-en="Colors">色板</a>
+      <a href="/#about" data-en="About">关于我们</a>
+    </nav>
+    <div class="utilities">
+      <button id="language" aria-label="Switch to English" title="English">
+        <svg class="icon"><use href="#globe" /></svg><span data-en="中文">EN</span>
+      </button>
+      <i></i>
+      <button id="theme" aria-label="切换深浅色" data-label="Toggle theme">
+        <svg class="icon light"><use href="#moon" /></svg>
+        <svg class="icon dark"><use href="#sun" /></svg>
+      </button>
+      <button id="menu" aria-expanded="false" aria-controls="nav" aria-label="菜单" data-label="Menu">
+        <span></span>
+      </button>
+    </div>
+  </div>
+</header>
