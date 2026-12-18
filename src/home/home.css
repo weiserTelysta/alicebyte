@@ -580,7 +580,8 @@ h1 span:last-child {
 @media (max-width: 850px) {
   .feature {
     grid-template-columns: 1fr;
-    gap: 26px;
+    /* Keep the chip readout clear of the link during keyboard scrolling. */
+    gap: 52px;
   }
   .feature,
   .studio-note {
