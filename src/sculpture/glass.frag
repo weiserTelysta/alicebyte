@@ -4,6 +4,7 @@ in vec3 normal;
 in vec3 world;
 in vec3 uvw;
 uniform vec3 weights;
+uniform vec2 lamp;
 out vec4 color;
 
 float stripe(float x, float center, float width) {
@@ -15,10 +16,10 @@ vec3 studio(vec3 r) {
   float y = r.z*.7 - r.y*.3 + r.x*.65;
   vec3 c = mix(vec3(.09,.18,.54),vec3(.79,.9,1.),smoothstep(-.87,.46,x));
   c += vec3(.37,.32,.32)*stripe(x,.55,.32);
-  c += vec3(.81,.73,.60)*stripe(x,-.54,.13);
+  c += vec3(.53,.49,.43)*stripe(x,-.54,.19);
   c *= 1. - .56*stripe(y,.0,.17);
-  c += vec3(.9)*stripe(y,.24,.045);
-  c += vec3(.7)*stripe(x,-.11,.019);
+  c += vec3(.45,.48,.52)*stripe(y,.24,.089);
+  c += vec3(.29)*stripe(x,-.11,.06);
   c += vec3(.75,.48,.25)*stripe(y,-.73,.16);
   return c;
 }
@@ -27,29 +28,38 @@ void main() {
   vec3 eye = normalize(vec3(-world.xy*.12,1.));
   if(dot(n,eye)<0.) n = -n;
   vec3 r = reflect(-eye,n);
+  r.xy += lamp * .13;
   float facing = max(dot(n,eye),0.);
   float t = uvw.x;
   float v = uvw.y;
   float f = pow(1.-facing,2.);
   float band = v*.66 + .54*t - .48*world.x + .42*world.y;
   float glow = smoothstep(-.36,.82,band);
-  vec3 base = mix(vec3(.13,.24,.87),vec3(.82,.91,1.),glow);
+  vec3 base = mix(vec3(.18,.29,.73),vec3(.82,.91,1.),glow);
   base = mix(base,vec3(.33,.68,1.),.82*stripe(band,.20,.27));
   base = mix(base,vec3(.67,.56,.99),.65*stripe(band,.7,.24));
   base = mix(base,vec3(1.,.81,.72),.72*stripe(band,.99,.14));
   base *= .42+.58*smoothstep(-.18,.65,t);
-  vec3 c = mix(base,studio(r),.14+.36*f);
+  vec3 c = mix(base,studio(r),.15+.29*f);
   float edge = abs(v);
-  c = mix(c,vec3(.96,.95,1.),.58*stripe(edge,.912,.067));
-  c = mix(c,vec3(.15,.24,.68),.72*smoothstep(.972,1.,edge));
-  c += vec3(.45)*stripe(facing,.30,.039);
-  c += vec3(.4)*stripe(t,.985,.008);
-  c += vec3(.55)*stripe(edge,.979,.008);
+  c = mix(c,vec3(.96,.95,1.),.31*stripe(edge,.893,.11));
+  c = mix(c,vec3(.15,.24,.68),.37*smoothstep(.95,1.,edge));
+  c += vec3(.14)*stripe(facing,.30,.089);
+  c += vec3(.16)*stripe(t,.982,.022);
+  c += vec3(.23)*stripe(edge,.976,.016);
   c += vec3(.07,.05,.02)*smoothstep(.7,1.,t);
   float lines = (v*.8+.05*sin(5.*t))*93.;
-  c += vec3(.059)*(cos(lines)+.26*sin(lines*2.))*(1.-smoothstep(.8,2.5,fwidth(lines)));
-  vec3 rose = vec3(c.b, .74*c.g+.26*c.r, c.r*.54+c.b*.46);
+  c += vec3(.038)*(cos(lines)+.26*sin(lines*2.))*(1.-smoothstep(.8,2.5,fwidth(lines)));
+  vec3 rose = vec3(c.b, .74*c.g+.26*c.r, c.r*.72+c.b*.28);
   vec3 matcha = vec3(.57*c.g+.36*c.b+.07*c.r, .62*c.b+.38*c.g, .5*c.r+.47*c.g+.03*c.b);
   c = weights.x*c + weights.y*rose + weights.z*matcha;
+  // A pearly grazing tint, with broad backlighting near the thin tips.
+  vec3 film = cos(vec3(0.,2.1,4.2)+8.*facing+3.2*t+1.9*r.y);
+  c += film*(.022+.034*f);
+  float scatter = smoothstep(.3,1.,t)*(.5+.5*dot(n,normalize(vec3(-.6,.65,.5))));
+  c = mix(c,vec3(.96,.94,1.),.055+.14*scatter);
+  // Soft shoulder prevents specular strips clipping to white.
+  vec3 peaks = max(c-.78,vec3(0.));
+  c = min(c,vec3(.78))+.225*(1.-exp(-peaks*4.44));
   color = vec4(c,1.);
 }

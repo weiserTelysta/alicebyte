@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 import { preview } from 'vite'
 import { palettes } from '../src/palette/colors.js'
-import { serialize } from '../src/palette/values.js'
+import { serialize, formatValue } from '../src/palette/values.js'
 import { getRoles, serializeRoles } from '../src/palette/roles.js'
 import { pages } from '../src/shared/pages.js'
 
@@ -30,6 +30,8 @@ async function checkNavigation(page, path) {
     'relative'
   )
   await layout(page)
+  assert.equal(await page.locator('img[src*="Emblem"]').count(), 1)
+  assert.equal(await page.isVisible('.top'), false)
 }
 async function checkExports(page, expected) {
   for (const fmt of ['css', 'json']) {
@@ -39,6 +41,9 @@ async function checkExports(page, expected) {
     const download = await pending
     assert.equal(await readFile(await download.path(), 'utf8'), expected(fmt))
   }
+}
+async function settled(page) {
+  await page.waitForFunction(() => !document.documentElement.classList.contains('revealing'))
 }
 async function exercise(engine, mobile) {
   const browser = await engine.launch()
@@ -70,6 +75,16 @@ async function exercise(engine, mobile) {
     assert.ok(await page.isVisible('.brand .original'))
     await checkNavigation(page, '/')
     assert.ok(await page.isVisible('.emblem'))
+    assert.equal(await page.textContent('h1'), 'AliceByte')
+    assert.equal(await page.textContent('.slogan'), 'The world is beautiful!')
+    assert.equal(await page.locator('#play').count(), 0)
+    assert.deepEqual(
+      await page
+        .locator('.palette-samples a')
+        .evaluateAll((links) => links.map((a) => a.getAttribute('href'))),
+      palettes.map((p) => '/color#' + p.id)
+    )
+    assert.equal(await page.locator('.swatches button').count(), 3)
     if (mobile) {
       assert.ok(await page.locator('.art img').isVisible())
       assert.ok(!(await page.locator('.art canvas').isVisible()))
@@ -89,17 +104,12 @@ async function exercise(engine, mobile) {
       await page.mouse.down()
       await page.mouse.move(box.x + box.width * 0.68, box.y + box.height * 0.68, { steps: 5 })
       await page.mouse.up()
-      await page.click('#play')
-      assert.equal(await page.getAttribute('html', 'data-paused'), 'true')
-      await page.reload()
-      await page.waitForSelector('#play')
-      assert.ok(await page.isVisible('.art img'))
-      await page.click('#play')
-      await page.waitForSelector('.art.ready canvas')
     }
     await page.locator('.swatches button').last().click()
-    assert.equal(await page.locator('#current-color').textContent(), 'Matcha')
+    await settled(page)
+    assert.equal(await page.locator('#current-color').textContent(), palettes[2].title)
     await page.click('#theme')
+    await settled(page)
     assert.ok(await page.isVisible('.brand .reverse'))
     assert.equal(await page.isVisible('.brand .original'), false)
     await page.click('#language')
@@ -109,6 +119,19 @@ async function exercise(engine, mobile) {
     assert.equal(await page.getAttribute('html', 'data-theme'), 'dark')
     assert.equal(await page.getAttribute('html', 'lang'), 'en')
     await checkNavigation(page, '/color')
+    assert.deepEqual(await page.locator('.tabs button b').allTextContents(), [
+      'Aster',
+      'Camellia',
+      'Matcha',
+    ])
+    assert.equal(await page.getAttribute('.modes [aria-pressed=true]', 'data-mode'), 'dark')
+    await page.click('[data-mode="light"]')
+    await settled(page)
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'light')
+    await page.focus('[data-mode="light"]')
+    await page.keyboard.press('ArrowRight')
+    await settled(page)
+    assert.equal(await page.getAttribute('html', 'data-theme'), 'dark')
     const darkMatcha = getRoles('matcha', true)
     const accent = page.locator('.tile[data-role="accent"]')
     assert.equal(await accent.locator('code').textContent(), '#' + darkMatcha.accent)
@@ -116,29 +139,37 @@ async function exercise(engine, mobile) {
     assert.equal(await page.evaluate(() => window.copied), '#' + darkMatcha.accent)
     await checkExports(page, (fmt) => serializeRoles(darkMatcha, fmt))
     await page.click('#theme')
+    await settled(page)
     assert.equal(await accent.locator('code').textContent(), '#' + getRoles('matcha').accent)
     await page.click('.action-demo button')
     assert.equal(await page.inputValue('#fg'), getRoles('matcha').onAccent)
     assert.equal(await page.inputValue('#bg'), getRoles('matcha').accent)
     await page.click('.views [data-view="colors"]')
-    assert.equal(await page.locator('.tile code').first().textContent(), '#243F33')
+    assert.equal(await page.locator('.tile code').first().textContent(), '#' + palettes[2].colors[0][2])
     assert.equal(await page.locator('.tile').count(), 12)
     await layout(page)
     await page.locator('.tabs button').nth(1).click()
-    await page.waitForSelector('.tile b:text("Mulberry")')
+    await settled(page)
+    const first = palettes[1].colors[0]
+    assert.equal(await page.locator('.tile b').first().textContent(), first[0])
     await page.click('.formats button:text("RGB")')
     await page.locator('.tile').first().click()
-    assert.equal(await page.evaluate(() => window.copied), 'rgb(57, 40, 63)')
+    assert.equal(await page.evaluate(() => window.copied), formatValue(first[2], 'RGB'))
     await page.click('.formats button:text("HSL")')
-    await page.selectOption('#fg', 'FFF7F1')
+    await page.selectOption('#fg', palettes[1].colors[3][2])
     assert.equal(await page.locator('.ratio strong').textContent(), '1.00 : 1')
-    await page.selectOption('#fg', '39283F')
+    await page.selectOption('#fg', first[2])
     await page.click('#swap')
-    assert.equal(await page.inputValue('#bg'), '39283F')
+    assert.equal(await page.inputValue('#bg'), first[2])
     await page.click('#language')
-    assert.equal(await page.inputValue('#bg'), '39283F')
+    assert.equal(await page.inputValue('#bg'), first[2])
     await checkExports(page, (fmt) => serialize(palettes[1], fmt))
     await page.setViewportSize({ width: 320, height: 660 })
+    await page.click('[data-view=roles]')
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }))
+    await page.waitForSelector('.top.visible')
+    await page.click('.top')
+    await page.waitForFunction(() => window.scrollY === 0)
     await layout(page)
     await page.click('#menu')
     await page.click('#nav a[href="/about"]')
@@ -147,13 +178,13 @@ async function exercise(engine, mobile) {
     assert.equal(await page.getAttribute('html', 'data-palette'), 'rose')
     await page.click('.brand')
     await page.waitForSelector('.swatches button')
-    assert.equal(await page.locator('#current-color').textContent(), 'Rosé')
+    assert.equal(await page.locator('#current-color').textContent(), palettes[1].title)
     await page.click('.actions .primary')
     await page.waitForURL('**/products')
     await checkNavigation(page, '/products')
     await page.goto('/#matcha')
     await page.waitForSelector('.swatches button')
-    assert.equal(await page.locator('#current-color').textContent(), 'Matcha')
+    assert.equal(await page.locator('#current-color').textContent(), palettes[2].title)
     await page.goto('/#about')
     await page.waitForURL('**/about')
     await checkNavigation(page, '/about')

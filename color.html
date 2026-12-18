@@ -2,10 +2,10 @@
 <html lang="zh-CN">
   <head>
     <!-- include head -->
-    <title data-en="Alice’s palette — AliceByte">爱丽丝的色板 — 绮境数语 AliceByte</title>
+    <title data-en="Colors — AliceByte">色板 — 绮境数语 AliceByte</title>
     <meta
       name="description"
-      content="用绮境数语的紫菀、玫瑰与抹茶三组色板，为爱丽丝试色。切换全站主题，复制 HEX、RGB、HSL 色值，预览文字对比度，导出 CSS 或 JSON。"
+      content="探索绮境数语的三组角色主题色板。切换全站主题，复制 HEX、RGB、HSL 色值，预览文字对比度，导出 CSS 或 JSON。"
     />
     <link rel="canonical" href="https://alicebyte.com/color" />
     <link rel="stylesheet" href="/src/palette/palette.css" />
@@ -15,30 +15,18 @@
     <!-- include header -->
     <main class="wrap colors">
       <div class="palette-heading">
-        <div class="palette-intro">
-          <p class="kicker"><i></i>AliceByte Colors</p>
-          <h1 data-en="Alice’s palette">爱丽丝的色板</h1>
-          <p class="subtitle" aria-live="polite">
-            爱丽丝的藏蓝缎带、发间紫菀、金发和瓷白肤色，是绮境数语的四种品牌色。
-          </p>
-        </div>
-        <div class="palette-portrait">
-          <img src="/brand/AliceByte_Emblem_Color.svg" width="770" height="730" alt="Alice" />
-          <svg
-            class="guides"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M-3 32H29 M14 6H24L46 28.5 M94 9H62L57 14 M105 54H85L78 47" />
-          </svg>
-        </div>
-        <div class="theme-picker">
-          <div class="tabs" role="group" aria-label="全站配色" data-label="Site colors"></div>
-          <span class="applied" role="status"></span>
+        <h1 data-en="Colors">色板</h1>
+        <div class="modes" role="group" aria-label="明暗模式" data-label="Appearance">
+          <button data-mode="light">
+            <svg class="icon"><use href="#sun" /></svg><span data-en="Light">浅色</span>
+          </button>
+          <button data-mode="dark">
+            <svg class="icon"><use href="#moon" /></svg><span data-en="Dark">深色</span>
+          </button>
         </div>
       </div>
+      <div class="tabs" role="group" aria-label="全站配色" data-label="Site colors"></div>
+      <p class="subtitle" aria-live="polite"></p>
       <div class="tools glass">
         <div class="views" role="group" aria-label="色板视图" data-label="Palette view">
           <button data-view="roles" aria-pressed="true" data-en="UI roles">界面用途</button>

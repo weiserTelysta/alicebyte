@@ -4,7 +4,7 @@ import { palettes } from '../src/palette/colors.js'
 import { getRoles, serializeRoles } from '../src/palette/roles.js'
 import { contrast } from '../src/palette/values.js'
 
-const surfaces = ['background', 'surface']
+const surfaces = ['background', 'surface', 'raised']
 const foregrounds = ['text', 'muted', 'link', 'accent', 'success', 'warning', 'danger', 'info']
 const roleNames = [...surfaces, ...foregrounds, 'border', 'onAccent']
 

@@ -10,16 +10,21 @@
   rel="stylesheet"
   media="print"
   onload="this.media = 'all'"
-  href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..650&amp;family=Manrope:wght@450..650&amp;display=swap"
+  href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400..650&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Marcellus&amp;display=swap"
 />
 <link rel="stylesheet" media="print" onload="this.media = 'all'" href="__CHINESE_FONT__" />
+<link
+  rel="stylesheet"
+  media="print"
+  onload="this.media = 'all'"
+  href="https://fonts.googleapis.com/css2?family=ZCOOL+XiaoWei&amp;display=swap&amp;text=绮境数语产品色板关于我们敬请期待"
+/>
 <script>
   try {
     const settings = JSON.parse(localStorage.getItem('alicebyte') || '{}')
     const root = document.documentElement
     const allowed = __PALETTE_IDS__
     if (settings.theme === 'dark') root.dataset.theme = 'dark'
-    if (settings.paused) root.dataset.paused = 'true'
     if (allowed.includes(settings.palette)) root.dataset.palette = settings.palette
     if (settings.lang === 'en') document.documentElement.lang = 'en'
   } catch {}

@@ -6,10 +6,10 @@ export const getPalette = () => root.dataset.palette
 export function savePreferences() {
   const {
     lang,
-    dataset: { theme, palette, paused },
+    dataset: { theme, palette },
   } = root
   try {
-    localStorage.setItem('alicebyte', JSON.stringify({ lang, theme, palette, paused: paused === 'true' }))
+    localStorage.setItem('alicebyte', JSON.stringify({ lang, theme, palette }))
   } catch {
     // The page still works when persistent storage is disabled.
   }

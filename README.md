@@ -4,9 +4,9 @@
 
 | 入口 | 功能 | 维护位置 |
 |---|---|---|
-| [首页](https://alicebyte.com/) | 首版紫菀、配色切换、拖动和动效暂停 | `index.html`、`src/home/`、`src/sculpture/` |
+| [首页](https://alicebyte.com/) | 珍珠光泽紫菀、拖转与点按、三组明暗配色 | `index.html`、`src/home/`、`src/sculpture/` |
 | [产品](https://alicebyte.com/products) | 按分类展示产品。尚无产品时显示「敬请期待」 | `products.html`、`src/products/catalog.js` |
-| [色板](https://alicebyte.com/color) | 界面用途、品牌原色、取色、对比度预览、CSS 和 JSON 导出 | `color.html`、`src/palette/` |
+| [色板](https://alicebyte.com/color) | 紫菀、山茶、抹茶的界面配色、原色取色、对比度预览、CSS 和 JSON 导出 | `color.html`、`src/palette/` |
 | [关于我们](https://alicebyte.com/about) | 工作室和爱丽丝的故事、Telysta 画廊 | `about.html`、`src/shared/inside.css` |
 
 ## 开发

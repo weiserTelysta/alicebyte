@@ -1,3 +1,4 @@
+import { reveal, followLight } from './effects.js'
 import { savePreferences } from './theme.js'
 const root = document.documentElement
 export const english = () => root.lang === 'en'
@@ -23,10 +24,16 @@ document.querySelector('#language').onclick = () => {
 }
 translate()
 
-document.querySelector('#theme').onclick = () => {
-  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'
-  savePreferences()
-  tintBrowser()
+export function setTheme(theme, event) {
+  if (root.dataset.theme === theme) return
+  reveal(event, () => {
+    root.dataset.theme = theme
+    savePreferences()
+    tintBrowser()
+  })
+}
+document.querySelector('#theme').onclick = (e) => {
+  setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', e)
 }
 
 const menu = document.querySelector('#menu')
@@ -70,10 +77,23 @@ addEventListener('pageshow', (event) => {
       saved &&
       (saved.lang !== root.lang ||
         saved.theme !== root.dataset.theme ||
-        saved.palette !== root.dataset.palette ||
-        saved.paused !== (root.dataset.paused === 'true'))
+        saved.palette !== root.dataset.palette)
     ) {
       location.reload()
     }
   } catch {}
 })
+
+for (const element of document.querySelectorAll('.button, .catalog')) followLight(element)
+
+const back = document.querySelector('.top')
+if (back) {
+  const visibility = () => {
+    const visible = scrollY > innerHeight
+    back.classList.toggle('visible', visible)
+    back.inert = !visible
+  }
+  addEventListener('scroll', visibility, { passive: true })
+  addEventListener('resize', visibility)
+  visibility()
+}

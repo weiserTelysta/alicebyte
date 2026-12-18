@@ -1,4 +1,5 @@
-import { english } from '../shared/site.js'
+import { arrowSelection, reveal } from '../shared/effects.js'
+import { english, setTheme } from '../shared/site.js'
 import { getPalette, setPalette } from '../shared/theme.js'
 import { getRoles, serializeRoles } from './roles.js'
 import { palettes } from './colors.js'
@@ -68,74 +69,12 @@ document.addEventListener('focusin', (e) => {
   if (!e.target.closest('.export')) toggleExport(false)
 })
 
-// The four anchors correspond to the bow, aster, hair and face in the 770×730 emblem.
-const portrait = find('.palette-portrait img')
-const source = portrait.src
-const anchors = [
-  [-3, 32],
-  [14, 6],
-  [94, 9],
-  [105, 54],
-]
-const origin = palettes[0].colors.slice(0, anchors.length)
-const pins = anchors.map(([x, y], index) => {
-  const pin = document.createElement('button')
-  pin.className = 'pigment'
-  pin.style.left = x + '%'
-  pin.style.top = y + '%'
-  pin.onclick = () => copy(formatValue(palette.colors[index][2], format))
-  portrait.parentElement.append(pin)
-  return pin
-})
-
-// Only tint this preview. Artwork and site branding remain byte-for-byte unchanged.
-let artwork
-let objectURL
-async function tint(selected) {
-  if (selected === palettes[0]) {
-    portrait.src = source
-    if (objectURL) URL.revokeObjectURL(objectURL)
-    objectURL = undefined
-  } else {
-    try {
-      artwork ??= fetch(source).then((response) => {
-        if (!response.ok) throw new Error('Emblem unavailable')
-        return response.text()
-      })
-      const original = await artwork
-      if (selected !== palette) return
-      const colors = new Map(origin.map(([, , hex], i) => [hex, selected.colors[i][2]]))
-      const svg = original.replace(
-        /fill="#([0-9A-F]{6})"/g,
-        (_, hex) => 'fill="#' + (colors.get(hex) || hex) + '"'
-      )
-      const next = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
-      portrait.src = next
-      if (objectURL) URL.revokeObjectURL(objectURL)
-      objectURL = next
-    } catch {
-      artwork = undefined
-      portrait.src = source
-    }
-  }
-}
-
 const tiles = find('.tiles')
 const makeTile = () => find('#tile-template').content.firstElementChild.cloneNode(true)
 const tileButtons = palettes[0].colors.map((_, i) => {
   const tile = makeTile()
   tile.onclick = () => copy(formatValue(palette.colors[i][2], format))
-  if (pins[i]) {
-    tile.classList.add('signature-color')
-    const highlight = (target, peer) => {
-      for (const event of ['pointerenter', 'focus'])
-        target.addEventListener(event, () => peer.classList.add('lit'))
-      for (const event of ['pointerleave', 'blur'])
-        target.addEventListener(event, () => peer.classList.remove('lit'))
-    }
-    highlight(tile, pins[i])
-    highlight(pins[i], tile)
-  }
+  if (i < 4) tile.classList.add('signature-color')
   return tile
 })
 
@@ -153,7 +92,8 @@ const roleGroups = [
     title: ['背景与文字', 'Surfaces & type'],
     items: [
       ['background', '页面背景', 'Background', '页面底色', 'Main page canvas'],
-      ['surface', '表面', 'Surface', '卡片、弹层背景', 'Cards and popovers'],
+      ['surface', '卡片', 'Surface', '内容面板底色', 'Card backgrounds'],
+      ['raised', '悬浮层', 'Raised', '菜单、选中项底色', 'Menus and active items'],
       ['border', '边框', 'Border', '分隔线、装饰性描边', 'Decorative dividers'],
       ['text', '正文', 'Text', '标题、段落', 'Headings and paragraphs'],
       ['muted', '次要文字', 'Muted', '注释、辅助说明', 'Captions and helper text'],
@@ -191,7 +131,6 @@ function updateTile(tile, hex, name, description) {
   tile.querySelector('b').textContent = name
   tile.querySelector('small').textContent = description
   tile.querySelector('code').textContent = value
-  return label
 }
 
 function renderTiles() {
@@ -201,11 +140,7 @@ function renderTiles() {
     tiles.replaceChildren(...(view === 'roles' ? roleSections : tileButtons))
   }
   palette.colors.forEach(([name, zh, hex], i) => {
-    const label = updateTile(tileButtons[i], hex, english() ? name : zh, english() ? zh : name)
-    if (pins[i]) {
-      pins[i].ariaLabel = pins[i].title = label
-      pins[i].style.backgroundColor = '#' + hex
-    }
+    updateTile(tileButtons[i], hex, english() ? name : zh, english() ? zh : name)
   })
   if (view !== 'roles') return
 
@@ -270,13 +205,20 @@ function showPalette() {
   const next = palettes.find((item) => item.id === getPalette()) || palettes[0]
   const previous = palette
   palette = next
-  if (palette !== previous) tint(palette)
-  const mode = dark() ? ['深色', 'Dark'] : ['浅色', 'Light']
-  find('.applied').textContent = english() ? mode[1] + ' · Applied sitewide' : mode[0] + ' · 已应用至全站'
+  for (const mode of document.querySelectorAll('.modes button')) {
+    mode.setAttribute(
+      'aria-pressed',
+      String(mode.dataset.mode === document.documentElement.dataset.theme)
+    )
+  }
   find('.subtitle').textContent = palette.caption[english() ? 'en' : 'zh']
   tabButtons.forEach((button, i) => {
-    button.setAttribute('aria-pressed', String(palette === palettes[i]))
-    button.textContent = english() ? palettes[i].title : palettes[i].zh + ' ' + palettes[i].title
+    const item = palettes[i]
+    const roles = getRoles(item.id, dark())
+    button.setAttribute('aria-pressed', String(palette === item))
+    button.querySelector('small').textContent = english() ? item.flower : item.zh
+    for (const role of ['surface', 'accent', 'text', 'muted'])
+      button.style.setProperty('--card-' + role, '#' + roles[role])
   })
   renderTiles()
   refreshPreview(previous !== palette)
@@ -297,14 +239,29 @@ function syncFromTheme() {
 
 for (const item of palettes) {
   const button = document.createElement('button')
-  button.style.setProperty('--chip', '#' + item.colors[5][2])
-  button.onclick = () => {
-    if (location.hash !== '#' + item.id) location.hash = item.id
-    else syncFromURL()
+  const label = document.createElement('b')
+  label.textContent = item.title
+  const chips = document.createElement('span')
+  chips.className = 'chips'
+  for (const [, , hex] of item.colors.slice(0, 4)) {
+    const chip = document.createElement('i')
+    chip.style.backgroundColor = '#' + hex
+    chips.append(chip)
+  }
+  button.append(label, document.createElement('small'), chips)
+  button.onclick = (event) => {
+    if (getPalette() === item.id) return
+    reveal(event, () => {
+      history.pushState(null, '', '#' + item.id)
+      setPalette(item.id)
+    })
   }
   find('.tabs').append(button)
   tabButtons.push(button)
 }
+for (const button of document.querySelectorAll('.modes button'))
+  button.onclick = (e) => setTheme(button.dataset.mode, e)
+for (const group of document.querySelectorAll('.tabs,.modes,.formats,.views')) arrowSelection(group)
 for (const button of document.querySelectorAll('.formats button')) {
   button.onclick = () => {
     if (format === button.textContent) return

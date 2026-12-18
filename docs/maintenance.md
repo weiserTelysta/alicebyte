@@ -24,20 +24,22 @@
 
 ## 品牌与排版
 
-品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。页头使用彩色 Emblem 和按明暗切换的 Forum 矢量字标。页脚只显示版权与回顶按钮。色板中更换颜色仅作用于页面内的预览副本，原稿保持不变。确认更换品牌资产后再更新 `design/brand.sha256`。原版字体和授权保存在 design，不参与发布。
+品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。彩色 Alice 仅用于顶栏，Forum 矢量字标随明暗模式切换。原版字体和授权保存在 design。换稿时同步更新 `design/brand.sha256`。回顶按钮仅在滚动超过一屏时显示。
 
-英文主标题使用 Newsreader，光学尺寸 48、字重 450，首字母和 y、t 间距单独校正。中文品牌名使用 Noto Serif SC。导航和正文使用 DM Sans 与 Noto Sans SC，内页标题使用 Manrope。首页标题通过 Google Fonts 的 text 参数按需请求，改字时同步调整 index.html。构建脚本 scripts/google-fonts.js 从公开模板和固定文案抽取汉字，超出长度预算时回退到标准字体分片。CDN 不可达时使用系统字体。
+英文标题用 Marcellus，中文大标题和「绮境数语」用站酷小薇体。标题中文字集在 src/shared/head.html 内单独指定，改标题时同步更新。导航和正文用 DM Sans 与 Noto Sans SC，色值等短标签用 IBM Plex Mono。scripts/google-fonts.js 从公开模板和固定文案抽取中文正文字集。字体异步加载，CDN 不可用时回退到设备字体。
 
 ## 主题与色板
 
-- `src/palette/colors.js` 定义三套十二色原色。每项按英文名、中文名、六位大写 HEX 排列。紫菀的前四项对应爱丽丝的缎带、紫菀、金发和瓷白底色。玫瑰、抹茶是衍生配色。英文名用于导出键，前四项顺序还用于角色取色。
-- `src/palette/roles.js` 定义三套配色的明暗变体，并共享状态色。主题样式和「界面用途」导出都取自这个模块。主强调色搭配按钮文字，页面与表面搭配正文、辅助文字、链接和反馈色。边框只用于装饰性分隔。用途分组与说明在 page.js 的 roleGroups。
-- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。复制使用当前显示格式。两个视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。对比度等级按未舍入结果判断。
-- `src/shared/head.html` 在首屏恢复偏好，theme.js 保存语言、明暗、配色和暂停状态，存储键为 alicebyte。禁用本地存储时只能在当前页保持偏好。分享时可使用 `/#matcha` 或 `/color#matcha`，另可替换为 aster 或 rose。明确指定的配色会覆盖已保存的配色。
-- 增加配色时检查着色器权重、首页渐变、静帧、取色映射和测试。当前着色器按紫菀、玫瑰、抹茶的顺序混合三种材质。
+- `src/palette/colors.js` 中每套原色含十二项，按英文名、中文名、六位大写 HEX 排列。前四项用作色卡预览，英文名用于导出键。紫菀取自爱丽丝的缎带、花饰、金发和瓷白底色。山茶源自特莉丝塔的赤丹茶花与金瞳，抹茶源自蕾莉萨的庭园与金心茶花。
+- 保留 aster、rose、matcha 三个内部标识以兼容旧书签、静帧和已保存的偏好。对外名称为 Aster、Camellia、Matcha。分享链接可用 `/#matcha` 或 `/color#rose`。URL 中的配色优先。偏好存储键为 alicebyte，包含语言、配色、明暗模式。
+- `src/palette/scale.js` 用 OKLCH 指定画布、卡片、悬浮层和边框，按通道裁切到 sRGB。roles.js 配置文字、强调色及状态色。Vite 预生成六组变量，站点、界面用途和导出共用同一份十六进制结果。调整后用测试检查实际对比度，边框只用于装饰。
+- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。复制使用当前显示格式。两种视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。阈值按未舍入结果判断。
+- 修改配色时检查着色器权重、环境光、静帧和测试。用途分组与说明在 page.js 的 roleGroups。
 
 ## 动效与验收
 
-`src/sculpture/petal.vert` 和 glass.frag 分别定义花瓣曲面和细纹玻璃着色。renderer.js 以实例化绘制首版的 15 片花瓣。motion.js 负责鼠标倾斜、拖动、暂停、离屏停帧和慢帧降采样。修改外观后运行 `npm run posters` 检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
+`src/shared/effects.js` 负责主题圆形过渡、指针高光及方向键选择。浏览器不支持 View Transitions 或系统偏好减少动态效果时直接更新。产品卡片用 ripples.svg 作为波纹遮罩，grain.svg 只在卡片内平铺。导航按四个等宽链接定位选中块，增加路由时更新 site.css 的宽度与索引规则。
+
+`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、点按、拖转惯性、离屏停帧和慢帧降采样。修改外观后运行 `npm run posters`，检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
 
 单元测试覆盖颜色转换、主题前景对比度、目录和导出。tests/site.mjs 检查四个入口、历史书签、语言与主题持久化、移动菜单、动效和下载。tests/fallback.mjs 在字体 CDN 与 WebGL 都不可用时检查四页两种语言和五种宽度。

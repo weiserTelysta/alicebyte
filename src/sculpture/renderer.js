@@ -41,6 +41,7 @@ export function createRenderer(canvas) {
   const angles = location('angles')
   const material = location('weights')
   const phase = location('phase')
+  const lamp = location('lamp')
   gl.uniform3f(location('mesh'), ROWS, SIDES, PETALS)
   gl.enable(gl.DEPTH_TEST)
   const count = makeMesh(gl)
@@ -49,7 +50,8 @@ export function createRenderer(canvas) {
       canvas.width = canvas.height = Math.round(pixels)
       gl.viewport(0, 0, canvas.width, canvas.height)
     },
-    draw(rotation, mode, seconds) {
+    draw(rotation, mode, seconds, x = 0, y = 0) {
+      gl.uniform2f(lamp, x, -y)
       gl.uniform3fv(angles, rotation)
       gl.uniform3fv(material, mode)
       gl.uniform1f(phase, seconds)
