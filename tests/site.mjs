@@ -31,9 +31,11 @@ async function checkNavigation(page, path) {
   )
   await layout(page)
   assert.equal(await page.getAttribute('link[rel=apple-touch-icon]', 'href'), '/apple-touch-icon.png')
-  assert.equal(
-    await page.getAttribute('link[rel=icon][sizes=any]', 'href'),
-    '/brand/AliceByte_Emblem_Color.svg'
+  assert.deepEqual(
+    await page
+      .locator('link[rel=icon]')
+      .evaluateAll((links) => links.map((link) => new URL(link.href).pathname)),
+    ['/favicon.ico', '/favicon-32.png', '/brand/aster.svg']
   )
   assert.equal(await page.locator('img[src*="Emblem"]').count(), 1)
   assert.equal(await page.isVisible('.top'), false)

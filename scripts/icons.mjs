@@ -1,16 +1,15 @@
-// All app icons are raster exports of the approved portrait, never of the wordmark.
+// Favorites and installed shortcuts use Alice. Browser tabs use the Aster mark.
 import sharp from 'sharp'
 import { writeFile } from 'node:fs/promises'
 const source = 'public/brand/AliceByte_Emblem_Color.svg'
 const porcelain = '#FCF7EF'
 
-async function portrait(size, coverage = 1) {
+async function portrait(size, coverage) {
   const side = Math.round(size * coverage)
   const image = await sharp(source, { density: 192 })
     .resize(side, side, { fit: 'contain', background: 'transparent' })
     .png()
     .toBuffer()
-  if (coverage === 1) return image
   return sharp({ create: { width: size, height: size, channels: 3, background: porcelain } })
     .composite([{ input: image, gravity: 'centre' }])
     .removeAlpha()
@@ -30,7 +29,11 @@ for (const [name, size, coverage] of [
 
 // A standard ICO header followed by a directory of embedded PNGs.
 const sizes = [16, 32, 48]
-const images = await Promise.all(sizes.map((size) => portrait(size)))
+const images = await Promise.all(
+  sizes.map((size) =>
+    sharp('public/brand/aster.svg', { density: 288 }).resize(size, size).png().toBuffer()
+  )
+)
 const directory = Buffer.alloc(6 + 16 * images.length)
 directory.writeUInt16LE(1, 2)
 directory.writeUInt16LE(images.length, 4)
