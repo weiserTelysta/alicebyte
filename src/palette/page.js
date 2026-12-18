@@ -1,9 +1,10 @@
+import { copyText } from '../shared/clipboard.js'
 import { arrowSelection, reveal } from '../shared/effects.js'
-import { english, setTheme } from '../shared/site.js'
-import { getPalette, setPalette } from '../shared/theme.js'
+import { english } from '../shared/site.js'
+import { getPalette, setPalette, modeLabel } from '../shared/theme.js'
 import { getRoles, serializeRoles } from './roles.js'
 import { palettes } from './colors.js'
-import { formatValue, contrast, serialize } from './values.js'
+import { formatValue, contrast, serialize, swatchInk } from './values.js'
 
 const find = (selector) => document.querySelector(selector)
 const fg = find('#fg')
@@ -17,15 +18,10 @@ let format = 'HEX'
 let view = 'roles'
 let timer
 const dark = () => document.documentElement.dataset.theme === 'dark'
-const currentRoles = () => getRoles(palette.id, dark())
+const currentRoles = () => getRoles(palette.id)
 
 async function copy(value) {
-  try {
-    await navigator.clipboard.writeText(value)
-  } catch {
-    window.prompt(english() ? 'Copy color' : '复制色值', value)
-    return
-  }
+  if (!(await copyText(value, english() ? 'Copy color' : '复制色值'))) return
   message.textContent = (english() ? 'Copied ' : '已复制 ') + value
   message.classList.add('show')
   clearTimeout(timer)
@@ -127,7 +123,7 @@ function updateTile(tile, hex, name, description) {
   const label = (english() ? 'Copy ' : '复制') + name + ' ' + value
   tile.ariaLabel = label + ' · ' + description
   tile.style.setProperty('--paint', '#' + hex)
-  tile.style.setProperty('--on-paint', contrast(hex, 'FFFFFF') >= 4.5 ? '#fff' : '#10131b')
+  tile.style.setProperty('--on-paint', '#' + swatchInk(hex))
   tile.querySelector('b').textContent = name
   tile.querySelector('small').textContent = description
   tile.querySelector('code').textContent = value
@@ -178,7 +174,7 @@ function refreshPreview(reset) {
     select.replaceChildren(...items.map(([name, zh, hex]) => new Option(english() ? name : zh, hex)))
     if (!reset && oldIndex >= 0) select.selectedIndex = oldIndex
     else if (semantic) select.value = select === fg ? roles.onAccent : roles.accent
-    else select.selectedIndex = select === fg ? 0 : 3
+    else select.selectedIndex = palette.sample[select === fg ? 0 : 1]
   }
   preview()
 }
@@ -205,18 +201,13 @@ function showPalette() {
   const next = palettes.find((item) => item.id === getPalette()) || palettes[0]
   const previous = palette
   palette = next
-  for (const mode of document.querySelectorAll('.modes button')) {
-    mode.setAttribute(
-      'aria-pressed',
-      String(mode.dataset.mode === document.documentElement.dataset.theme)
-    )
-  }
-  find('.subtitle').textContent = palette.caption[english() ? 'en' : 'zh']
   tabButtons.forEach((button, i) => {
     const item = palettes[i]
-    const roles = getRoles(item.id, dark())
+    const roles = getRoles(item.id)
     button.setAttribute('aria-pressed', String(palette === item))
-    button.querySelector('small').textContent = english() ? item.flower : item.zh
+    button.querySelector('small').textContent = english()
+      ? modeLabel(item, true)
+      : item.zh + ' · ' + modeLabel(item, false)
     for (const role of ['surface', 'accent', 'text', 'muted'])
       button.style.setProperty('--card-' + role, '#' + roles[role])
   })
@@ -227,16 +218,9 @@ function showPalette() {
 // An explicit palette link overrides the saved choice. Keep unrelated anchors intact.
 function syncFromURL() {
   const linked = palettes.find((item) => item.id === location.hash.slice(1))
-  if (linked && linked.id !== getPalette()) setPalette(linked.id)
+  if (linked) setPalette(linked.id)
   if (!palette || palette.id !== getPalette()) showPalette()
 }
-function syncFromTheme() {
-  if (palettes.some((item) => '#' + item.id === location.hash) && location.hash !== '#' + getPalette()) {
-    history.replaceState(null, '', '#' + getPalette())
-  }
-  showPalette()
-}
-
 for (const item of palettes) {
   const button = document.createElement('button')
   const label = document.createElement('b')
@@ -259,9 +243,7 @@ for (const item of palettes) {
   find('.tabs').append(button)
   tabButtons.push(button)
 }
-for (const button of document.querySelectorAll('.modes button'))
-  button.onclick = (e) => setTheme(button.dataset.mode, e)
-for (const group of document.querySelectorAll('.tabs,.modes,.formats,.views')) arrowSelection(group)
+for (const group of document.querySelectorAll('.tabs,.formats,.views')) arrowSelection(group)
 for (const button of document.querySelectorAll('.formats button')) {
   button.onclick = () => {
     if (format === button.textContent) return
@@ -281,11 +263,7 @@ for (const button of document.querySelectorAll('.views button')) {
     refreshPreview(true)
   }
 }
-new MutationObserver(showPalette).observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ['data-theme'],
-})
 addEventListener('hashchange', syncFromURL)
-document.addEventListener('palettechange', syncFromTheme)
+document.addEventListener('palettechange', showPalette)
 document.addEventListener('langchange', showPalette)
 syncFromURL()

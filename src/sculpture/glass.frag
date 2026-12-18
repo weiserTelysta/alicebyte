@@ -3,7 +3,8 @@ precision highp float;
 in vec3 normal;
 in vec3 world;
 in vec3 uvw;
-uniform vec3 weights;
+in float glint;
+uniform vec4 weights;
 uniform vec2 lamp;
 uniform vec2 contact;
 out vec4 color;
@@ -53,7 +54,9 @@ void main() {
   c += vec3(.038)*(cos(lines)+.26*sin(lines*2.))*(1.-smoothstep(.8,2.5,fwidth(lines)));
   vec3 rose = vec3(c.b, .74*c.g+.26*c.r, c.r*.72+c.b*.28);
   vec3 matcha = vec3(.57*c.g+.36*c.b+.07*c.r, .62*c.b+.38*c.g, .5*c.r+.47*c.g+.03*c.b);
-  c = weights.x*c + weights.y*rose + weights.z*matcha;
+  vec3 midnight = vec3(.62*c.r+.38*c.g, .68*c.g+.32*c.r, c.b);
+  midnight += vec3(.13,.018,.024)*stripe(band,.13,.36);
+  c = weights.x*c + weights.y*rose + weights.z*matcha + weights.w*midnight;
   // A pearly grazing tint, with broad backlighting near the thin tips.
   vec3 film = cos(vec3(0.,2.1,4.2)+8.*facing+3.2*t+1.9*r.y);
   c += film*(.022+.034*f);
@@ -62,6 +65,11 @@ void main() {
   vec2 offset=world.xy-lamp;
   float pool=exp(-dot(offset,offset)*12.);
   c+=vec3(.092,.086,.073)*pool*contact.y*(1.+.32*contact.x);
+  // Reflected silk, ember, pollen or flax only catches the curved rims.
+  vec3 rim = weights.x*vec3(1.,.76,.49) + weights.y*vec3(1.,.64,.26)
+           + weights.z*vec3(1.,.66,.47) + weights.w*vec3(.75,.84,1.);
+  float sheen = stripe(band,.87,.13)*(.5+.5*f);
+  c += rim * (.085*sheen+.17*glint*smoothstep(.18,.85,t));
   // Soft shoulder prevents specular strips clipping to white.
   vec3 peaks = max(c-.78,vec3(0.));
   c = min(c,vec3(.78))+.225*(1.-exp(-peaks*4.44));

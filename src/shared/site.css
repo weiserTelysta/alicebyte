@@ -205,19 +205,39 @@ a {
 @media (min-width: 901px) {
   #nav {
     --active: 0;
-    padding: 4px;
+    width: clamp(378px, 30vw, 456px);
+    --lens: #ffffffd9;
+    --rail: color-mix(in srgb, var(--surface) 49%, transparent);
+    background: var(--rail);
     border-radius: 999px;
-    width: clamp(366px, 30vw, 456px);
-    background: color-mix(in oklch, var(--surface) 59%, transparent);
-    border: 1px solid color-mix(in oklch, var(--rule) 59%, transparent);
+    padding-inline: 8px;
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
     box-shadow:
       inset 0 1px 0 var(--shine),
-      0 2px 5px #080e2210;
-    backdrop-filter: blur(22px);
+      inset 0 0 0 1px color-mix(in srgb, var(--rule) 45%, transparent);
+  }
+  [data-theme='dark'] #nav {
+    --lens: color-mix(in srgb, var(--accent) 12%, transparent);
+    --rail: #ffffff03;
+    box-shadow: inset 0 1px 0 #ffffff09;
   }
   #nav a {
     flex: 1;
-    height: 36px;
+    height: 48px;
+    border-radius: 999px;
+    font-size: 14px;
+    letter-spacing: 0.055em;
+    text-indent: 0.055em;
+    transition:
+      color 0.18s,
+      transform 0.28s var(--curve);
+  }
+  #nav a[aria-current] {
+    font-weight: 620;
+  }
+  #nav a:active {
+    transform: translateY(1px);
   }
   #nav:has(:nth-child(2)[aria-current]) {
     --active: 1;
@@ -240,18 +260,17 @@ a {
   #nav:has(:nth-child(4):is(:hover, :focus-visible)) {
     --active: 3;
   }
+  /* Fade the moving light into the rail instead of outlining a second capsule. */
   #nav::before {
     content: '';
     position: absolute;
-    inset: 4px auto 4px 4px;
-    width: calc(25% - 2px);
+    pointer-events: none;
+    inset: 5px auto 5px 8px;
+    width: calc(25% - 4px);
     border-radius: inherit;
-    background: var(--raised);
-    box-shadow:
-      inset 0 1px 0 var(--shine),
-      0 1px 4px #121a3021;
+    background: radial-gradient(ellipse 64% 72% at 50% 50%, var(--lens) 22%, transparent 100%);
     transform: translateX(calc(var(--active) * 100%));
-    transition: transform 0.36s var(--curve);
+    transition: transform 0.34s var(--curve);
   }
 }
 .utilities,
@@ -287,13 +306,64 @@ a {
   width: 32px;
   margin-right: -6px;
 }
-#theme .dark,
-[data-theme='dark'] #theme .light,
+
+.theme-control {
+  position: relative;
+}
+#theme[aria-expanded='true'] {
+  color: var(--accent);
+}
+#themes {
+  position: absolute;
+  right: -6px;
+  top: calc(100% + 9px);
+  width: min(244px, 76vw);
+  padding: 6px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  box-shadow:
+    0 14px 45px -12px var(--shade),
+    inset 0 1px 0 var(--shine);
+  border-radius: 16px;
+  animation: arrive 0.24s var(--curve);
+}
+#themes button {
+  display: flex;
+  width: 100%;
+  border-radius: 10px;
+  gap: 11px;
+  height: 44px;
+  padding: 0 12px;
+  transform: none;
+  transition: background-color 0.18s;
+}
+#themes button:is(:hover, :focus-visible) {
+  background: var(--surface);
+}
+#themes button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+#themes b {
+  font-weight: 500;
+  font-size: 14px;
+}
+#themes span {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+#themes [aria-pressed='true'] span {
+  outline: 1px solid var(--ink);
+  outline-offset: 2px;
+}
+#themes small {
+  font-weight: 400;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
 #menu {
   display: none;
-}
-[data-theme='dark'] #theme .dark {
-  display: block;
 }
 .button {
   justify-content: center;
@@ -479,8 +549,7 @@ button,
     left: 5.5%;
     right: 5.5%;
     border-radius: 22px;
-    background-color: color-mix(in srgb, var(--paper) 87%, transparent);
-    backdrop-filter: blur(22px) saturate(140%);
+    background: linear-gradient(144deg, var(--raised), var(--paper));
     box-shadow:
       0 12px 36px var(--shade),
       inset 0 1px 1px var(--shine);
@@ -495,8 +564,17 @@ button,
       visibility 0.2s;
   }
   #nav a[aria-current] {
-    background: var(--raised);
-    border-radius: 12px;
+    font-weight: 620;
+    color: var(--link);
+  }
+  #nav a[aria-current]::before {
+    content: '';
+    position: absolute;
+    left: calc(50% - 55px);
+    width: 5px;
+    height: 5px;
+    transform: rotate(45deg);
+    background: var(--accent);
   }
   .open #nav {
     visibility: visible;

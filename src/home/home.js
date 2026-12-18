@@ -1,3 +1,4 @@
+import { mountSamples } from './samples.js'
 import { reveal, arrowSelection } from '../shared/effects.js'
 import { palettes } from '../palette/colors.js'
 import { english } from '../shared/site.js'
@@ -22,7 +23,8 @@ function renderSelection() {
   })
   if (index === previous) return
   art.querySelector('img').src = '/art/' + palette.id + '.webp'
-  document.querySelector('.actions .secondary').href = '/color#' + palette.id
+  for (const link of document.querySelectorAll('.actions .secondary,.feature .text-link'))
+    link.href = '/color#' + palette.id
   sculpture?.change(index)
 }
 
@@ -33,27 +35,13 @@ palettes.forEach(({ gradient, id }) => {
   button.onclick = (e) => {
     if (getPalette() === id) return
     reveal(e, () => {
-      if (palettes.some((p) => location.hash === '#' + p.id)) history.replaceState(null, '', '#' + id)
       setPalette(id)
     })
   }
   control.append(button)
 })
 arrowSelection(control)
-// Each strip is a direct link to a palette, including when storage is blocked.
-for (const item of palettes) {
-  const link = document.createElement('a')
-  link.href = '/color#' + item.id
-  const label = document.createElement('span')
-  label.textContent = item.title
-  link.append(label)
-  for (const [, , hex] of item.colors.slice(0, 6)) {
-    const chip = document.createElement('i')
-    chip.style.backgroundColor = '#' + hex
-    link.append(chip)
-  }
-  document.querySelector('.palette-samples').append(link)
-}
+mountSamples()
 function fromURL() {
   // Preserve bookmarks from the previous single-page site, even on hash-only navigations.
   if (['#products', '#about'].includes(location.hash))

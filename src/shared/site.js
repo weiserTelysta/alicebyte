@@ -1,5 +1,6 @@
 import { reveal, followLight } from './effects.js'
-import { savePreferences } from './theme.js'
+import { palettes } from '../palette/colors.js'
+import { savePreferences, getPalette, setPalette, modeLabel } from './theme.js'
 const root = document.documentElement
 export const english = () => root.lang === 'en'
 
@@ -24,18 +25,58 @@ document.querySelector('#language').onclick = () => {
 }
 translate()
 
-export function setTheme(theme, event) {
-  if (root.dataset.theme === theme) return
-  reveal(event, () => {
-    root.dataset.theme = theme
-    savePreferences()
-    tintBrowser()
+const trigger = document.querySelector('#theme')
+const chooser = document.querySelector('#themes')
+function showThemes(open, focus = false) {
+  trigger.setAttribute('aria-expanded', String(open))
+  chooser.hidden = !open
+  if (open) {
+    showMenu(false)
+    if (focus) chooser.querySelector('[aria-pressed=true]').focus()
+  }
+}
+trigger.onclick = (e) => showThemes(chooser.hidden, !e.detail)
+const choices = palettes.map((item) => {
+  const button = document.createElement('button')
+  const dot = document.createElement('span')
+  dot.style.background = 'linear-gradient(140deg,' + item.gradient.join(',') + ')'
+  button.append(dot, document.createElement('b'), document.createElement('small'))
+  button.onclick = (e) => {
+    if (getPalette() !== item.id) reveal(e, () => setPalette(item.id))
+    showThemes(false)
+    trigger.focus({ preventScroll: true })
+  }
+  chooser.append(button)
+  return button
+})
+function syncChooser() {
+  choices.forEach((button, i) => {
+    const item = palettes[i]
+    button.setAttribute('aria-pressed', String(getPalette() === item.id))
+    button.querySelector('b').textContent = english() ? item.title : item.zh + ' ' + item.title
+    button.querySelector('small').textContent = modeLabel(item, english())
   })
 }
-document.querySelector('#theme').onclick = (e) => {
-  setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark', e)
-}
-
+syncChooser()
+document.addEventListener('langchange', syncChooser)
+document.addEventListener('palettechange', syncChooser)
+chooser.addEventListener('keydown', (e) => {
+  if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
+  e.preventDefault()
+  choices[
+    (choices.indexOf(e.target) + (e.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length
+  ].focus()
+})
+for (const name of ['click', 'focusin'])
+  document.addEventListener(name, (e) => {
+    if (!e.target.closest('.theme-control')) showThemes(false)
+  })
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !chooser.hidden) {
+    showThemes(false)
+    trigger.focus()
+  }
+})
 const menu = document.querySelector('#menu')
 const header = document.querySelector('.masthead')
 function showMenu(open) {
@@ -73,12 +114,7 @@ addEventListener('pageshow', (event) => {
   if (!event.persisted) return
   try {
     const saved = JSON.parse(localStorage.getItem('alicebyte'))
-    if (
-      saved &&
-      (saved.lang !== root.lang ||
-        saved.theme !== root.dataset.theme ||
-        saved.palette !== root.dataset.palette)
-    ) {
+    if (saved && (saved.lang !== root.lang || saved.palette !== root.dataset.palette)) {
       location.reload()
     }
   } catch {}

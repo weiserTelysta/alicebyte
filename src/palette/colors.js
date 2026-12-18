@@ -1,15 +1,13 @@
 // The order is shared by the material selector, preview and exported files.
+// sample holds the text and background indices for the raw color preview.
 // The first four Aster colors are from the original AliceByte identity.
 export const palettes = [
   {
     id: 'aster',
+    sample: [0, 3],
+    mode: 'light',
     title: 'Aster',
-    flower: 'Blue aster',
     zh: '紫菀',
-    caption: {
-      zh: '爱丽丝把紫菀别在藏蓝缎带上，蓝色花瓣映着香槟金色的发梢。',
-      en: 'Alice’s navy bow, blue aster, golden curls and porcelain skin give AliceByte its four signature colors.',
-    },
     gradient: ['#c1d9ff', '#5671ed'],
     colors: [
       ['Midnight', '午夜蓝', '19385E'],
@@ -28,13 +26,10 @@ export const palettes = [
   },
   {
     id: 'rose',
+    sample: [0, 3],
+    mode: 'light',
     title: 'Camellia',
-    flower: 'Red camellia',
-    zh: '山茶',
-    caption: {
-      zh: '特莉丝塔的红发与赤丹茶花同色，金色眼瞳是这组配色的亮点。',
-      en: 'Telysta’s red braids echo the layers of a red camellia, offset by the gold of her eyes.',
-    },
+    zh: '绯椿',
     gradient: ['#ffdfc9', '#c3526a'],
     colors: [
       ['Garnet', '石榴红', '492132'],
@@ -42,7 +37,7 @@ export const palettes = [
       ['Amber', '金瞳', 'F4BB68'],
       ['Silk', '绢白', 'FFF7F1'],
       ['Plum', '乌梅', '231D30'],
-      ['Braid', '红发', '923349'],
+      ['Braid', '绯辫', '923349'],
       ['Camellia', '山茶', 'F19899'],
       ['Veil', '薄纱', 'F9DAE3'],
       ['Spruce', '云杉', '679195'],
@@ -53,13 +48,10 @@ export const palettes = [
   },
   {
     id: 'matcha',
-    title: 'Matcha',
-    flower: 'Camellia garden',
-    zh: '抹茶',
-    caption: {
-      zh: '蕾莉萨的庭园里，黄杨绿篱衬着大红金心茶花。',
-      en: 'In Rhaelysa’s garden, scarlet camellias with golden stamens bloom against deep green hedges.',
-    },
+    sample: [2, 0],
+    mode: 'dark',
+    title: 'Verdure',
+    zh: '翠庭',
     gradient: ['#e3edab', '#759953'],
     colors: [
       ['Boxwood', '黄杨', '243F33'],
@@ -74,6 +66,28 @@ export const palettes = [
       ['Olive', '橄榄', 'ACA967'],
       ['Peach', '桃肉', 'EDAE8B'],
       ['Rice', '米白', 'F1F3E7'],
+    ],
+  },
+  {
+    id: 'midnight',
+    sample: [2, 0],
+    mode: 'dark',
+    title: 'Nocturne',
+    zh: '夜曲',
+    gradient: ['#dfd8ff', '#7860c0'],
+    colors: [
+      ['Poppy Heart', '墨蕊', '232238'],
+      ['Blue Grey', '雾蓝灰', '879CB6'],
+      ['White Poppy', '月白', 'EEF0FA'],
+      ['Flax', '亚麻金', 'D8B993'],
+      ['Velvet', '丝绒', '37335E'],
+      ['Twilight', '薄暮', '7462B5'],
+      ['Haze', '雾蓝', '93B7D9'],
+      ['Wisteria', '藤紫', 'BEB8FF'],
+      ['Mist', '薄雾', 'B6BDD9'],
+      ['Nebula', '星云', 'CC9FC8'],
+      ['Crystal', '水晶', '81C5CB'],
+      ['Slate', '青灰', '434B6A'],
     ],
   },
 ]

@@ -32,16 +32,16 @@
 
 ## 主题与色板
 
-- `src/palette/colors.js` 中每套原色含十二项，按英文名、中文名、六位大写 HEX 排列。前四项用作色卡预览，英文名用于导出键。紫菀取自爱丽丝的缎带、花饰、金发和瓷白底色。山茶源自特莉丝塔的赤丹茶花与金瞳，抹茶源自蕾莉萨的庭园与金心茶花。
-- 保留 aster、rose、matcha 三个内部标识以兼容旧书签、静帧和已保存的偏好。对外名称为 Aster、Camellia、Matcha。分享链接可用 `/#matcha` 或 `/color#rose`。URL 中的配色优先。偏好存储键为 alicebyte，包含语言、配色、明暗模式。
-- `src/palette/scale.js` 用 OKLCH 指定画布、卡片、悬浮层和边框，按通道裁切到 sRGB。roles.js 配置文字、强调色及状态色。Vite 预生成六组变量，站点、界面用途和导出共用同一份十六进制结果。调整后用测试检查实际对比度，边框只用于装饰。
-- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。复制使用当前显示格式。两种视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。阈值按未舍入结果判断。
+- `src/palette/colors.js` 中每套原色含十二项，按英文名、中文名、六位大写 HEX 排列。前四项用作色卡预览，英文名用于导出键。紫菀取自爱丽丝的缎带、花饰、金发和瓷白底色。绯椿取赤丹、编发和金瞳，翠庭取黄杨篱与金心茶花，夜曲取蓝灰眼眸、亚麻发色和白花墨蕊。后三组为设计转译。sample 指定原色预览的前景与背景下标，调整后需检查默认配对对比度。
+- 原有 aster、rose、matcha 链接不变，新增 midnight。Aster 与 Camellia 固定浅色，Verdure 与 Nocturne 固定深色。顶栏、首页与色板共享 colors.js 的 mode，切换时由 theme.js 同步根元素属性。分享链接可用 `/#matcha` 或 `/color#rose`。URL 中的配色优先。偏好存储键为 alicebyte，只存语言和配色，忽略旧的独立明暗偏好。
+- `src/palette/scale.js` 用 OKLCH 指定画布、卡片、悬浮层和边框，按通道裁切到 sRGB。roles.js 配置文字、强调色及状态色。Vite 预生成四组变量，站点、界面用途和导出共用同一份十六进制结果。调整后用测试检查实际对比度，边框只用于装饰。
+- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。首页 samples.js 中名称切换主题，色块提示 HEX 和 OKLCH，点击复制 HEX。色板工具复制使用当前显示格式。两种视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。阈值按未舍入结果判断。
 - 修改配色时检查着色器权重、环境光、静帧和测试。用途分组与说明在 page.js 的 roleGroups。
 
 ## 动效与验收
 
-`src/shared/effects.js` 负责主题圆形过渡、指针高光及方向键选择。浏览器不支持 View Transitions 或系统偏好减少动态效果时直接更新。产品卡片用 ripples.svg 作为波纹遮罩，grain.svg 只在卡片内平铺。导航按四个等宽链接定位选中块，增加路由时更新 site.css 的宽度与索引规则。
+`src/shared/effects.js` 负责主题圆形过渡、指针高光及方向键选择。浏览器不支持 View Transitions 或系统偏好减少动态效果时直接更新。产品卡片用 ripples.svg 作为波纹遮罩，grain.svg 在产品卡和首页光影层内平铺。桌面导航保留 48px 的点击高度，柔光随悬停和键盘焦点移动。当前页由 aria-current 与字重标明。导航按四个等宽链接定位柔光，增加路由时更新 site.css 的宽度与索引规则。
 
-`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、离屏停帧和慢帧降采样。spin.js 以屏幕坐标计算同向拖转、点按步长和松手速度，惯性按时间积分。触屏保留纵向滚动，键盘支持左右键、空格及回车。修改外观后运行 `npm run posters`，检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
+`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。顶点着色器直接求曲面切线和法线，按下时由触点向两侧传递微光。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、离屏停帧和慢帧降采样。spin.js 以屏幕坐标计算同向拖转、点按步长、换色转动两瓣（48°）和松手速度，惯性按时间积分。触屏保留纵向滚动，键盘支持左右键、空格及回车。修改外观后运行 `npm run posters`，检查四张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
 
 单元测试覆盖颜色转换、主题前景对比度、目录和导出。tests/site.mjs 检查四个入口、历史书签、语言与主题持久化、移动菜单、动效和下载。tests/fallback.mjs 在字体 CDN 与 WebGL 都不可用时检查四页两种语言和五种宽度。

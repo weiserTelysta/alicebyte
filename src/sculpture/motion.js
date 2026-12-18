@@ -4,7 +4,7 @@ import { palettes } from '../palette/colors.js'
 
 export function animate(art, initial, reduced) {
   const canvas = art.querySelector('canvas')
-  const renderer = createRenderer(canvas)
+  let renderer = createRenderer(canvas)
   if (!renderer) return
 
   const weights = palettes.map((_, i) => Number(i === initial))
@@ -22,6 +22,8 @@ export function animate(art, initial, reduced) {
     tiltY = 0,
     pressure = 0,
     hover = 0
+  let pulseOrigin = 0,
+    pulseAge = 1
   let pointerId = null
   let inside = false
   let resolution = Math.min(2, Math.max(1.5, devicePixelRatio))
@@ -55,8 +57,9 @@ export function animate(art, initial, reduced) {
     angles[0] = -0.1 + 0.05 * Math.sin(time * 0.56) + tiltY * 0.105
     angles[1] = 0.09 + 0.05 * Math.sin(time * 0.37) + tiltX * 0.11
     angles[2] = 0.04 + spin.tick(delta)
-    renderer.draw(angles, weights, time, tiltX, tiltY, pressure, hover)
-    art.classList.add('ready')
+    pulseAge = Math.min(1, pulseAge + delta)
+    renderer.draw(angles, weights, time, tiltX, tiltY, pressure, hover, pulseOrigin, pulseAge)
+    if (!art.classList.contains('ready')) art.classList.add('ready')
     frame = requestAnimationFrame(draw)
   }
 
@@ -70,7 +73,7 @@ export function animate(art, initial, reduced) {
       pointerId = null
       x = y = 0
       inside = false
-      art.classList.remove('ready')
+      if (lost || reduced.matches) art.classList.remove('ready')
     }
   }
   new ResizeObserver(resize).observe(art)
@@ -80,8 +83,17 @@ export function animate(art, initial, reduced) {
   }).observe(art)
   reduced.addEventListener('change', sync)
   document.addEventListener('visibilitychange', sync)
-  canvas.addEventListener('webglcontextlost', () => {
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault()
     lost = true
+    sync()
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    const restored = createRenderer(canvas)
+    if (!restored) return
+    renderer = restored
+    lost = false
+    resize()
     sync()
   })
   function pointer(event) {
@@ -99,7 +111,10 @@ export function animate(art, initial, reduced) {
   canvas.addEventListener('pointerdown', (e) => {
     if (!e.isPrimary || e.button !== 0 || spin.held) return
     pointerId = e.pointerId
-    spin.grab(pointer(e))
+    const point = pointer(e)
+    spin.grab(point)
+    pulseOrigin = Math.atan2(-point.y, point.x) - angles[2]
+    pulseAge = 0
     canvas.setPointerCapture(pointerId)
   })
   canvas.addEventListener('pointermove', (e) => {
@@ -126,10 +141,17 @@ export function animate(art, initial, reduced) {
   canvas.addEventListener('keydown', (e) => {
     if (e.repeat || !['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
     e.preventDefault()
+    pulseOrigin = Math.PI / 2 - angles[2]
+    pulseAge = 0
     spin.nudge(e.key === 'ArrowLeft' ? 1 : -1)
   })
   return {
     change(next) {
+      if (next !== target && active && !reduced.matches) spin.changeMaterial()
+      if (!active || reduced.matches || lost || document.hidden) {
+        weights.fill(0)
+        weights[next] = 1
+      }
       target = next
     },
   }

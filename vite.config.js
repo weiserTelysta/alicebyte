@@ -16,15 +16,13 @@ function navigation(file) {
     .join('\n')
 }
 
-// Precompute both modes so a saved preference works before CSS and JS load.
+// Inline the same four fixed themes used by the color tool and the chooser.
 const themes = palettes
-  .flatMap(({ id }) =>
-    [false, true].map((dark) => {
-      const selector = `:root[data-palette="${id}"][data-theme="${dark ? 'dark' : 'light'}"]`
-      return serializeRoles(getRoles(id, dark), 'css').replace(':root', selector)
-    })
+  .map(({ id }) =>
+    serializeRoles(getRoles(id), 'css').replace(':root', ':root[data-palette="' + id + '"]')
   )
   .join('')
+const modes = Object.fromEntries(palettes.map(({ id, mode }) => [id, mode]))
 
 function renderPage(html, { filename }) {
   const shell = html
@@ -35,7 +33,7 @@ function renderPage(html, { filename }) {
     .replace('<!-- catalog -->', () => renderCatalog())
     .replace('<html lang="zh-CN">', '<html lang="zh-CN" data-theme="light" data-palette="aster">')
     .replace('<!-- themes -->', () => '<style>' + themes + '</style>')
-    .replace('__PALETTE_IDS__', () => JSON.stringify(palettes.map((p) => p.id)))
+    .replace('__PALETTE_MODES__', () => JSON.stringify(modes))
   return shell.replace('__CHINESE_FONT__', () => chineseFontURL(shell, basename(filename, '.html')))
 }
 

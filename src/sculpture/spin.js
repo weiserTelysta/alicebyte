@@ -19,11 +19,13 @@ export function createSpin() {
     step = 0,
     idle = 1
   let grip = null
+  let turnTime = 1
   return {
     get held() {
       return grip !== null
     },
     grab(point) {
+      turnTime = 1
       grip = { point, start: point, moved: false }
       speed = step = idle = 0
     },
@@ -47,13 +49,25 @@ export function createSpin() {
       grip = null
       if (tap) this.nudge()
     },
+    changeMaterial() {
+      if (grip) return
+      speed = idle = step = turnTime = 0
+    },
     nudge(direction = -1) {
       if (grip) return
+      turnTime = 1
       speed = idle = 0
       step += direction * petalAngle
     },
     tick(dt) {
       if (grip) return angle
+      if (turnTime < 1) {
+        // Smooth start and stop. Grabbing always cancels the remaining turn.
+        const next = Math.min(1, turnTime + dt / 0.56)
+        angle -= 2 * petalAngle * (smooth(next) - smooth(turnTime))
+        turnTime = next
+        return angle
+      }
       // Integrate drag analytically so a flick travels equally far at 30 and 120 Hz.
       const decay = Math.exp(-friction * dt)
       angle += (speed * (1 - decay)) / friction
@@ -66,4 +80,8 @@ export function createSpin() {
       return angle
     },
   }
+}
+
+function smooth(t) {
+  return t * t * (3 - 2 * t)
 }

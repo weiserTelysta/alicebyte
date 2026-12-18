@@ -5,64 +5,44 @@ const darkStatus = { success: '88DDBB', warning: 'FFCA84', danger: 'FFA3AD', inf
 
 const themes = {
   aster: {
-    light: {
-      ...surfaces(265, false),
-      text: '19385E',
-      muted: '546482',
-      accent: '4162AA',
-      onAccent: 'FAFBFD',
-      link: '2E549D',
-    },
-    dark: {
-      ...surfaces(267, true),
-      text: 'F0F4FF',
-      muted: 'ADB9D2',
-      accent: 'ABC6FF',
-      onAccent: '0C1831',
-      link: 'B7D8FF',
-    },
+    ...lightStatus,
+    ...surfaces(265, false),
+    text: '19385E',
+    muted: '546482',
+    accent: '4162AA',
+    onAccent: 'FAFBFD',
+    link: '2E549D',
   },
   rose: {
-    light: {
-      ...surfaces(30, false),
-      text: '422533',
-      muted: '755262',
-      accent: 'A3384A',
-      onAccent: 'FAFBFD',
-      link: '923448',
-    },
-    dark: {
-      ...surfaces(330, true),
-      text: 'FFF7FB',
-      muted: 'C8B8CD',
-      accent: 'FFA9AD',
-      onAccent: '371B2A',
-      link: 'FFBFB3',
-    },
+    ...lightStatus,
+    ...surfaces(30, false),
+    text: '422533',
+    muted: '755262',
+    accent: 'A3384A',
+    onAccent: 'FAFBFD',
+    link: '923448',
   },
   matcha: {
-    light: {
-      ...surfaces(111, false),
-      text: '243F33',
-      muted: '506952',
-      accent: '416438',
-      onAccent: 'FAFBFD',
-      link: '306247',
-    },
-    dark: {
-      ...surfaces(220, true),
-      text: 'F3F7F8',
-      muted: 'ADBDC6',
-      accent: 'C5EAA3',
-      onAccent: '112318',
-      link: 'ADDCC8',
-    },
+    ...darkStatus,
+    ...surfaces(185, true),
+    text: 'F3F7F8',
+    muted: 'ADBDC6',
+    accent: 'C5EAA3',
+    onAccent: '112318',
+    link: 'ADDCC8',
+  },
+  midnight: {
+    ...darkStatus,
+    ...surfaces(275, true),
+    text: 'F0F4FF',
+    muted: 'ADB9D2',
+    accent: 'BEB8FF',
+    onAccent: '0C1831',
+    link: 'C4D5FF',
   },
 }
-
-export function getRoles(paletteId, dark = false) {
-  const theme = Object.hasOwn(themes, paletteId) ? themes[paletteId] : themes.aster
-  return dark ? { ...theme.dark, ...darkStatus } : { ...theme.light, ...lightStatus }
+export function getRoles(paletteId) {
+  return Object.hasOwn(themes, paletteId) ? themes[paletteId] : themes.aster
 }
 
 export function serializeRoles(roles, format) {

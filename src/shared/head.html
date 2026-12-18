@@ -26,11 +26,15 @@
 />
 <script>
   try {
-    const settings = JSON.parse(localStorage.getItem('alicebyte') || '{}')
     const root = document.documentElement
-    const allowed = __PALETTE_IDS__
-    if (settings.theme === 'dark') root.dataset.theme = 'dark'
-    if (allowed.includes(settings.palette)) root.dataset.palette = settings.palette
+    const modes = __PALETTE_MODES__
+    const settings = JSON.parse(localStorage.getItem('alicebyte') || '{}') || {}
+    const linked = location.hash.slice(1)
+    const chosen = Object.hasOwn(modes, linked) ? linked : settings.palette
+    if (Object.hasOwn(modes, chosen)) {
+      root.dataset.palette = chosen
+      root.dataset.theme = modes[chosen]
+    }
     if (settings.lang === 'en') document.documentElement.lang = 'en'
   } catch {}
 </script>

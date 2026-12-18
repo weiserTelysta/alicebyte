@@ -6,11 +6,6 @@
     <ellipse cx="12" cy="12" rx="4.3" ry="9.5" />
     <path d="M2.5 12h19" />
   </symbol>
-  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13a9 9 0 0 1-10-10A9.2 9.2 0 1 0 21 13z" /></symbol>
-  <symbol id="sun" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="4.6" />
-    <path d="M12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2 2m11.6 11.6 2 2M4.2 19.8l2-2M17.8 6.2l2-2" />
-  </symbol>
 </svg>
 <header class="masthead">
   <div class="wrap navbar">
@@ -37,10 +32,28 @@
         <svg class="icon"><use href="#globe" /></svg><span data-en="中文">EN</span>
       </button>
       <i></i>
-      <button id="theme" aria-label="切换深浅色" data-label="Toggle theme">
-        <svg class="icon light"><use href="#moon" /></svg>
-        <svg class="icon dark"><use href="#sun" /></svg>
-      </button>
+      <div class="theme-control">
+        <button
+          id="theme"
+          aria-label="选择主题"
+          data-label="Choose theme"
+          aria-expanded="false"
+          aria-controls="themes"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 2.5a9.5 9.5 0 1 0 0 19c1.8 0 2.5-1.4 1.7-2.9-1.2-2.3.1-3.9 2.2-3.9h1.4c2.9 0 4.3-1.8 4.3-4.1C21.6 6 17 2.5 12 2.5Z"
+            />
+            <g fill="currentColor" stroke="none">
+              <circle cx="6.8" cy="12.6" r="1.3" />
+              <circle cx="8.4" cy="8" r="1.3" />
+              <circle cx="13" cy="6.6" r="1.3" />
+              <circle cx="17.1" cy="9" r="1.3" />
+            </g>
+          </svg>
+        </button>
+        <div id="themes" role="group" aria-label="选择主题" data-label="Choose theme" hidden></div>
+      </div>
       <button id="menu" aria-expanded="false" aria-controls="nav" aria-label="菜单" data-label="Menu">
         <span></span>
       </button>

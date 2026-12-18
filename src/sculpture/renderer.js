@@ -42,20 +42,24 @@ export function createRenderer(canvas) {
   const material = location('weights')
   const phase = location('phase')
   const contact = location('contact')
+  const pulse = location('pulse')
   const lamp = location('lamp')
   gl.uniform3f(location('mesh'), ROWS, SIDES, PETALS)
   gl.enable(gl.DEPTH_TEST)
   const count = makeMesh(gl)
   return {
     resize(pixels) {
-      canvas.width = canvas.height = Math.round(pixels)
+      const size = Math.round(pixels)
+      if (canvas.width === size && canvas.height === size) return
+      canvas.width = canvas.height = size
       gl.viewport(0, 0, canvas.width, canvas.height)
     },
-    draw(rotation, mode, seconds, x = 0, y = 0, pressure = 0, hover = 0) {
+    draw(rotation, mode, seconds, x = 0, y = 0, pressure = 0, hover = 0, origin = 0, age = 1) {
+      gl.uniform2f(pulse, origin, age)
       gl.uniform2f(contact, pressure, hover)
       gl.uniform2f(lamp, x, -y)
       gl.uniform3fv(angles, rotation)
-      gl.uniform3fv(material, mode)
+      gl.uniform4fv(material, mode)
       gl.uniform1f(phase, seconds)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, PETALS)
