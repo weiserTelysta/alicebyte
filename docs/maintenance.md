@@ -26,7 +26,7 @@
 
 品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。页面内彩色 Alice 仅用于顶栏，Forum 矢量字标随明暗模式切换。原版字体和授权保存在 design。换稿时同步更新 `design/brand.sha256`。回顶按钮仅在滚动超过一屏时显示。
 
-标签页使用品牌包 04_Web_Icons 的 favicon.svg（仓库内为 public/brand/aster.svg），PNG 和 ICO 回退也使用紫菀。同步维护 src/shared/head.html 和 public/404.html 的图标链接。Safari 收藏夹和主屏幕保留彩色 Alice 头像。更换矢量原稿后运行 `npm run icons`，将生成的 PNG 和 ICO 一同提交。Apple Touch Icon 为 180 像素瓷白底正方形。主屏幕尺寸与遮罩版本在 public/site.webmanifest 中声明。
+标签页使用品牌包 04_Web_Icons 的 favicon.svg（仓库内为 public/brand/aster.svg），PNG 和 ICO 回退也使用紫菀。标签图标使用独立文件名 aster-tab-v1，保留原 favicon 路径作为回退。更改图案时递增文件名版本，同步维护 scripts/icons.mjs、tests/site.mjs、src/shared/head.html 和 public/404.html 的图标链接。Safari 收藏夹和主屏幕保留彩色 Alice 头像。更换矢量原稿后运行 `npm run icons`，将生成的 PNG 和 ICO 一同提交。Apple Touch Icon 为 180 像素瓷白底正方形。主屏幕尺寸与遮罩版本在 public/site.webmanifest 中声明。
 
 英文标题用 Marcellus，中文大标题和「绮境数语」用站酷小薇体。标题中文字集在 src/shared/head.html 内单独指定，改标题时同步更新。导航和正文用 DM Sans 与 Noto Sans SC，色值等短标签用 IBM Plex Mono。scripts/google-fonts.js 从公开模板和固定文案抽取中文正文字集。字体异步加载，CDN 不可用时回退到设备字体。
 

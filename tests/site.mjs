@@ -35,7 +35,7 @@ async function checkNavigation(page, path) {
     await page
       .locator('link[rel=icon]')
       .evaluateAll((links) => links.map((link) => new URL(link.href).pathname)),
-    ['/favicon.ico', '/favicon-32.png', '/brand/aster.svg']
+    ['/aster-tab-v1.ico', '/aster-tab-v1.png', '/aster-tab-v1.svg']
   )
   assert.equal(await page.locator('img[src*="Emblem"]').count(), 1)
   assert.equal(await page.isVisible('.top'), false)

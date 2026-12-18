@@ -1,6 +1,6 @@
 // Favorites and installed shortcuts use Alice. Browser tabs use the Aster mark.
 import sharp from 'sharp'
-import { writeFile } from 'node:fs/promises'
+import { copyFile, writeFile } from 'node:fs/promises'
 const source = 'public/brand/AliceByte_Emblem_Color.svg'
 const porcelain = '#FCF7EF'
 
@@ -49,3 +49,12 @@ for (const [index, image] of images.entries()) {
 }
 await writeFile('public/favicon.ico', Buffer.concat([directory, ...images]))
 await writeFile('public/favicon-32.png', images[1])
+
+// Keep legacy URLs working. Give explicit tab icons a separate cache identity.
+for (const [sourcePath, ext] of [
+  ['brand/aster.svg', 'svg'],
+  ['favicon-32.png', 'png'],
+  ['favicon.ico', 'ico'],
+]) {
+  await copyFile('public/' + sourcePath, 'public/aster-tab-v1.' + ext)
+}
