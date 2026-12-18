@@ -5,6 +5,7 @@ in vec3 world;
 in vec3 uvw;
 uniform vec3 weights;
 uniform vec2 lamp;
+uniform vec2 contact;
 out vec4 color;
 
 float stripe(float x, float center, float width) {
@@ -58,6 +59,9 @@ void main() {
   c += film*(.022+.034*f);
   float scatter = smoothstep(.3,1.,t)*(.5+.5*dot(n,normalize(vec3(-.6,.65,.5))));
   c = mix(c,vec3(.96,.94,1.),.055+.14*scatter);
+  vec2 offset=world.xy-lamp;
+  float pool=exp(-dot(offset,offset)*12.);
+  c+=vec3(.092,.086,.073)*pool*contact.y*(1.+.32*contact.x);
   // Soft shoulder prevents specular strips clipping to white.
   vec3 peaks = max(c-.78,vec3(0.));
   c = min(c,vec3(.78))+.225*(1.-exp(-peaks*4.44));

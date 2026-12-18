@@ -30,6 +30,11 @@ async function checkNavigation(page, path) {
     'relative'
   )
   await layout(page)
+  assert.equal(await page.getAttribute('link[rel=apple-touch-icon]', 'href'), '/apple-touch-icon.png')
+  assert.equal(
+    await page.getAttribute('link[rel=icon][sizes=any]', 'href'),
+    '/brand/AliceByte_Emblem_Color.svg'
+  )
   assert.equal(await page.locator('img[src*="Emblem"]').count(), 1)
   assert.equal(await page.isVisible('.top'), false)
 }
@@ -113,6 +118,9 @@ async function exercise(engine, mobile) {
     assert.ok(await page.isVisible('.brand .reverse'))
     assert.equal(await page.isVisible('.brand .original'), false)
     await page.click('#language')
+    const studioName = page.locator('.positioning [lang="zh-CN"]')
+    assert.ok(await studioName.isVisible())
+    assert.equal(await studioName.textContent(), '绮境数语')
     await page.click('.actions .secondary')
     await page.waitForURL('**/color#matcha')
     await page.waitForSelector('.tile')

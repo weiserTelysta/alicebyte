@@ -24,7 +24,9 @@
 
 ## 品牌与排版
 
-品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。彩色 Alice 仅用于顶栏，Forum 矢量字标随明暗模式切换。原版字体和授权保存在 design。换稿时同步更新 `design/brand.sha256`。回顶按钮仅在滚动超过一屏时显示。
+品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。页面内彩色 Alice 仅用于顶栏，Forum 矢量字标随明暗模式切换。原版字体和授权保存在 design。换稿时同步更新 `design/brand.sha256`。回顶按钮仅在滚动超过一屏时显示。
+
+浏览器图标和 Safari 收藏夹也使用同一份彩色 Alice。更换矢量原稿后运行 `npm run icons`，将生成的 PNG 和 ICO 一同提交。Apple Touch Icon 为 180 像素瓷白底正方形。主屏幕尺寸与遮罩版本在 public/site.webmanifest 中声明。
 
 英文标题用 Marcellus，中文大标题和「绮境数语」用站酷小薇体。标题中文字集在 src/shared/head.html 内单独指定，改标题时同步更新。导航和正文用 DM Sans 与 Noto Sans SC，色值等短标签用 IBM Plex Mono。scripts/google-fonts.js 从公开模板和固定文案抽取中文正文字集。字体异步加载，CDN 不可用时回退到设备字体。
 
@@ -40,6 +42,6 @@
 
 `src/shared/effects.js` 负责主题圆形过渡、指针高光及方向键选择。浏览器不支持 View Transitions 或系统偏好减少动态效果时直接更新。产品卡片用 ripples.svg 作为波纹遮罩，grain.svg 只在卡片内平铺。导航按四个等宽链接定位选中块，增加路由时更新 site.css 的宽度与索引规则。
 
-`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、点按、拖转惯性、离屏停帧和慢帧降采样。修改外观后运行 `npm run posters`，检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
+`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、离屏停帧和慢帧降采样。spin.js 以屏幕坐标计算同向拖转、点按步长和松手速度，惯性按时间积分。触屏保留纵向滚动，键盘支持左右键、空格及回车。修改外观后运行 `npm run posters`，检查三张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
 
 单元测试覆盖颜色转换、主题前景对比度、目录和导出。tests/site.mjs 检查四个入口、历史书签、语言与主题持久化、移动菜单、动效和下载。tests/fallback.mjs 在字体 CDN 与 WebGL 都不可用时检查四页两种语言和五种宽度。

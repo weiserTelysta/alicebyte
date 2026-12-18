@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "test": "node --test tests/*.test.js && npm run build && node tests/site.mjs && node tests/fallback.mjs",
+    "icons": "node scripts/icons.mjs",
     "posters": "node scripts/posters.mjs",
     "format": "prettier --write src scripts tests vite.config.js index.html color.html products.html about.html public/404.html",
     "check": "prettier --check src scripts tests vite.config.js index.html color.html products.html about.html public/404.html",

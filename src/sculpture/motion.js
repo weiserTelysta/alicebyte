@@ -1,3 +1,4 @@
+import { createSpin } from './spin.js'
 import { createRenderer } from './renderer.js'
 import { palettes } from '../palette/colors.js'
 
@@ -9,7 +10,7 @@ export function animate(art, initial, reduced) {
   const weights = palettes.map((_, i) => Number(i === initial))
   const angles = new Float32Array(3)
   let target = initial
-  let velocity = 0
+  const spin = createSpin()
   let frame,
     previous = 0,
     time = 0,
@@ -19,9 +20,10 @@ export function animate(art, initial, reduced) {
     y = 0,
     tiltX = 0,
     tiltY = 0,
-    rotation = 0,
-    turn = 0
-  let anchor = null
+    pressure = 0,
+    hover = 0
+  let pointerId = null
+  let inside = false
   let resolution = Math.min(2, Math.max(1.5, devicePixelRatio))
   let slowFrames = 0
 
@@ -45,17 +47,15 @@ export function animate(art, initial, reduced) {
     for (let i = 0; i < weights.length; i++) {
       weights[i] += (Number(i === target) - weights[i]) * ease
     }
-    tiltX += (x - tiltX) * ease
-    tiltY += (y - tiltY) * ease
-    if (!anchor) {
-      turn += velocity * delta
-      velocity *= Math.exp(-delta * 4.8)
-    }
-    rotation += (turn - rotation) * (anchor ? 1 - Math.exp(-delta * 22) : ease)
-    angles[0] = -0.1 + 0.066 * Math.sin(time * 0.56) + tiltY * 0.22
-    angles[1] = 0.09 + 0.07 * Math.sin(time * 0.37) + tiltX * 0.23
-    angles[2] = 0.04 + rotation - time * 0.064 + scrollY * 0.0009
-    renderer.draw(angles, weights, time, tiltX, tiltY)
+    const response = 1 - Math.exp(-delta * 15)
+    tiltX += (x - tiltX) * response
+    tiltY += (y - tiltY) * response
+    pressure += (Number(spin.held) - pressure) * (1 - Math.exp(-delta * 24))
+    hover += (Number(inside) - hover) * response
+    angles[0] = -0.1 + 0.05 * Math.sin(time * 0.56) + tiltY * 0.105
+    angles[1] = 0.09 + 0.05 * Math.sin(time * 0.37) + tiltX * 0.11
+    angles[2] = 0.04 + spin.tick(delta)
+    renderer.draw(angles, weights, time, tiltX, tiltY, pressure, hover)
     art.classList.add('ready')
     frame = requestAnimationFrame(draw)
   }
@@ -66,6 +66,10 @@ export function animate(art, initial, reduced) {
       previous = performance.now()
       frame = requestAnimationFrame(draw)
     } else {
+      spin.release(0, true)
+      pointerId = null
+      x = y = 0
+      inside = false
       art.classList.remove('ready')
     }
   }
@@ -82,45 +86,50 @@ export function animate(art, initial, reduced) {
   })
   function pointer(event) {
     const box = canvas.getBoundingClientRect()
-    x = Math.min(1, Math.max(-1, ((event.clientX - box.left) * 2) / box.width - 1))
-    y = Math.min(1, Math.max(-1, ((event.clientY - box.top) * 2) / box.height - 1))
-    return Math.atan2(y, x)
+    const point = {
+      x: (2 * (event.clientX - box.left)) / box.width - 1,
+      y: (2 * (event.clientY - box.top)) / box.height - 1,
+      time: event.timeStamp,
+    }
+    x = Math.max(-1, Math.min(1, point.x))
+    y = Math.max(-1, Math.min(1, point.y))
+    inside = Math.hypot(point.x, point.y) < 1
+    return point
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || e.button !== 0) return
-    anchor = { id: e.pointerId, angle: pointer(e), time: e.timeStamp, distance: 0 }
-    velocity = 0
-    canvas.setPointerCapture(e.pointerId)
+    if (!e.isPrimary || e.button !== 0 || spin.held) return
+    pointerId = e.pointerId
+    spin.grab(pointer(e))
+    canvas.setPointerCapture(pointerId)
   })
   canvas.addEventListener('pointermove', (e) => {
-    if (!e.isPrimary) return
-    const angle = pointer(e)
-    if (!anchor || anchor.id !== e.pointerId) return
-    const delta = angle - anchor.angle
-    // Unwrap ±π and damp rotation near the center of the flower.
-    const step = Math.atan2(Math.sin(delta), Math.cos(delta)) * Math.min(1, Math.hypot(x, y) * 3)
-    turn += step
-    const speed = (step * 1000) / Math.max(8, e.timeStamp - anchor.time)
-    velocity = velocity * 0.6 + Math.max(-4, Math.min(4, speed)) * 0.4
-    anchor.distance += Math.abs(step)
-    anchor.time = e.timeStamp
-    anchor.angle = angle
+    if (!e.isPrimary || (spin.held && e.pointerId !== pointerId)) return
+    spin.move(pointer(e))
   })
   function release(e) {
-    if (anchor?.id !== e.pointerId) return
-    if (e.type !== 'pointerup' || e.timeStamp - anchor.time > 100) velocity = 0
-    if (e.type === 'pointerup' && anchor.distance < 0.04) turn -= (2 * Math.PI) / 15
-    anchor = null
-    x = y = 0
+    if (e.pointerId !== pointerId) return
+    spin.release(e.timeStamp, e.type !== 'pointerup')
+    pointerId = null
+    if (e.pointerType !== 'mouse' || !inside) {
+      inside = false
+      x = y = 0
+    }
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(type, release)
   canvas.addEventListener('pointerleave', () => {
-    if (!anchor) x = y = 0
+    if (!spin.held) {
+      x = y = 0
+      inside = false
+    }
+  })
+  canvas.addEventListener('keydown', (e) => {
+    if (e.repeat || !['Enter', ' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
+    e.preventDefault()
+    spin.nudge(e.key === 'ArrowLeft' ? 1 : -1)
   })
   return {
     change(next) {
-      if (target !== next) turn += 0.7
       target = next
     },
   }

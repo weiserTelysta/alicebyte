@@ -1,0 +1,13 @@
+{
+  "name": "AliceByte 绮境数语",
+  "short_name": "AliceByte",
+  "start_url": "/",
+  "display": "browser",
+  "theme_color": "#19385E",
+  "background_color": "#FCF7EF",
+  "icons": [
+    { "src": "/alice-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/alice-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/alice-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

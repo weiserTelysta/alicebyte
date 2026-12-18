@@ -3,6 +3,7 @@ precision highp float;
 uniform vec3 mesh;
 uniform vec3 angles;
 uniform float phase;
+uniform vec2 contact;
 out vec3 normal;
 out vec3 world;
 out vec3 uvw;
@@ -28,6 +29,7 @@ vec3 petal(float u, float v, float id) {
   p.xy = rotate(angles.z) * p.xy;
   p.yz = rotate(angles.x) * p.yz;
   p.xz = rotate(angles.y) * p.xz;
+  p.xy *= 1.-.019*contact.x;
   return p;
 }
 void main(){

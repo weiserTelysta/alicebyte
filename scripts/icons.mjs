@@ -1,0 +1,48 @@
+// All app icons are raster exports of the approved portrait, never of the wordmark.
+import sharp from 'sharp'
+import { writeFile } from 'node:fs/promises'
+const source = 'public/brand/AliceByte_Emblem_Color.svg'
+const porcelain = '#FCF7EF'
+
+async function portrait(size, coverage = 1) {
+  const side = Math.round(size * coverage)
+  const image = await sharp(source, { density: 192 })
+    .resize(side, side, { fit: 'contain', background: 'transparent' })
+    .png()
+    .toBuffer()
+  if (coverage === 1) return image
+  return sharp({ create: { width: size, height: size, channels: 3, background: porcelain } })
+    .composite([{ input: image, gravity: 'centre' }])
+    .removeAlpha()
+    .png()
+    .toBuffer()
+}
+
+// Leave corner clipping to the OS. The maskable variant has extra safe space.
+for (const [name, size, coverage] of [
+  ['apple-touch-icon', 180, 0.94],
+  ['alice-192', 192, 0.94],
+  ['alice-512', 512, 0.94],
+  ['alice-maskable', 512, 0.76],
+]) {
+  await writeFile('public/' + name + '.png', await portrait(size, coverage))
+}
+
+// A standard ICO header followed by a directory of embedded PNGs.
+const sizes = [16, 32, 48]
+const images = await Promise.all(sizes.map((size) => portrait(size)))
+const directory = Buffer.alloc(6 + 16 * images.length)
+directory.writeUInt16LE(1, 2)
+directory.writeUInt16LE(images.length, 4)
+let offset = directory.length
+for (const [index, image] of images.entries()) {
+  const start = 6 + index * 16
+  directory[start] = directory[start + 1] = sizes[index]
+  directory.writeUInt16LE(1, start + 4)
+  directory.writeUInt16LE(32, start + 6)
+  directory.writeUInt32LE(image.length, start + 8)
+  directory.writeUInt32LE(offset, start + 12)
+  offset += image.length
+}
+await writeFile('public/favicon.ico', Buffer.concat([directory, ...images]))
+await writeFile('public/favicon-32.png', images[1])
