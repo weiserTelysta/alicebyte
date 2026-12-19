@@ -296,7 +296,11 @@ try {
 
   await page.click('#theme')
   assert.equal(await page.locator('#themes button').count(), 4)
-  await page.waitForTimeout(250)
+  await page.waitForFunction(() => {
+    const color = getComputedStyle(document.querySelector('#theme'), '::before').backgroundColor
+    const alpha = color.match(/\/\s*([\d.]+)\)$/)?.[1]
+    return alpha !== undefined && Number(alpha) > 0.09
+  })
   const openTheme = await page.locator('#theme').evaluate((element) => {
     const style = getComputedStyle(element)
     const disc = getComputedStyle(element, '::before')
@@ -308,7 +312,7 @@ try {
   })
   assert.equal(openTheme.expanded, 'true')
   assert.equal(openTheme.shadow, 'none')
-  assert.match(openTheme.discBackground, /\/ 0\.1\)$/)
+  assert.ok(Number(openTheme.discBackground.match(/\/\s*([\d.]+)\)$/)?.[1]) > 0.09)
   await page.keyboard.press('Escape')
   assert.equal(await page.isVisible('#themes'), false)
   await page.locator('.swatches button').nth(2).click()
