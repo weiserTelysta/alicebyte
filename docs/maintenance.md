@@ -58,6 +58,8 @@
 
 `design/brand-kit/` 是原始品牌包，`design/characters/` 是 QQ 原图。运行 `npm run illustrations` 重生成 `public/art/qq/` 的 512/1024 AVIF、WebP、PNG；`npm run social` 重生成 `public/og/` 四张 1200×630 图；`npm run icons` 重生成页面图标。不要直接在 `public/` 手改由脚本生成的图片。`npm run brand` 校验运行时品牌 SVG 以及归档源的 SHA-256。
 
+标签页图标使用带瓷白圆角底板的 Aster 徽章，并在元数据中引用带版本号的 `aster-tab-v2.*`；不要直接改回透明的 `brand/aster.svg`。若要改图标外观，递增版本号并同步 `src/site/seo.js` 和浏览器回归测试，避免旧缓存继续显示上一版。
+
 ## 404、SEO 和发布
 
 `app/sitemap.js`、`app/robots.js` 必须保留 `export const dynamic = 'force-static'`。每页 metadata 使用 `pageMetadata()`，不要手写重复 canonical/hreflang。

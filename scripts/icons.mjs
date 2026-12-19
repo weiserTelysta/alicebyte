@@ -1,6 +1,6 @@
 // Favorites and installed shortcuts use Alice. Browser tabs use the Aster mark.
 import sharp from 'sharp'
-import { copyFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 const source = 'public/brand/AliceByte_Emblem_Color.svg'
 const porcelain = '#FCF7EF'
 
@@ -27,12 +27,26 @@ for (const [name, size, coverage] of [
   await writeFile('public/' + name + '.png', await portrait(size, coverage))
 }
 
+// The tab mark gets a porcelain plate so the blue aster survives dark tab bars.
+// Keep the version in the filenames; the v1 assets are transparent and remain
+// only so older pages can finish loading from their previous cache entries.
+const aster = (await readFile('public/brand/aster.svg', 'utf8'))
+  .replace(/^<\?xml[^>]*\?>\s*/, '')
+  .replace(/^<svg[^>]*>\s*/, '')
+  .replace(/<\/svg>\s*$/, '')
+const tabSvg =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
+  '<title>AliceByte Aster</title>' +
+  '<rect x="4" y="4" width="92" height="92" rx="23" fill="#FCF7EF" stroke="#19385E" stroke-opacity=".2" stroke-width="2.5"/>' +
+  '<svg x="10" y="10" width="80" height="80" viewBox="0 0 100 100">' +
+  aster +
+  '</svg></svg>'
+await writeFile('public/aster-tab-v2.svg', tabSvg)
+
 // A standard ICO header followed by a directory of embedded PNGs.
 const sizes = [16, 32, 48]
 const images = await Promise.all(
-  sizes.map((size) =>
-    sharp('public/brand/aster.svg', { density: 288 }).resize(size, size).png().toBuffer()
-  )
+  sizes.map((size) => sharp(Buffer.from(tabSvg), { density: 384 }).resize(size, size).png().toBuffer())
 )
 const directory = Buffer.alloc(6 + 16 * images.length)
 directory.writeUInt16LE(1, 2)
@@ -49,12 +63,5 @@ for (const [index, image] of images.entries()) {
 }
 await writeFile('public/favicon.ico', Buffer.concat([directory, ...images]))
 await writeFile('public/favicon-32.png', images[1])
-
-// Keep legacy URLs working. Give explicit tab icons a separate cache identity.
-for (const [sourcePath, ext] of [
-  ['brand/aster.svg', 'svg'],
-  ['favicon-32.png', 'png'],
-  ['favicon.ico', 'ico'],
-]) {
-  await copyFile('public/' + sourcePath, 'public/aster-tab-v1.' + ext)
-}
+await writeFile('public/aster-tab-v2.ico', Buffer.concat([directory, ...images]))
+await writeFile('public/aster-tab-v2.png', images[1])

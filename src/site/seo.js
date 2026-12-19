@@ -9,9 +9,9 @@ export const baseMetadata = {
   },
   icons: {
     icon: [
-      { url: '/aster-tab-v1.ico', sizes: '16x16 32x32 48x48' },
-      { url: '/aster-tab-v1.png', type: 'image/png', sizes: '32x32' },
-      { url: '/aster-tab-v1.svg', type: 'image/svg+xml', sizes: 'any' },
+      { url: '/aster-tab-v2.ico', sizes: '16x16 32x32 48x48' },
+      { url: '/aster-tab-v2.png', type: 'image/png', sizes: '32x32' },
+      { url: '/aster-tab-v2.svg', type: 'image/svg+xml', sizes: 'any' },
     ],
     apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
   },

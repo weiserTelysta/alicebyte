@@ -44,6 +44,8 @@ for (const route of routes) {
       html.includes('property="og:image" content="https://alicebyte.com/og/' + route.key + '.png"')
     )
     assert.ok(html.includes('name="twitter:card" content="summary_large_image"'))
+    assert.ok(html.includes('href="/aster-tab-v2.svg"'))
+    assert.ok(!html.includes('/aster-tab-v1.svg'))
     assert.ok(html.includes('<h1'))
     assert.ok(!html.includes('fonts.googleapis.com'))
     assert.ok(!html.includes('fonts.gstatic.com'))
@@ -65,6 +67,8 @@ for (const needle of [
 await access('out/404.html')
 await assert.rejects(access('out/site-404.html'))
 await assert.rejects(access('out/site-404'))
+for (const icon of ['aster-tab-v2.ico', 'aster-tab-v2.png', 'aster-tab-v2.svg', 'apple-touch-icon.png'])
+  await access('out/' + icon)
 
 const sitemap = await readFile('out/sitemap.xml', 'utf8')
 assert.equal((sitemap.match(/<url>/g) || []).length, 8)
