@@ -3,17 +3,21 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
+    "dev": "next dev",
+    "build": "next build",
+    "postbuild": "node scripts/postbuild.mjs",
+    "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "deploy": "npm run build && wrangler deploy",
-    "test": "node --test tests/*.test.js && npm run build && node tests/site.mjs && node tests/fallback.mjs",
+    "test": "node --test tests/*.test.js && npm run build && node tests/static.mjs && node tests/site.mjs && node tests/fallback.mjs",
     "icons": "node scripts/icons.mjs",
+    "illustrations": "node scripts/illustrations.mjs",
+    "fonts": "node scripts/fonts.mjs",
+    "social": "node scripts/social.mjs",
     "posters": "node scripts/posters.mjs",
-    "format": "prettier --write src scripts tests vite.config.js index.html color.html products.html about.html public/404.html",
-    "check": "prettier --check src scripts tests vite.config.js index.html color.html products.html about.html public/404.html",
+    "format": "prettier --write app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
+    "check": "prettier --check app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
     "test:live": "SITE_URL=https://alicebyte.com node tests/site.mjs",
-    "brand": "shasum -a 256 -c design/brand.sha256"
+    "brand": "shasum -a 256 -c design/brand.sha256 && shasum -a 256 -c design/brand-kit.sha256"
   },
   "devDependencies": {
     "playwright": "1.63.0",
@@ -21,5 +25,10 @@
     "sharp": "^0.35.5",
     "vite": "^8.4.0",
     "wrangler": "^4.162.0"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

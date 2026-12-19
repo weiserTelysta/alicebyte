@@ -1,4 +1,7 @@
-const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+import { flushSync } from 'react-dom'
+
+const reduced =
+  typeof window === 'undefined' ? { matches: false } : matchMedia('(prefers-reduced-motion: reduce)')
 let running
 
 // The markup and saved preferences are updated together, even without transitions.
@@ -16,7 +19,9 @@ export function reveal(event, update) {
   root.style.setProperty('--origin', x + 'px ' + y + 'px')
   root.style.setProperty('--radius', radius + 'px')
   root.classList.add('revealing')
-  const transition = document.startViewTransition(update)
+  const transition = document.startViewTransition(() => {
+    flushSync(update)
+  })
   running = transition
   // A second gesture or navigation can supersede capture before the first frame.
   transition.ready.catch((error) => {

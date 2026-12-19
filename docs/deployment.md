@@ -1,12 +1,13 @@
 # Cloudflare 发布与回滚
 
-本仓库直接发布到 Worker `alicebyte`，绑定 `alicebyte.com`。仅发布 `dist/`。不依赖 GitHub、数据库或持续运行的 Node 服务。域名配置位于 `wrangler.jsonc`，不要把登录文件、令牌或账号资料提交到仓库。
+本仓库直接发布到 Worker `alicebyte`，绑定 `alicebyte.com`。只发布 `out/` 中的静态文件，不需要常驻 Node 服务或数据库。不要把登录文件、令牌或账号资料提交进仓库。
 
-## 发布
+## 构建与本地验收
 
-在仓库根目录运行以下命令。若 Wrangler 尚未登录，先用 `npx wrangler login` 完成浏览器认证。
+在仓库根目录运行：
 
 ```sh
+node --version
 npx wrangler whoami
 npm run check
 npm run brand
@@ -14,32 +15,47 @@ npm test
 npx wrangler deploy --dry-run
 ```
 
-检查目标账号和域名。需要验证 Cloudflare 的路由与响应头时，用 `npx wrangler dev --local` 预览已构建的目录。确认后发布并记录 Wrangler 返回的版本 ID 和当前 Git 提交。
+`npm run build` 会先运行 `next build`，再自动运行 `postbuild`。`out/404.html` 必须包含 QQ nervous 图、双语说明和 `noindex`，`out/site-404.html` 不应存在；`tests/static.mjs` 会断言这一点。
+
+需要检查 Cloudflare 的真实资源路由时启动 `npm run preview`，然后确认：
+
+```sh
+curl -I http://127.0.0.1:8787/
+curl -I http://127.0.0.1:8787/en
+curl -I http://127.0.0.1:8787/color/
+curl -I http://127.0.0.1:8787/en/color/
+curl -I http://127.0.0.1:8787/missing
+```
+
+八个规范地址都要返回 200。带末尾斜杠的地址应 307 到无斜杠版本，未知地址应返回 404 状态并显示自定义双语 404。不要添加 `single-page-application` 的 `not_found_handling` 或 catch-all 重写。
+
+## 发布
+
+确认 Cloudflare 账号和域名后运行：
 
 ```sh
 npm run deploy
 npm run test:live
 curl -I https://alicebyte.com/
-curl -I https://alicebyte.com/products
-curl -I https://alicebyte.com/color
-curl -I https://alicebyte.com/about
+curl -I https://alicebyte.com/en/color
+curl -I https://alicebyte.com/does-not-exist
 ```
 
-四个入口都应返回 200。`/color/` 应跳转至 `/color`。未知路径返回自定义 404。验证浏览器地址栏直接打开色板，切换英文和深色模式后返回首页，核对彩色人物、反白字标、动效与主题。修改字体时在开发者工具核对页面实际使用的字体，必要时屏蔽 Google 域名测试回退。
+发布后在线检查：中文与英文页的静态标题/描述、浏览器前进后退、语言切换保留颜色 hash、直接打开 `/en/color#matcha` 的首帧语言与主题、普通页无整页刷新、减少动态效果和禁用 WebGL 的静帧回退。修改分享图后检查 `https://alicebyte.com/og/home.png` 等四个图片均可匿名访问；更新社交平台时可能需要等待其自身缓存。微信预览不由 Open Graph 完全控制，不能只凭标签推断一定出现指定卡片。
 
 ## 缓存
 
-- `/assets/` 由 Vite 写入内容哈希，可长期缓存。
-- `/brand/` 和 `/art/` 使用固定路径，浏览器缓存一小时。若需要立即替换已缓存的图，请使用新文件名同步更新引用。
-- HTML 跟随 Cloudflare 的默认静态资源策略。排查旧版本时同时检查 HTML 所引用的脚本名和 Worker 版本。
+- `/_next/static/*` 由 Next.js 内容哈希命名，`public/_headers` 设置为长期不可变缓存。
+- `/fonts/*.woff2` 使用带内容哈希的文件名并长期不可变缓存。字体随静态资源一起发布，不依赖 Google Fonts 或其他第三方字体域名。
+- `/brand/`、`/art/`、`/og/` 使用固定路径，浏览器缓存一小时并允许后台重新验证。更换图片内容时若希望立即生效，使用新文件名并同步引用。
+- HTML 跟随 Cloudflare 对静态资源的默认策略。排查旧版本时同时核对 HTML 和其中引用的脚本。
 
 ## 回滚
 
-运行 `npx wrangler deployments list`，找到最近一次验证通过的版本 ID。确认目标域名后运行以下命令，替换尖括号内的内容。
-
 ```sh
+npx wrangler deployments list
 npx wrangler rollback <version-id> --message "Restore verified AliceByte site"
 npm run test:live
 ```
 
-回滚不会改动本地 Git 工作区。若旧版本与当前测试中的选择器不一致，使用对应提交的测试并人工核对对应页面。修复源代码并重新验收后再发布。
+回滚只切换线上版本，不改本地 Git 工作区。若旧版本与当前测试选择器不一致，使用对应提交的测试和人工核对。修复源代码并重新验收后再发布。

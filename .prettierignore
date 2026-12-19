@@ -1,6 +1,10 @@
 dist
+out
+.next
 .wrangler
 .work
 design
 public/brand
+public/og
+public/art
 package-lock.json

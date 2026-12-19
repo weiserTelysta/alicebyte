@@ -274,7 +274,8 @@ a {
   }
 }
 .utilities,
-.utilities button {
+.utilities button,
+.utilities a {
   display: flex;
   align-items: center;
 }
@@ -282,7 +283,8 @@ a {
   justify-self: end;
   gap: 14px;
 }
-.utilities button {
+.utilities button,
+.utilities a {
   font-size: 13px;
   font-weight: 570;
   gap: 7px;
@@ -290,7 +292,8 @@ a {
   justify-content: center;
   transition: transform 0.3s var(--curve);
 }
-.utilities button:hover {
+.utilities button:hover,
+.utilities a:hover {
   transform: translateY(-2px);
 }
 .utilities i {
@@ -303,8 +306,39 @@ a {
   width: 19px;
 }
 #theme {
+  position: relative;
   width: 32px;
   margin-right: -6px;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  transform: none;
+  transition: color 0.2s;
+}
+#theme::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  transition: background-color 0.18s;
+}
+#theme > .icon {
+  position: relative;
+  z-index: 1;
+}
+#theme:is(:hover, :focus-visible) {
+  color: var(--accent);
+  transform: none;
+}
+#theme:is(:hover, [aria-expanded='true'])::before {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .theme-control {
@@ -312,6 +346,17 @@ a {
 }
 #theme[aria-expanded='true'] {
   color: var(--accent);
+}
+#theme:focus-visible {
+  outline: none;
+}
+#theme:focus-visible::before {
+  outline: 3px solid var(--accent);
+  outline-offset: 5px;
+}
+#theme:active {
+  scale: none;
+  box-shadow: none;
 }
 #themes {
   position: absolute;
@@ -612,20 +657,6 @@ button,
     opacity: 0;
     transform: translateY(7px);
   }
-}
-.inside h1,
-.palette-heading,
-.catalog,
-.tabs,
-.tools {
-  animation: arrive 0.4s var(--curve) backwards;
-}
-.catalog,
-.tabs {
-  animation-delay: 0.045s;
-}
-.tools {
-  animation-delay: 0.08s;
 }
 @keyframes expand {
   from {

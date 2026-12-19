@@ -51,3 +51,20 @@ test('Unknown and inherited keys fall back to Aster', () => {
   for (const id of ['missing', '__proto__', 'constructor'])
     assert.deepEqual(getRoles(id), getRoles('aster'))
 })
+
+test('The theme-button hover wash keeps its accent icon readable', () => {
+  for (const { id } of palettes) {
+    const { accent, background } = getRoles(id)
+    const mix = (a, b) => Math.round(a * 0.1 + b * 0.9)
+    const washed = ['0', '2', '4']
+      .map((start) =>
+        mix(
+          parseInt(accent.slice(Number(start), Number(start) + 2), 16),
+          parseInt(background.slice(Number(start), Number(start) + 2), 16)
+        )
+      )
+      .map((part) => part.toString(16).padStart(2, '0'))
+      .join('')
+    assert.ok(contrast(accent, washed) >= 4.5, id + ' theme-button hover contrast')
+  }
+})

@@ -5,13 +5,17 @@ import { writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { palettes } from '../src/palette/colors.js'
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 0 } })
+const server = await createServer({
+  configFile: false,
+  appType: 'mpa',
+  server: { host: '127.0.0.1', port: 0 },
+})
 let browser
 try {
   await server.listen()
   browser = await webkit.launch()
   const page = await browser.newPage({ viewport: { width: 1800, height: 1800 }, reducedMotion: 'reduce' })
-  await page.goto(server.resolvedUrls.local[0])
+  await page.goto(new URL('scripts/posters.html', server.resolvedUrls.local[0]).href)
   await page.evaluate(async () => {
     const { createRenderer } = await import('/src/sculpture/renderer.js')
     const canvas = document.createElement('canvas')

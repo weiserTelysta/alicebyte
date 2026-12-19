@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import { access, readFile, readdir } from 'node:fs/promises'
+import { localizedPath, routes, locales } from '../src/site/routes.js'
+import { pageMetadata } from '../src/site/seo.js'
+import { startStaticServer } from './server.mjs'
+
+const outputFor = (key, locale) => {
+  const path = localizedPath(key, locale)
+  return path === '/' ? 'out/index.html' : 'out' + path + '.html'
+}
+const decode = (text) =>
+  text
+    .replaceAll('&amp;', '&')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#x27;', "'")
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+
+for (const route of routes) {
+  for (const locale of ['zh', 'en']) {
+    const file = outputFor(route.key, locale)
+    const html = await readFile(file, 'utf8')
+    const metadata = pageMetadata(route.key, locale)
+    assert.equal(html.match(/<html /g)?.length, 1)
+    assert.ok(html.includes('<html lang="' + locales[locale].htmlLang + '"'))
+    assert.equal(decode(html.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
+    assert.ok(
+      html.includes(
+        '<meta name="description" content="' + route.descriptions[locale].replaceAll('&', '&amp;') + '"'
+      )
+    )
+    assert.ok(
+      html.includes(
+        '<link rel="canonical" href="https://alicebyte.com' +
+          localizedPath(route.key, locale).replace(/\/$/, '') +
+          '"'
+      )
+    )
+    assert.ok(html.includes('hrefLang="zh-CN"'))
+    assert.ok(html.includes('hrefLang="en"'))
+    assert.ok(html.includes('hrefLang="x-default"'))
+    assert.ok(html.includes('property="og:locale" content="' + metadata.openGraph.locale + '"'))
+    assert.ok(
+      html.includes('property="og:image" content="https://alicebyte.com/og/' + route.key + '.png"')
+    )
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'))
+    assert.ok(html.includes('<h1'))
+    assert.ok(!html.includes('fonts.googleapis.com'))
+    assert.ok(!html.includes('fonts.gstatic.com'))
+    assert.ok(html.includes('alicebyte-themes'))
+    assert.ok(html.includes('document.body.classList.toggle'))
+    assert.ok(!html.includes('data-en='))
+    assert.ok(html.length > 5000)
+  }
+}
+
+const missing = await readFile('out/404.html', 'utf8')
+for (const needle of [
+  '这条小径暂时没有通向任何地方。',
+  'This path does not lead anywhere yet.',
+  'qq-nervous',
+  'noindex',
+])
+  assert.ok(missing.includes(needle), '404 is missing ' + needle)
+await access('out/404.html')
+await assert.rejects(access('out/site-404.html'))
+await assert.rejects(access('out/site-404'))
+
+const sitemap = await readFile('out/sitemap.xml', 'utf8')
+assert.equal((sitemap.match(/<url>/g) || []).length, 8)
+assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 24)
+assert.ok(sitemap.includes('https://alicebyte.com/en/color'))
+const robots = await readFile('out/robots.txt', 'utf8')
+assert.ok(robots.includes('Sitemap: https://alicebyte.com/sitemap.xml'))
+
+const wrangler = await readFile('wrangler.jsonc', 'utf8')
+assert.ok(wrangler.includes('"directory": "./out"'))
+assert.ok(wrangler.includes('"html_handling": "drop-trailing-slash"'))
+assert.ok(wrangler.includes('"not_found_handling": "404-page"'))
+assert.ok(!wrangler.includes('single-page-application'))
+const headers = await readFile('out/_headers', 'utf8')
+assert.ok(headers.includes('/_next/static/*'))
+assert.ok(headers.includes('immutable'))
+
+const chunks = await readdir('out/_next/static', { recursive: true })
+const stylesheets = chunks.filter((name) => name.endsWith('.css'))
+let fontFaceCount = 0
+for (const name of stylesheets) {
+  const css = await readFile('out/_next/static/' + name, 'utf8')
+  assert.ok(!css.includes('fonts.googleapis.com'))
+  assert.ok(!css.includes('fonts.gstatic.com'))
+  fontFaceCount += (css.match(/@font-face/g) || []).length
+  for (const match of css.matchAll(/url\((\/fonts\/[^)]+\.woff2)\)/g)) {
+    await access('out' + match[1])
+  }
+}
+assert.ok(fontFaceCount >= 19)
+
+const server = await startStaticServer()
+try {
+  for (const route of routes) {
+    for (const locale of ['zh', 'en']) {
+      const path = localizedPath(route.key, locale)
+      const response = await fetch(server.url + path)
+      assert.equal(response.status, 200, path)
+      assert.match(response.headers.get('content-type'), /^text\/html/)
+      const body = await response.text()
+      assert.ok(body.includes('alicebyte-themes'))
+      assert.equal(decode(body.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
+    }
+  }
+  for (const path of ['/color/', '/en/color/']) {
+    const response = await fetch(server.url + path, { redirect: 'manual' })
+    assert.equal(response.status, 307)
+    assert.equal(response.headers.get('location'), path.slice(0, -1))
+  }
+  for (const path of ['/missing', '/en/missing', '/products/unknown']) {
+    const response = await fetch(server.url + path)
+    assert.equal(response.status, 404, path)
+    assert.ok((await response.text()).includes('这条小径暂时没有通向任何地方。'))
+  }
+  console.log('Static HTML, metadata, sitemap, 404 and route behavior passed')
+} finally {
+  await server.stop()
+}

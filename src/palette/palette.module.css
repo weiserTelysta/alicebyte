@@ -1,0 +1,704 @@
+.root {
+  max-width: 1232px;
+  padding-block: clamp(30px, 3.2vw, 64px) 60px;
+}
+.root :global(.palette-heading),
+.root :global(.tools),
+.root :global(.formats),
+.root :global(.views),
+.root :global(.ratio),
+.root :global(.choose) {
+  display: flex;
+  align-items: center;
+}
+.root :global(.palette-heading) {
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+.root h1 {
+  font-size: clamp(40px, 4.7vw, 72px);
+  line-height: 1.15;
+  letter-spacing: 0.025em;
+}
+.root :global(.tabs) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.root :global(.tabs) button {
+  background: var(--card-surface);
+  color: var(--card-text);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  text-align: left;
+  padding: 18px 6%;
+  gap: 2px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 var(--shine);
+}
+.root :global(.tabs) button[aria-pressed='true'] {
+  border-color: var(--card-accent);
+  box-shadow: inset 0 0 0 0.5px var(--card-accent);
+}
+.root :global(.tabs) b {
+  font: 400 clamp(20px, 1.72vw, 26px)/1.4 var(--display);
+}
+.root :global(.tabs) small {
+  color: var(--card-muted);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+.root :global(.chips) {
+  display: flex;
+  align-items: center;
+  grid-row: 1/3;
+  grid-column: 2;
+  gap: clamp(5px, 0.48vw, 7px);
+}
+.root :global(.chips) i {
+  width: clamp(17px, 1.55vw, 24px);
+  aspect-ratio: 1;
+  border-radius: 24%;
+  box-shadow: inset 0 0 0 1px #80879633;
+}
+.root :global(.tabs) button:is(:hover, :focus-visible):not([aria-pressed='true']) {
+  border-color: color-mix(in oklch, var(--card-accent) 54%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--shine),
+    0 3px 8px -3px var(--shade);
+}
+.root :global(.tools) p {
+  font-size: 13px;
+  color: var(--muted);
+}
+.root :global(.formats),
+.root :global(.ratio) strong {
+  font-family: var(--mono);
+}
+@media (max-width: 1120px) {
+  .root :global(.tabs) {
+    gap: 8px;
+  }
+  .root :global(.tabs) button {
+    padding: 14px 7%;
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .root :global(.chips) {
+    margin-top: 12px;
+    width: 100%;
+    max-width: 156px;
+    gap: clamp(3px, 1.3vw, 8px);
+  }
+  .root :global(.chips) i {
+    width: 0;
+    flex: 1;
+  }
+  .root :global(.tabs) small {
+    font-size: 12px;
+  }
+}
+@media (max-width: 670px) {
+  .root :global(.tabs) {
+    grid-template-columns: 1fr 1fr;
+    gap: 11px;
+  }
+  .root :global(.chips) {
+    max-width: none;
+  }
+}
+@media (max-width: 520px) {
+  .root :global(.tabs) b {
+    font-size: clamp(16px, 4.4vw, 21px);
+  }
+  .root :global(.tabs) small {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .root :global(.tabs) button {
+    padding: 11px 7%;
+    border-radius: 10px;
+  }
+  .root :global(.chips) {
+    margin-top: auto;
+    padding-top: 10px;
+  }
+}
+.root :global(.tools) {
+  margin-top: clamp(20px, 2.7vw, 36px);
+  margin-bottom: 24px;
+  gap: 16px;
+}
+.root :global(.tools) p {
+  margin-right: auto;
+}
+.root :global(.tools) :global(.views) button {
+  font-size: 14px;
+}
+.root :global(.views) {
+  flex-shrink: 0;
+}
+@media (max-width: 900px) {
+  .root :global(.tools) p {
+    display: none;
+  }
+  .root :global(.views) {
+    margin-right: auto;
+  }
+}
+@media (max-width: 745px) {
+  .root :global(.views) {
+    width: 100%;
+  }
+  .root :global(.views) button {
+    flex: 1;
+  }
+}
+.root :global(.export) {
+  position: relative;
+  z-index: 2;
+}
+.root :global(#save) {
+  gap: 12px;
+  font-size: 14px;
+  min-height: 42px;
+  padding-inline: 19px;
+}
+.root :global(#downloads) {
+  position: absolute;
+  right: 0;
+  margin-top: 10px;
+  background: var(--raised);
+  padding: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  box-shadow: 0 15px 44px #18233c1c;
+  width: 196px;
+}
+.root :global(#downloads) button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+.root :global(#downloads) span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.root :global(#downloads) button:hover {
+  background: var(--soft);
+}
+.root :is(:global(.formats), :global(.views)) {
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.root :is(:global(.formats), :global(.views)) button {
+  padding: 7px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 7px;
+  line-height: 1.5;
+}
+.root :is(:global(.formats), :global(.views)) button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 2px 5px #18234614;
+}
+
+/* The four character colors sit together, with the supporting swatches below. */
+.root :global(.tiles) {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 24px 15px;
+}
+.root :global(.tile) {
+  position: relative;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+  border-radius: 12px;
+}
+.root :global(.paint) {
+  width: 100%;
+  aspect-ratio: 1.6;
+  background: var(--paint);
+  color: var(--on-paint);
+  position: relative;
+  box-shadow: inset 0 0 0 1px #6662;
+  transition: transform 0.4s var(--curve);
+  margin-bottom: 6px;
+  border-radius: 12px;
+}
+.root :global(.paint) :global(.icon) {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  right: 14px;
+  top: 14px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 0.22s,
+    transform 0.32s var(--curve);
+}
+.root :global(.tile):is(:hover, :focus-visible) :global(.icon) {
+  opacity: 1;
+  transform: none;
+}
+.root :global(.tile):not(:global(.signature-color)):hover :global(.paint) {
+  transform: translateY(-3px);
+}
+.root :global(.tile):not(:global(.signature-color)):active :global(.paint) {
+  transform: scale(0.97);
+}
+.root :global(.tone) {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.root :global(.tone) b {
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+.root :global(.tone) small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.root :global(.tile) code {
+  font: 13px/1.45 var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.root :global(.tile):global(.signature-color) {
+  grid-column: span 2;
+  min-height: clamp(155px, 14vw, 210px);
+  padding: clamp(18px, 2vw, 30px);
+  color: var(--on-paint);
+  justify-content: flex-end;
+  isolation: isolate;
+}
+.root :global(.signature-color) :global(.paint) {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  margin: 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+.root :global(.signature-color):is(:hover, :focus-visible) :global(.paint) {
+  transform: translateY(-4px);
+}
+.root :global(.signature-color) :global(.tone) b {
+  font-size: clamp(17px, 1.4vw, 21px);
+}
+.root :global(.signature-color) :is(:global(.tone) small, code) {
+  color: inherit;
+}
+.root :global(.signature-color) :global(.tone) small {
+  font-size: 14px;
+}
+.root :global(.pairing) {
+  border-top: 1px solid var(--rule);
+  margin-top: 64px;
+  padding-top: 60px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 36px;
+  align-items: center;
+}
+.root :global(.pairing) h2 {
+  font-size: 30px;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+}
+.root :global(.choose) {
+  margin: 22px 0;
+  align-items: end;
+  gap: 10px;
+}
+.root :global(.choose) label {
+  display: grid;
+  font-size: 13px;
+  gap: 7px;
+  color: var(--muted);
+  width: min(36%, 170px);
+}
+.root :global(.choose) select {
+  font-size: 14px;
+  height: 46px;
+  color: var(--ink);
+  padding: 0 10px;
+  max-width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: var(--raised);
+}
+.root :global(#swap) {
+  padding: 13px 10px;
+  transition: transform 0.45s var(--curve);
+}
+.root :global(#swap):hover {
+  transform: rotate(180deg);
+}
+.root :global(.ratio) {
+  color: var(--muted);
+  font-size: 14px;
+  gap: 15px;
+}
+.root :global(.ratio) strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.root :global(.sample) {
+  min-height: 250px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  text-align: center;
+  border-radius: 18px;
+  transition:
+    background-color 0.32s,
+    color 0.32s;
+}
+.root :global(.sample) b {
+  font-size: clamp(44px, 4.5vw, 70px);
+  line-height: 1.3;
+  font-weight: 570;
+  letter-spacing: -0.035em;
+}
+.root :global(.sample) span {
+  font-size: 14px;
+  letter-spacing: 0.36em;
+}
+.root :global(#notice) {
+  position: fixed;
+  bottom: 36px;
+  left: 50%;
+  padding: 12px 22px;
+  border-radius: 50px;
+  background: var(--ink);
+  color: var(--paper);
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  transition: 0.24s;
+  pointer-events: none;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.root :global(#notice):global(.show) {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+:global(body[data-page='color']) :global(.footer) {
+  border-top: 1px solid var(--rule);
+}
+
+.root :global(#notice) {
+  z-index: 3;
+}
+@media (min-width: 1201px) {
+  /* Keep long RGB/HSL values fully visible in the supporting swatches. */
+  .root
+    :global(.tiles)[data-view='colors']:not([data-format='HEX'])
+    :global(.tile):not(:global(.signature-color)) {
+    grid-column: span 2;
+  }
+  .root
+    :global(.tiles)[data-view='colors']:not([data-format='HEX'])
+    :global(.tile):not(:global(.signature-color))
+    :global(.paint) {
+    aspect-ratio: 2.8;
+  }
+}
+@media (max-width: 1200px) {
+  .root :global(.tiles) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .root :global(.tile):global(.signature-color) {
+    grid-column: span 1;
+  }
+  .root :global(.signature-color) :global(.tone) {
+    row-gap: 0;
+  }
+}
+@media (max-width: 1050px) {
+  .root :global(.tile) code {
+    font-size: clamp(11px, 1.18vw, 13px);
+  }
+  .root :global(.tile):global(.signature-color) {
+    padding: 16px;
+  }
+  .root :global(.signature-color) :global(.tone) small {
+    font-size: 12px;
+  }
+}
+@media (max-width: 880px) {
+  .root :global(.pairing) {
+    grid-template-columns: 1fr;
+  }
+  .root :global(.sample) {
+    min-height: 210px;
+  }
+  .root :global(.tile):global(.signature-color) {
+    padding: 12px;
+    min-height: 148px;
+  }
+  .root :global(.tile) code {
+    font-size: 10px;
+  }
+  .root :global(.tiles) {
+    gap: 18px 10px;
+  }
+}
+@media (max-width: 745px) {
+  .root :global(.tools) {
+    padding-block: 16px;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .root :is(:global(.formats), :global(.views)) button {
+    padding-inline: 12px;
+  }
+  .root :global(#save) {
+    font-size: 13px;
+    min-height: 40px;
+    gap: 8px;
+    padding-inline: 15px;
+  }
+  .root :global(.tile):global(.signature-color) {
+    min-height: 143px;
+    padding: 16px;
+  }
+  .root :global(.tiles) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .root :global(.tile) code {
+    font-size: clamp(10px, 2.9vw, 13px);
+  }
+  .root :global(.tile) :global(.tone) b {
+    font-size: 14px;
+  }
+  .root :global(.tile):global(.signature-color) :global(.tone) b {
+    font-size: 16px;
+  }
+  .root :global(.choose) label {
+    width: 100%;
+    min-width: 0;
+  }
+  .root :global(.choose) select {
+    min-width: 0;
+  }
+  .root :global(.pairing) {
+    margin-top: 40px;
+    padding-top: 30px;
+    gap: 24px;
+  }
+}
+@media (max-width: 540px) {
+  .root {
+    padding-top: 26px;
+  }
+  .root :global(.sample) {
+    min-height: 176px;
+  }
+  .root :global(.sample) span {
+    font-size: 13px;
+  }
+  .root :global(.tile):global(.signature-color) {
+    padding: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .root :is(:global(.formats), :global(.views)) button {
+    padding-inline: 9px;
+  }
+  .root :global(#save) {
+    padding-inline: 12px;
+  }
+  .root :global(.tile):global(.signature-color) {
+    padding: 8px;
+  }
+  .root :global(.signature-color) :global(.tone) small {
+    font-size: 11px;
+  }
+}
+
+/* UI roles pair a color token with one concise usage example. */
+.root :global(.tiles)[data-view='roles'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 48px);
+  padding-top: 14px;
+}
+.root :global(.tiles) h2 {
+  font-family: inherit;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  font-weight: 530;
+  margin-bottom: 12px;
+}
+.root :global(.tile)[data-role] {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr;
+  gap: 2px 15px;
+  padding: 13px 0;
+  align-items: center;
+  border-radius: 0;
+  border-top: 1px solid var(--rule);
+}
+.root :global(.tile)[data-role] :global(.paint) {
+  grid-area: 1 / 1 / 3 / 2;
+  width: 58px;
+  aspect-ratio: 1;
+  margin: 0;
+}
+.root :global(.tile)[data-role] :global(.icon) {
+  inset: 0;
+  margin: auto;
+}
+.root :global(.tile)[data-role] :global(.tone) {
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+}
+.root :global(.tile)[data-role] :global(.tone) small {
+  font-size: 13px;
+}
+.root :global(.tile)[data-role] code {
+  font-size: 12px;
+}
+.root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) {
+  grid-template-columns: auto 1fr auto;
+}
+.root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) code {
+  grid-area: 1/3/3/4;
+  font-size: 13px;
+}
+.root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tone) {
+  grid-row: span 2;
+}
+.root :global(.action-demo) {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 18px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.root :global(.action-demo) button {
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--label);
+  font-size: 14px;
+  font-weight: 550;
+}
+.root :global(.action-demo) button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.root :global(.action-demo) small {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1100px) {
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) {
+    grid-template-columns: auto 1fr;
+  }
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) code {
+    grid-area: auto;
+  }
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tone) {
+    grid-row: auto;
+  }
+  .root :global(.tile)[data-role] {
+    column-gap: 10px;
+  }
+  .root :global(.tile)[data-role] :global(.paint) {
+    width: 48px;
+  }
+  .root :global(.action-demo) {
+    gap: 10px;
+    padding: 12px;
+  }
+  .root :global(.action-demo) button {
+    font-size: 13px;
+    padding: 9px 14px;
+  }
+}
+@media (max-width: 840px) {
+  .root :global(.tiles)[data-view='roles'] {
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) {
+    grid-template-columns: auto 1fr auto;
+  }
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tile) code {
+    grid-area: 1/3/3/4;
+  }
+  .root :global(.tiles)[data-view='roles'][data-format='HEX'] :global(.tone) {
+    grid-row: span 2;
+  }
+  .root :global(.tile)[data-role] {
+    column-gap: 14px;
+    padding: 11px 0;
+  }
+  .root :global(.tile)[data-role] :global(.paint) {
+    width: 54px;
+  }
+  .root :global(.action-demo) {
+    padding: 16px;
+    gap: 16px;
+  }
+}
+
+.root :global(.tools):global(.glass) {
+  padding: 14px;
+  border-radius: 15px;
+  position: relative;
+  z-index: 2;
+}
+.root :global(.tools):global(.glass) p {
+  margin-left: 10px;
+}
+@media (max-width: 560px) {
+  .root :global(.tools):global(.glass) {
+    padding: 10px;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+.root :global(.palette-heading),
+.root :global(.tabs),
+.root :global(.tools) {
+  animation: arrive 0.4s var(--curve) backwards;
+}
+.root :global(.tabs) {
+  animation-delay: 0.045s;
+}
+.root :global(.tools) {
+  animation-delay: 0.08s;
+}

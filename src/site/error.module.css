@@ -1,0 +1,60 @@
+.root {
+  width: min(87%, 1180px);
+  margin: auto;
+  padding-block: clamp(56px, 9vh, 120px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 390px);
+  gap: clamp(28px, 6vw, 90px);
+  align-items: center;
+}
+.copy h1 {
+  font-size: clamp(38px, 5.4vw, 76px);
+  line-height: 1.13;
+  letter-spacing: 0.02em;
+  margin-bottom: 22px;
+}
+.copy h2 {
+  font-size: clamp(26px, 3.2vw, 44px);
+  line-height: 1.2;
+  margin-bottom: 16px;
+}
+.copy p {
+  color: var(--muted);
+  line-height: 1.8;
+  margin-top: 10px;
+}
+.copy > div + div {
+  margin-top: 28px;
+}
+.code {
+  font: 500 clamp(14px, 1.3vw, 18px) var(--mono);
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  margin-bottom: 10px;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+.art {
+  justify-self: center;
+  width: min(100%, 390px);
+}
+.art img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (max-width: 760px) {
+  .root {
+    width: 89%;
+    grid-template-columns: 1fr;
+    padding-block: 40px 64px;
+  }
+  .art {
+    order: -1;
+    width: min(72vw, 330px);
+  }
+}

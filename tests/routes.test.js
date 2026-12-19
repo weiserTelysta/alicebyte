@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  SITE_URL,
+  bodyPageForPathname,
+  localizedPath,
+  routeFromPathname,
+  routes,
+} from '../src/site/routes.js'
+import { pageMetadata } from '../src/site/seo.js'
+
+const pages = ['home', 'products', 'color', 'about']
+
+test('Chinese keeps its original URLs and English lives under /en', () => {
+  assert.deepEqual(
+    pages.flatMap((key) => [localizedPath(key, 'zh'), localizedPath(key, 'en')]),
+    ['/', '/en', '/products', '/en/products', '/color', '/en/color', '/about', '/en/about']
+  )
+  assert.equal(routes.length, 4)
+  assert.equal(routeFromPathname('/en/').locale, 'en')
+  assert.equal(bodyPageForPathname('/'), 'home')
+  assert.equal(bodyPageForPathname('/en'), 'home')
+  assert.equal(bodyPageForPathname('/en/'), 'home')
+  assert.equal(bodyPageForPathname('/unknown'), 'not-found')
+})
+
+test('Every page has self canonical and reciprocal language links', () => {
+  for (const key of pages) {
+    for (const locale of ['zh', 'en']) {
+      const meta = pageMetadata(key, locale)
+      const other = locale === 'zh' ? 'en' : 'zh'
+      assert.equal(meta.alternates.canonical, localizedPath(key, locale))
+      assert.deepEqual(meta.alternates.languages, {
+        'zh-CN': localizedPath(key, 'zh'),
+        en: localizedPath(key, 'en'),
+        'x-default': localizedPath(key, 'zh'),
+      })
+      assert.notEqual(meta.alternates.canonical, localizedPath(key, other))
+      assert.equal(meta.openGraph.locale, locale === 'zh' ? 'zh_CN' : 'en_US')
+      assert.equal(meta.openGraph.url, localizedPath(key, locale))
+      assert.equal(meta.openGraph.images[0].url, '/og/' + key + '.png')
+      assert.equal(meta.twitter.card, 'summary_large_image')
+    }
+  }
+  assert.equal(SITE_URL, 'https://alicebyte.com')
+})

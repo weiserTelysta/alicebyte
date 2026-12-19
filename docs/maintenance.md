@@ -1,16 +1,20 @@
 # 站点维护
 
-## 页面与导航
+## 页面、路由与双语
 
-- `src/shared/pages.js` 同时决定静态构建入口与全站导航。新增顶级页面时，在根目录增加对应的 HTML 文件，填写规范网址、标题、描述，在注册表增加路径和中英文名称。导航的当前项在构建时生成。
-- `vite.config.js` 将共享 head、header、footer 和主题样式写入 HTML。顶栏随内容滚动。首页首屏和顶栏共用背景，只有首页用负下边距让渐变铺到顶部。小屏菜单仅在点开时覆盖页面。
-- 首页保留旧书签 `/#products` 和 `/#about`，由 `src/home/home.js` 跳转到独立页面。
-- 中文正文与 `data-en` 放在同一个纯文本元素。包含图标的链接用单独的 span 包裹文案。无可见文本的按钮使用 `aria-label` 和 `data-label`。
-- 添加页面后检查中英文与 320px 宽度，更新测试和 README。构建插件依赖的文件修改后若未热更新，重启开发服务。
+`src/site/routes.js` 同时提供导航顺序、中文/英文标题、描述、路径和语言互指。新增顶级页面时：
 
-## 产品接入
+1. 在 `routes` 增加页面键、`segment`、两种语言的导航名、title 和 description。
+2. 在 `app/(zh)/` 和 `app/(en)/en/` 下各建一个很薄的页面入口，调用 `pageMetadata(key, locale)` 和共享页面组件。
+3. 两个 Root Layout 的导航由路由表自动生成；页面内链接一律用 `localizedPath(key, locale)`，不要手写 `/en`。
+4. 文案放入 `src/site/content.js`（或页面自己的数据模块），不要再用 `data-en` 运行时改字。英文描述要人工确认，不能直接复用中文。
+5. 新增路由必须有静态 HTML、canonical、`hreflang`、`x-default`、分享图；更新 `tests/routes.test.js`、`tests/static.mjs` 并运行全套测试。
 
-在 `src/products/catalog.js` 的 categories 中按展示顺序添加分组。下面是数据结构示意，实际接入时替换中英文名称与路径。
+`x-default` 固定指向中文。英文 URL 始终是 `/en/...`，中文不加 `/zh` 前缀；超链接和规范 URL 不带末尾斜杠。中英文各用 Root Layout。语言按钮是普通链接，切语言会整页加载并保留当前 hash；不要把它改成一个 Next 客户端路由，否则 `html lang` 无法随首帧正确变化。
+
+### 产品
+
+在 `src/products/catalog.js` 的 `categories` 按显示顺序添加：
 
 ```js
 {
@@ -20,28 +24,44 @@
 }
 ```
 
-渲染函数会转义文本、忽略空分类并检查链接，只接受站内绝对路径或 HTTPS 地址。产品详情需先有可访问的页面，目录本身不生成详情。全部分类为空时保留占位。正式上架时检查产品页链接与键盘焦点，运行目录单元测试。
+`productHref()` 只允许站内绝对路径或 HTTPS，并拒绝凭据和协议相对地址。目录和两个语言的页面都读取同一份数据。全部分类为空时显示「敬请期待 / Coming soon」。正式上架前先有可访问的详情页面；新页面也走静态路由和元数据生成器。
 
-## 品牌与排版
+## 样式
 
-品牌矢量稿来自 AliceByte B Forum Brand Kit 的 01_Logos。页面内彩色 Alice 仅用于顶栏，Forum 矢量字标随明暗模式切换。原版字体和授权保存在 design。换稿时同步更新 `design/brand.sha256`。回顶按钮仅在滚动超过一屏时显示。
+- 全站通用样式在 `src/shared/site.css`；页面自有样式必须是 `*.module.css`。共享 CSS 一旦加载不会因 Next 客户端导航而卸载，不要再从页面入口直接引入新的“路由全局 CSS”。
+- 页面主元素带模块 `root` 类。规则用 `.root ...` 限定；元素选择器也必须挂在 `.root` 下。跨样式边界的状态显式写成 `:global(...)`，例如 `.root :global(.theme-open)` 或 `:global(html[lang='en']) .root ...`。
+- CSS Modules 也会哈希 id。需要给 React 组件里的固定 id 写样式时使用 `:root :global(#save)` 这类写法，不能直接写 `#save`。类名若保持 DOM 原样也要显式 `:global(.glass)`。
+- 页面需要访问 body 时，用 `body[data-page='…']`；首页仍是 `body.home`。这些属性和类由 `BrowserBridge` 的首屏同步脚本与 `useLayoutEffect` 维护，`before` 根布局的 `<body>` 不要加动态 `className`——React 重渲染可能清掉手动类名。改首屏或路由标记时同时更新 `src/site/bootScripts.js`、`BrowserBridge.jsx` 和测试。
+- 不要只凭一个截图判断重构结果。直接打开页面与先去别的页面再客户端切回来，用户看到的样式和换行都应一致。`tests/site.mjs` 会比较关键计算样式。
 
-标签页使用品牌包 04_Web_Icons 的 favicon.svg（仓库内为 public/brand/aster.svg），PNG 和 ICO 回退也使用紫菀。标签图标使用独立文件名 aster-tab-v1，保留原 favicon 路径作为回退。更改图案时递增文件名版本，同步维护 scripts/icons.mjs、tests/site.mjs、src/shared/head.html 和 public/404.html 的图标链接。Safari 收藏夹和主屏幕保留彩色 Alice 头像。更换矢量原稿后运行 `npm run icons`，将生成的 PNG 和 ICO 一同提交。Apple Touch Icon 为 180 像素瓷白底正方形。主屏幕尺寸与遮罩版本在 public/site.webmanifest 中声明。
+## 主题、颜色和 hash
 
-英文标题用 Marcellus，中文大标题和「绮境数语」用站酷小薇体。标题中文字集在 src/shared/head.html 内单独指定，改标题时同步更新。导航和正文用 DM Sans 与 Noto Sans SC，色值等短标签用 IBM Plex Mono。scripts/google-fonts.js 从公开模板和固定文案抽取中文正文字集。字体异步加载，CDN 不可用时回退到设备字体。
+- `src/palette/colors.js` 的四组原色与展示顺序是色板、首页色块和导出文件的共同数据。`src/palette/roles.js` 决定界面角色；`src/palette/scale.js` 生成 OKLCH 画布、卡片、悬浮层和边框。不要把 `:root[data-palette]` 的生成逻辑搬到组件里。
+- 当前配色由 `src/site/browserState.js` 管理，保存在 `localStorage.alicebyte = {"palette":"…"}`。语言由 URL 决定，不再保存。
+- 合法色板 hash 优先于本地保存值，非法 hash 不生效。色板 tab 用 `history.pushState` 写 hash，普通主题切换用 `history.replaceState`；写历史时传入当前 `history.state`，保留 Next 的路由状态。不要调用 `router.replace` 修改纯 hash，否则会把颜色状态交给 Next 的路由和滚动逻辑。
+- `pushState` 不触发 `hashchange`。所有写入都通过统一函数发通知；语言切换链接同时订阅 hash 和点击时实时读取。新增改变 hash 的入口也要走同一个控制器。
+- 色板页的视图、格式、对比度选择只在组件内存在，离开页面或切语言后按新页面重置。不要顺手把它们持久化。
 
-## 主题与色板
+## 动效与构建脚本
 
-- `src/palette/colors.js` 中每套原色含十二项，按英文名、中文名、六位大写 HEX 排列。前四项用作色卡预览，英文名用于导出键。紫菀取自爱丽丝的缎带、花饰、金发和瓷白底色。绯椿取赤丹、编发和金瞳，翠庭取黄杨篱与金心茶花，夜曲取蓝灰眼眸、亚麻发色和白花墨蕊。后三组为设计转译。sample 指定原色预览的前景与背景下标，调整后需检查默认配对对比度。
-- 原有 aster、rose、matcha 链接不变，新增 midnight。Aster 与 Camellia 固定浅色，Verdure 与 Nocturne 固定深色。顶栏、首页与色板共享 colors.js 的 mode，切换时由 theme.js 同步根元素属性。分享链接可用 `/#matcha` 或 `/color#rose`。URL 中的配色优先。偏好存储键为 alicebyte，只存语言和配色，忽略旧的独立明暗偏好。
-- `src/palette/scale.js` 用 OKLCH 指定画布、卡片、悬浮层和边框，按通道裁切到 sRGB。roles.js 配置文字、强调色及状态色。Vite 预生成四组变量，站点、界面用途和导出共用同一份十六进制结果。调整后用测试检查实际对比度，边框只用于装饰。
-- `src/palette/values.js` 负责格式转换、原色导出与不透明 sRGB 对比度。首页 samples.js 中名称切换主题，色块提示 HEX 和 OKLCH，点击复制 HEX。色板工具复制使用当前显示格式。两种视图都能按当前内容导出 CSS 或 JSON，固定以 HEX 保存。阈值按未舍入结果判断。
-- 修改配色时检查着色器权重、环境光、静帧和测试。用途分组与说明在 page.js 的 roleGroups。
+- 首页 WebGL 只在需要时动态导入。`motion.js` 的 `animate()` 必须返回 `destroy()`；新增的 `ResizeObserver`、`IntersectionObserver`、DOM 监听和计时器都必须在销毁时清理。`renderer.js` 要释放 buffer、program 和上下文，点按和换色逻辑集中在 `spin.js`。
+- 普通导航不增加切换动画。主题揭示保留根属性 + CSS 变量 + `startViewTransition`，回调内用 `flushSync`；减少动态效果时直接更新。不要改成靠普通 React 状态提交决定过渡画面。
+- 站内 `next/link` 显式 `prefetch={false}`，色板工具和首页 WebGL 才不会被默认路由预取提前拉到其他页面。若之后要开启性能优化，先测网络记录再按空闲或悬停做选择性预取。
+- 改着色器后运行 `npm run posters` 生成四张回退静帧并检查透明度。源码在 `src/sculpture/shaders.js`，同时供 Next 和海报用的 Vite 渲染页读取。
+- 主题或色板调整后运行颜色、角色、静态样式、浏览器和回退测试。首页主题图在选中时换源，首屏主图保持高优先级。
 
-## 动效与验收
+## 字体、图标和图片
 
-`src/shared/effects.js` 负责主题圆形过渡、指针高光及方向键选择。浏览器不支持 View Transitions 或系统偏好减少动态效果时直接更新。产品卡片用 ripples.svg 作为波纹遮罩，grain.svg 在产品卡和首页光影层内平铺。桌面导航保留 48px 的点击高度，柔光随悬停和键盘焦点移动。当前页由 aria-current 与字重标明。导航按四个等宽链接定位柔光，增加路由时更新 site.css 的宽度与索引规则。
+字体全部自托管在 `public/fonts/`，CSS 声明在 `src/fonts/`，由 `npm run fonts` 生成。脚本从 `content.js`、`routes.js` 与 `palette/colors.js` 收集当前语言实际会出现的汉字，分别生成中英文 `Noto Sans SC` 字集；还保留英文页会渲染的中文颜色名和品牌字样。新增或修改中文文案后必须重新运行 `npm run fonts`，否则新字会回退到系统字体。运行后检查 `src/fonts/` 中 CSS 引用到的 WOFF2 文件都存在并提交；授权文本在 `public/fonts/licenses/`。不要改回 Google Fonts 的异步样式表，也不要换成会改变字体名或回退度量的加载方式。
 
-`src/sculpture/petal.vert` 和 glass.frag 定义花瓣曲面、虹彩、反射与高光压缩。顶点着色器直接求曲面切线和法线，按下时由触点向两侧传递微光。renderer.js 以实例化绘制十五片花瓣。motion.js 负责指针光源、倾斜、离屏停帧和慢帧降采样。spin.js 以屏幕坐标计算同向拖转、点按步长、换色转动两瓣（48°）和松手速度，惯性按时间积分。触屏保留纵向滚动，键盘支持左右键、空格及回车。修改外观后运行 `npm run posters`，检查四张静帧的透明度及明暗背景边缘。减少动态效果、省流、WebGL 不可用和上下文丢失时应能看到静帧。
+展示字 ZCOOL XiaoWei 只包含原版本的品牌标题字符。不要“顺手”扩充这个子集，否则原本由宋体回退显示的标题字形会变化。
 
-单元测试覆盖颜色转换、主题前景对比度、目录和导出。tests/site.mjs 检查四个入口、历史书签、语言与主题持久化、移动菜单、动效和下载。tests/fallback.mjs 在字体 CDN 与 WebGL 都不可用时检查四页两种语言和五种宽度。
+`design/brand-kit/` 是原始品牌包，`design/characters/` 是 QQ 原图。运行 `npm run illustrations` 重生成 `public/art/qq/` 的 512/1024 AVIF、WebP、PNG；`npm run social` 重生成 `public/og/` 四张 1200×630 图；`npm run icons` 重生成页面图标。不要直接在 `public/` 手改由脚本生成的图片。`npm run brand` 校验运行时品牌 SVG 以及归档源的 SHA-256。
+
+## 404、SEO 和发布
+
+`app/sitemap.js`、`app/robots.js` 必须保留 `export const dynamic = 'force-static'`。每页 metadata 使用 `pageMetadata()`，不要手写重复 canonical/hreflang。
+
+未知 URL 的 `out/404.html` 不来自 Next 的默认页：`app/(fallback)/site-404/page.jsx` 生成临时页面，`npm run postbuild` 覆盖到 `out/404.html` 并删除临时路由文件。修改 404 文案或图片后检查 `tests/static.mjs` 的标记，不要删掉后处理。
+
+`wrangler.jsonc` 必须保持 `directory: "./out"`、`html_handling: "drop-trailing-slash"`、`not_found_handling: "404-page"`。不要设置 SPA fallback。发布检查、缓存和回滚见[发布手册](deployment.md)。
