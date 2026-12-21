@@ -1,10 +1,26 @@
 import Link from 'next/link'
+import { localizedPath } from '../site/routes'
 import { productsCopy } from '../site/content'
 import { categories, productHref } from './catalog'
 
 export function Catalog({ locale }) {
   const groups = categories.filter((group) => group.products.length)
-  if (!groups.length) return <p className="upcoming">{productsCopy[locale].comingSoon}</p>
+  if (!groups.length)
+    return (
+      <div className="upcoming">
+        <p>{productsCopy[locale].comingSoon}</p>
+        <Link href={localizedPath('color', locale)} className="catalog-tool" prefetch={false}>
+          {
+            {
+              zh: '试用配色与对比度工具',
+              en: 'Try the palette and contrast checker',
+              ja: '色見本とコントラストを試す',
+            }[locale]
+          }{' '}
+          ↗
+        </Link>
+      </div>
+    )
   return groups.map((group) => (
     <section className="category" key={group[locale]}>
       <h2>{group[locale]}</h2>

@@ -35,6 +35,7 @@ export function SiteHeader({ locale }) {
   const text = commonCopy[locale]
   const info = locales[locale]
   const targetLocale = locale === 'zh' ? 'en' : 'zh'
+  const secondLocale = locale === 'ja' ? 'en' : 'ja'
   const targetKey = activeKey || 'home'
   const languageHref = localizedPath(targetKey, targetLocale) + (hash || '')
 
@@ -183,10 +184,19 @@ export function SiteHeader({ locale }) {
                 </Link>
               )
             })}
+            <div className="language-menu">
+              <a href={languageHref} hrefLang={targetLocale} onClick={followLanguage}>
+                {targetLocale === 'zh' ? '中文' : 'English'}
+              </a>
+              <a href={localizedPath(targetKey, secondLocale) + (hash || '')} hrefLang={secondLocale}>
+                {secondLocale === 'ja' ? '日本語' : 'English'}
+              </a>
+            </div>
           </nav>
           <div className="utilities">
             <a
               id="language"
+              hrefLang={targetLocale}
               className="language"
               href={languageHref}
               aria-label={info.switchTitle}
@@ -195,6 +205,13 @@ export function SiteHeader({ locale }) {
             >
               <GlobeIcon />
               <span>{info.switchLabel}</span>
+            </a>
+            <a
+              className="language"
+              hrefLang={secondLocale}
+              href={localizedPath(targetKey, secondLocale) + (hash || '')}
+            >
+              {secondLocale === 'ja' ? '日本語' : 'EN'}
             </a>
             <i></i>
             <div className="theme-control" ref={themeControl}>
@@ -236,7 +253,7 @@ export function SiteHeader({ locale }) {
                         background: 'linear-gradient(140deg,' + item.gradient.join(',') + ')',
                       }}
                     />
-                    <b>{locale === 'en' ? item.title : item.zh + ' ' + item.title}</b>
+                    <b>{locale !== 'zh' ? item.title : item.zh + ' ' + item.title}</b>
                     <small>{text[item.mode]}</small>
                   </button>
                 ))}

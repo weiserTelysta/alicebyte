@@ -14,11 +14,6 @@ import styles from './palette.module.css'
 
 const formats = ['HEX', 'RGB', 'HSL']
 
-function modeLabel(item, english) {
-  if (item.mode === 'dark') return english ? 'Dark' : '深色'
-  return english ? 'Light' : '浅色'
-}
-
 function defaultsFor(id, view) {
   const palette = palettes.find((item) => item.id === id) || palettes[0]
   if (view === 'roles') {
@@ -31,7 +26,7 @@ function defaultsFor(id, view) {
 export function ColorTool({ locale }) {
   const paletteId = usePalette()
   const palette = palettes.find((item) => item.id === paletteId) || palettes[0]
-  const english = locale === 'en'
+  const english = locale !== 'zh'
   const copy = colorCopy[locale]
   const common = commonCopy[locale]
   const [view, setView] = useState('roles')
@@ -161,7 +156,7 @@ export function ColorTool({ locale }) {
   const readability = copy.readability[Number(ratio >= 3) + Number(ratio >= 4.5) + Number(ratio >= 7)]
   function tile(hex, name, secondary, role) {
     const value = formatValue(hex, format)
-    const label = (english ? 'Copy ' : '复制') + name + ' ' + value
+    const label = common.copy + ' ' + name + ' ' + value
     return {
       hex,
       name,
@@ -217,7 +212,7 @@ export function ColorTool({ locale }) {
       <div className="tabs" role="group" aria-label={common.siteColors} onKeyDown={arrowGroup}>
         {palettes.map((item) => {
           const colors = getRoles(item.id)
-          const mode = modeLabel(item, english)
+          const mode = common[item.mode]
           return (
             <button
               type="button"

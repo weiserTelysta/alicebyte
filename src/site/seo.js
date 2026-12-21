@@ -27,7 +27,7 @@ export const baseViewport = {
 
 export function pageMetadata(key, locale) {
   const route = routeByKey[key]
-  const other = locale === 'zh' ? 'en' : 'zh'
+  const other = Object.values(locales).filter((item) => item.id !== locale)
   const path = localizedPath(key, locale)
   const title = route.titles[locale]
   const description = route.descriptions[locale]
@@ -43,7 +43,7 @@ export function pageMetadata(key, locale) {
       url: path,
       siteName: 'AliceByte',
       locale: locales[locale].ogLocale,
-      alternateLocale: [locales[other].ogLocale],
+      alternateLocale: other.map((item) => item.ogLocale),
       title,
       description,
       images: [

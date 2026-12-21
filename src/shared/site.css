@@ -685,3 +685,32 @@ button,
     transition: none !important;
   }
 }
+
+.language-menu {
+  display: none;
+}
+@media (max-width: 900px) {
+  .utilities .language,
+  .utilities i {
+    display: none;
+  }
+  .language-menu {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 1.8rem;
+    border-top: 1px solid var(--border);
+  }
+  .language-menu a {
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+}
+.catalog-tool {
+  display: block;
+  text-align: center;
+  margin-top: 1.2rem;
+  color: var(--link);
+  font: 500 15px/1.55 system-ui;
+  letter-spacing: normal;
+}

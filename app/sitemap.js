@@ -4,7 +4,7 @@ export const dynamic = 'force-static'
 
 export default function sitemap() {
   return routes.flatMap((route) =>
-    ['zh', 'en'].map((locale) => ({
+    ['zh', 'en', 'ja'].map((locale) => ({
       url: SITE_URL + localizedPath(route.key, locale),
       alternates: {
         languages: Object.fromEntries(

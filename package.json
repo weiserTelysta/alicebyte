@@ -17,7 +17,8 @@
     "format": "prettier --write app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
     "check": "prettier --check app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
     "test:live": "SITE_URL=https://alicebyte.com node tests/site.mjs",
-    "brand": "shasum -a 256 -c design/brand.sha256 && shasum -a 256 -c design/brand-kit.sha256"
+    "brand": "shasum -a 256 -c design/brand.sha256 && shasum -a 256 -c design/brand-kit.sha256",
+    "brand:archive": "node scripts/archive-brand.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0",

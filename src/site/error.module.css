@@ -58,3 +58,39 @@
     width: min(72vw, 330px);
   }
 }
+.lost {
+  min-height: 100svh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 24px;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    transparent 68%
+  );
+}
+.figure {
+  display: flex;
+  align-items: center;
+  font:
+    600 min(30vw, 260px)/1 Georgia,
+    serif;
+  color: var(--accent);
+}
+.figure picture {
+  margin-inline: -0.18em;
+  width: 1.42em;
+  transform: rotate(-4deg);
+  filter: drop-shadow(0 12px 20px #30284916);
+}
+.figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lost h1 {
+  font-size: clamp(19px, 4vw, 32px);
+  letter-spacing: 0.04em;
+  text-align: center;
+}

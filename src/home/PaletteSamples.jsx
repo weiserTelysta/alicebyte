@@ -97,13 +97,19 @@ export function PaletteSamples({ locale }) {
             </button>
             {item.colors.slice(0, 6).map(([name, zh, hex]) => {
               const value = '#' + hex
-              const labelName = locale === 'en' ? name : zh
+              const labelName = locale !== 'zh' ? name : zh
               return (
                 <button
                   className="chip"
                   key={name}
                   style={{ backgroundColor: value }}
-                  aria-label={locale === 'en' ? 'Copy ' + name + ' ' + value : '复制' + zh + ' ' + value}
+                  aria-label={
+                    locale === 'ja'
+                      ? 'コピー ' + name + ' ' + value
+                      : locale !== 'zh'
+                        ? 'Copy ' + name + ' ' + value
+                        : '复制' + zh + ' ' + value
+                  }
                   onPointerEnter={(event) => {
                     if (event.pointerType === 'mouse')
                       display(event.currentTarget, value + '  ·  ' + formatOKLCH(hex))
