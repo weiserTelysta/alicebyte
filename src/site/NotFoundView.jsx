@@ -1,3 +1,5 @@
+'use client'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { errorCopy } from './content'
 import { localizedPath } from './routes'
@@ -29,53 +31,26 @@ function Artwork({ kind }) {
   )
 }
 
-export function NotFoundView({ locale, bilingual = false }) {
-  const copy = errorCopy[locale]
-  if (bilingual) {
-    const zh = errorCopy.zh
-    const en = errorCopy.en
-    return (
-      <main className={styles.root}>
-        <div className={styles.copy}>
-          <p className={styles.code}>404</p>
-          <div lang="zh-CN">
-            <h1>{zh.notFoundTitle}</h1>
-            <p>{zh.notFoundBody}</p>
-          </div>
-          <div lang="en">
-            <h2>{en.notFoundTitle}</h2>
-            <p>{en.notFoundBody}</p>
-          </div>
-          <div className={styles.links}>
-            <Link className="button primary" href="/" prefetch={false}>
-              {zh.notFoundHome}
-            </Link>
-            <Link className="button secondary" href="/en" prefetch={false}>
-              {en.notFoundHome}
-            </Link>
-          </div>
-        </div>
-        <div className={styles.art}>
-          <Artwork kind="not-found" />
-        </div>
-      </main>
-    )
-  }
+export function NotFoundView({ locale, detectPath = false }) {
+  const [lang, setLang] = useState(locale)
+  useEffect(() => {
+    if (!detectPath) return
+    const prefix = location.pathname.split('/')[1]
+    if (prefix === 'en' || prefix === 'ja') {
+      document.documentElement.lang = prefix
+      setLang(prefix)
+    }
+  }, [detectPath])
+  const copy = errorCopy[lang]
   return (
-    <main className={styles.root}>
-      <div className={styles.copy}>
-        <p className={styles.code}>404</p>
-        <h1>{copy.notFoundTitle}</h1>
-        <p>{copy.notFoundBody}</p>
-        <div className={styles.links}>
-          <Link className="button primary" href={localizedPath('home', locale)} prefetch={false}>
-            {copy.notFoundHome}
-          </Link>
-        </div>
+    <main className={styles.lost}>
+      <div className={styles.figure} aria-hidden="true">
+        4<Artwork kind="not-found" />4
       </div>
-      <div className={styles.art}>
-        <Artwork kind="not-found" />
-      </div>
+      <h1>{copy.notFoundTitle}</h1>
+      <a className="button primary" href={localizedPath('home', lang)}>
+        {copy.home}
+      </a>
     </main>
   )
 }

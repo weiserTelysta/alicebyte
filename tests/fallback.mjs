@@ -9,12 +9,25 @@ const browser = await chromium.launch({ args: ['--disable-webgl'] })
 try {
   const page = await browser.newPage({ baseURL })
   await page.route('**/fonts/*.woff2', (route) => route.abort())
-  const paths = ['/', '/products', '/color', '/about', '/en', '/en/products', '/en/color', '/en/about']
+  const paths = [
+    '/',
+    '/products',
+    '/color',
+    '/about',
+    '/en',
+    '/en/products',
+    '/en/color',
+    '/en/about',
+    '/ja',
+    '/ja/products',
+    '/ja/color',
+    '/ja/about',
+  ]
   for (const path of paths) {
     await page.goto(path, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('h1')
     if (path.endsWith('/color')) await page.waitForSelector('.tile')
-    if (path === '/' || path === '/en') {
+    if (path === '/' || path === '/en' || path === '/ja') {
       assert.ok(await page.isVisible('.art img'))
       assert.equal(await page.isVisible('canvas'), false)
       await page.waitForFunction(() => document.querySelector('.art img').naturalWidth > 0)
@@ -34,7 +47,7 @@ try {
       assert.ok(fits, [path, width].join(' '))
     }
   }
-  console.log('Local fonts blocked, WebGL disabled: 40 bilingual responsive cases passed')
+  console.log('Local fonts blocked, WebGL disabled: 60 trilingual responsive cases passed')
 } finally {
   await browser.close()
   if (server) await server.stop()

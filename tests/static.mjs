@@ -17,7 +17,7 @@ const decode = (text) =>
     .replaceAll('&gt;', '>')
 
 for (const route of routes) {
-  for (const locale of ['zh', 'en']) {
+  for (const locale of ['zh', 'en', 'ja']) {
     const file = outputFor(route.key, locale)
     const html = await readFile(file, 'utf8')
     const metadata = pageMetadata(route.key, locale)
@@ -38,6 +38,7 @@ for (const route of routes) {
     )
     assert.ok(html.includes('hrefLang="zh-CN"'))
     assert.ok(html.includes('hrefLang="en"'))
+    assert.ok(html.includes('hrefLang="ja"'))
     assert.ok(html.includes('hrefLang="x-default"'))
     assert.ok(html.includes('property="og:locale" content="' + metadata.openGraph.locale + '"'))
     assert.ok(
@@ -57,12 +58,7 @@ for (const route of routes) {
 }
 
 const missing = await readFile('out/404.html', 'utf8')
-for (const needle of [
-  '这条小径暂时没有通向任何地方。',
-  'This path does not lead anywhere yet.',
-  'qq-nervous',
-  'noindex',
-])
+for (const needle of ['没有找到此页面', '返回首页', 'qq-nervous', 'noindex'])
   assert.ok(missing.includes(needle), '404 is missing ' + needle)
 await access('out/404.html')
 await assert.rejects(access('out/site-404.html'))
@@ -71,8 +67,8 @@ for (const icon of ['aster-tab-v2.ico', 'aster-tab-v2.png', 'aster-tab-v2.svg', 
   await access('out/' + icon)
 
 const sitemap = await readFile('out/sitemap.xml', 'utf8')
-assert.equal((sitemap.match(/<url>/g) || []).length, 8)
-assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 24)
+assert.equal((sitemap.match(/<url>/g) || []).length, 12)
+assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 48)
 assert.ok(sitemap.includes('https://alicebyte.com/en/color'))
 const robots = await readFile('out/robots.txt', 'utf8')
 assert.ok(robots.includes('Sitemap: https://alicebyte.com/sitemap.xml'))
@@ -103,7 +99,7 @@ assert.ok(fontFaceCount >= 19)
 const server = await startStaticServer()
 try {
   for (const route of routes) {
-    for (const locale of ['zh', 'en']) {
+    for (const locale of ['zh', 'en', 'ja']) {
       const path = localizedPath(route.key, locale)
       const response = await fetch(server.url + path)
       assert.equal(response.status, 200, path)
@@ -118,10 +114,10 @@ try {
     assert.equal(response.status, 307)
     assert.equal(response.headers.get('location'), path.slice(0, -1))
   }
-  for (const path of ['/missing', '/en/missing', '/products/unknown']) {
+  for (const path of ['/missing', '/en/missing', '/ja/missing', '/products/unknown']) {
     const response = await fetch(server.url + path)
     assert.equal(response.status, 404, path)
-    assert.ok((await response.text()).includes('这条小径暂时没有通向任何地方。'))
+    assert.ok((await response.text()).includes('没有找到此页面'))
   }
   console.log('Static HTML, metadata, sitemap, 404 and route behavior passed')
 } finally {

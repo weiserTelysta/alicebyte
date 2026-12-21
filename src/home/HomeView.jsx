@@ -119,8 +119,8 @@ export function HomeView({ locale }) {
                   type="button"
                   key={item.id}
                   aria-pressed={paletteId === item.id}
-                  aria-label={locale === 'en' ? item.title : item.zh}
-                  title={locale === 'en' ? item.title : item.zh}
+                  aria-label={locale !== 'zh' ? item.title : item.zh}
+                  title={locale !== 'zh' ? item.title : item.zh}
                   style={{ '--a': item.gradient[0], '--b': item.gradient[1] }}
                   onClick={(event) => choosePalette(event, item.id)}
                 ></button>

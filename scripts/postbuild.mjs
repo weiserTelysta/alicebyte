@@ -1,16 +1,11 @@
-// Next's automatic not-found file cannot carry our standalone bilingual fallback.
+// Next's automatic not-found file cannot carry our standalone path-sensitive fallback.
 // Promote the dedicated static route after the export and remove its temporary URL.
 import { access, readFile, rm, writeFile } from 'node:fs/promises'
 
 const source = 'out/site-404.html'
 await access(source)
 const html = await readFile(source, 'utf8')
-for (const marker of [
-  'qq-nervous',
-  '这条小径暂时没有通向任何地方。',
-  'This path does not lead anywhere yet.',
-  'noindex',
-])
+for (const marker of ['qq-nervous', '没有找到此页面', '返回首页', 'noindex'])
   if (!html.includes(marker)) throw new Error('Fallback 404 is missing ' + marker)
 
 await writeFile('out/404.html', html)

@@ -26,17 +26,18 @@ test('Chinese keeps its original URLs and English lives under /en', () => {
 
 test('Every page has self canonical and reciprocal language links', () => {
   for (const key of pages) {
-    for (const locale of ['zh', 'en']) {
+    for (const locale of ['zh', 'en', 'ja']) {
       const meta = pageMetadata(key, locale)
       const other = locale === 'zh' ? 'en' : 'zh'
       assert.equal(meta.alternates.canonical, localizedPath(key, locale))
       assert.deepEqual(meta.alternates.languages, {
         'zh-CN': localizedPath(key, 'zh'),
         en: localizedPath(key, 'en'),
+        ja: localizedPath(key, 'ja'),
         'x-default': localizedPath(key, 'zh'),
       })
       assert.notEqual(meta.alternates.canonical, localizedPath(key, other))
-      assert.equal(meta.openGraph.locale, locale === 'zh' ? 'zh_CN' : 'en_US')
+      assert.equal(meta.openGraph.locale, locale === 'zh' ? 'zh_CN' : locale === 'ja' ? 'ja_JP' : 'en_US')
       assert.equal(meta.openGraph.url, localizedPath(key, locale))
       assert.equal(meta.openGraph.images[0].url, '/og/' + key + '.png')
       assert.equal(meta.twitter.card, 'summary_large_image')

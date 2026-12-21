@@ -214,3 +214,101 @@ export const errorCopy = {
     home: 'Back to home',
   },
 }
+
+commonCopy.ja = {
+  navigation: 'メインナビゲーション',
+  menu: 'メニュー',
+  chooseTheme: 'テーマを選択',
+  siteColors: 'サイトの配色',
+  light: 'ライト',
+  dark: 'ダーク',
+  backToTop: 'ページ上部へ',
+  switchColor: '色をコピー',
+  copyColor: '色をコピー',
+  copied: 'コピーしました ',
+  copy: 'コピー',
+}
+homeCopy.ja = {
+  positioningName: '绮境数语',
+  positioning: 'ソフトウェアとクリエイティブ技術の独立系スタジオ',
+  exploreProducts: '製品',
+  browsePalettes: '色見本',
+  turnAster: 'ドラッグまたは矢印キーで紫苑を回転',
+  colorsTitle: 'AliceByte の色見本',
+  colorsDescription: 'テーマ名で配色を切り替え、色を選ぶと HEX 値をコピーできます。',
+  viewColors: '色見本を開く',
+  studioTitle: 'スタジオ紹介',
+  studioDescription: 'インターフェースのデザインとソフトウェアの開発を行っています。',
+  about: '私たちについて',
+}
+aboutCopy.ja = {
+  title: '私たちについて',
+  paragraphs: [
+    'AliceByte（绮境数语）は、ソフトウェアとクリエイティブ技術を手がける独立系スタジオです。',
+    '名前の由来はアリス。彼女の髪を飾る紫苑の花から、私たちのシンボルが生まれました。',
+  ],
+}
+productsCopy.ja = { title: '製品', comingSoon: '近日公開' }
+errorCopy.ja = {
+  notFoundTitle: 'ページが見つかりません',
+  notFoundBody: 'この先にはまだ道がありません。',
+  notFoundHome: 'ホームへ',
+  errorTitle: 'ページを読み込めませんでした',
+  errorBody: 'もう一度お試しください。',
+  retry: '再試行',
+  home: 'ホームへ',
+}
+colorCopy.ja = {
+  title: '色見本',
+  paletteView: '表示形式',
+  uiRoles: '用途別',
+  originalColors: '基本色',
+  clickToCopy: '色を選んでコピー',
+  colorFormat: '色の形式',
+  exportPalette: '書き出す',
+  variables: '変数',
+  hexValues: 'HEX 値',
+  colorPairing: '色の組み合わせ',
+  text: '文字',
+  background: '背景',
+  swap: '文字と背景を入れ替える',
+  contrast: 'コントラスト',
+  previewPair: 'プレビュー',
+  contrastLabel: 'コントラスト ',
+  noScript: '色見本の操作には JavaScript を有効にしてください。',
+  returnHome: 'ホームへ',
+  readability: ['コントラスト不足', '大きな文字 AA', '通常の文字 AA', '通常の文字 AAA'],
+  copyLabel: 'コピー',
+  copyColor: '色をコピー',
+  copied: 'コピーしました ',
+}
+roleGroups.ja = [
+  {
+    title: '操作',
+    items: [
+      ['accent', 'アクセント', 'ボタンや選択項目'],
+      ['onAccent', 'アクセント上の文字', 'ボタンの文字とアイコン'],
+      ['link', 'リンク', '本文中のリンク'],
+    ],
+  },
+  {
+    title: '背景と文字',
+    items: [
+      ['background', '背景', 'ページ全体'],
+      ['surface', 'パネル', 'カードの背景'],
+      ['raised', '前面', 'メニューや選択中の項目'],
+      ['border', '境界線', '飾り罫'],
+      ['text', '文字', '見出しや本文'],
+      ['muted', '補助文字', '説明や注釈'],
+    ],
+  },
+  {
+    title: '通知',
+    items: [
+      ['success', '成功', '保存や完了'],
+      ['warning', '注意', '期限や確認'],
+      ['danger', '警告', 'エラーや削除'],
+      ['info', '情報', '更新やヒント'],
+    ],
+  },
+]

@@ -135,7 +135,7 @@ try {
   assert.equal(await page.locator('#nav a[aria-current="page"]').getAttribute('href'), '/')
   assert.deepEqual(
     await page.locator('#nav a').evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-    ['/', '/products', '/color', '/about']
+    ['/', '/products', '/color', '/about', '/en', '/ja']
   )
   await fits(page)
   await page.waitForSelector('.art.ready canvas', { timeout: 20000 })
@@ -269,7 +269,7 @@ try {
   assert.equal(await page.getAttribute('html', 'lang'), 'en')
   assert.equal(await page.getAttribute('html', 'data-palette'), 'midnight')
   assert.equal(await page.locator('h1').textContent(), 'Colors')
-  assert.equal(await page.title(), 'Colors — AliceByte')
+  assert.equal(await page.title(), 'Color palettes and contrast checker — AliceByte')
   assert.equal(await page.locator('.tabs button').count(), 4)
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('alicebyte'))), {
     palette: 'midnight',
@@ -337,6 +337,26 @@ try {
   assert.equal(await direct.getAttribute('html', 'lang'), 'en')
   assert.equal(await direct.locator('h1').textContent(), 'Colors')
   assert.equal(await direct.getAttribute('html', 'data-palette'), 'matcha')
+  // Re-entry uses the client cache, even if the static host requires revalidation.
+  const started = await direct.evaluate(() => performance.timeOrigin)
+  const repeated = []
+  for (let turn = 0; turn < 2; turn++) {
+    if (turn)
+      direct.on('request', (request) => {
+        if (/^\/en\/(about|products)\.txt$/.test(new URL(request.url()).pathname))
+          repeated.push(request.url())
+      })
+    for (const key of ['products', 'about']) {
+      await direct.locator('#nav a[href="/en/' + key + '"]').click()
+      await direct.waitForFunction((expected) => document.body.dataset.page === expected, key)
+      assert.equal(await direct.evaluate(() => performance.timeOrigin), started)
+      assert.equal(
+        new URL(await direct.locator('link[rel=canonical]').getAttribute('href')).pathname,
+        '/en/' + key
+      )
+    }
+  }
+  assert.deepEqual(repeated, [])
   await direct.close()
 
   assert.deepEqual(errors, [])
@@ -376,6 +396,15 @@ try {
   await page.waitForTimeout(300)
   assert.equal(new URL(page.url()).hash, '#top')
   await fits(page)
+  await page.click('#menu')
+  await page.locator('.language-menu a[hreflang="ja"]').click()
+  await page.waitForURL((url) => url.pathname === '/ja/color')
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ja')
+  assert.equal(await page.locator('h1').textContent(), '色見本')
+  const lost = await page.goto('/ja/missing')
+  assert.equal(lost.status(), 404)
+  await page.getByText('ページが見つかりません').waitFor()
+  assert.equal(await page.locator('main a').getAttribute('href'), '/ja')
   console.log('WebKit mobile navigation passed')
 } finally {
   await mobileBrowser.close()

@@ -4,5 +4,5 @@ import { errorMetadata } from '@/src/site/seo'
 export const metadata = errorMetadata('404 · AliceByte')
 
 export default function Page() {
-  return <NotFoundView locale="zh" bilingual />
+  return <NotFoundView locale="zh" detectPath />
 }
