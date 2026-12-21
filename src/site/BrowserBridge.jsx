@@ -52,7 +52,21 @@ export function BrowserBridge() {
   }, [pathname])
 
   useEffect(() => {
-    // Only warm a route the reader is aiming at. Hash changes stay in the colour tool.
+    // The two light pages can be prepared together while the browser is idle.
+    // Keep the WebGL home and the colour tool out of this queue.
+    const limited = navigator.connection?.saveData || navigator.connection?.effectiveType?.includes('2g')
+    let idle
+    if (match?.locale && !limited) {
+      const prime = () => {
+        for (const key of ['products', 'about']) {
+          const path = localizedPath(key, match.locale)
+          if (location.pathname !== path) router.prefetch(path)
+        }
+      }
+      idle = window.requestIdleCallback
+        ? requestIdleCallback(prime, { timeout: 700 })
+        : setTimeout(prime, 80)
+    }
     function destination(event) {
       const link = event.target.closest?.('a[href]')
       if (
@@ -67,7 +81,7 @@ export function BrowserBridge() {
       if (next && next.locale === match?.locale) return link.pathname
     }
     function warm(event) {
-      if (navigator.connection?.saveData || navigator.connection?.effectiveType?.includes('2g')) return
+      if (limited) return
       const next = destination(event)
       if (next) router.prefetch(next)
     }
@@ -99,6 +113,10 @@ export function BrowserBridge() {
     return () => {
       for (const name of ['pointerover', 'focusin', 'touchstart'])
         document.removeEventListener(name, warm)
+      if (idle !== undefined) {
+        if (window.cancelIdleCallback) cancelIdleCallback(idle)
+        else clearTimeout(idle)
+      }
       document.removeEventListener('click', start, true)
       exit.current?.cancel()
     }
