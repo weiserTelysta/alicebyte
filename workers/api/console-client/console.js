@@ -312,11 +312,32 @@ async function renderMine() {
   })
 }
 
+async function renderComments() {
+  const { items } = await req(`${API}/comments`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无评论。</p></div>'
+    return
+  }
+  tabBody.innerHTML = `<div class="card"><table>
+    <thead><tr><th>作品</th><th>评论内容</th><th>作者</th><th>操作</th></tr></thead>
+    <tbody>${items
+      .map(
+        (c) => `<tr>
+        <td>${esc(c.amber_title)}</td>
+        <td style="max-width:340px;white-space:pre-wrap">${esc(c.body)}</td>
+        <td>${esc(c.author_name)} #${esc(c.author_uid)}</td>
+        <td><button class="btn danger" data-act="delete-comment" data-id="${esc(c.id)}" data-amber="${esc(c.amber_id)}">删除</button></td>
+      </tr>`
+      )
+      .join('')}</tbody></table></div>`
+}
+
 async function renderCurrentTab() {
   tabBody.innerHTML = '<div class="card"><p class="muted">加载中…</p></div>'
   try {
     if (currentTab === 'pending') await renderPending()
     else if (currentTab === 'ambers') await renderAmbers()
+    else if (currentTab === 'comments') await renderComments()
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
@@ -378,6 +399,9 @@ tabBody.addEventListener('click', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: role === 'trusted' ? 'user' : 'trusted' }),
       })
+    } else if (act === 'delete-comment') {
+      if (!confirm('确认删除该条评论？')) { btn.disabled = false; return }
+      await req(`/api/amber/${btn.dataset.amber}/comments/${id}`, { method: 'DELETE' })
     } else if (act === 'delete-mine') {
       if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
       await req(`/api/amber/${id}`, { method: 'DELETE' })

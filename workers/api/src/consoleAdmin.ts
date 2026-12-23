@@ -333,6 +333,22 @@ export async function handleConsoleApi(
     return json({ ok: true })
   }
 
+  // 9c. Recent visible comments moderation
+  if (subPath === '/api/comments' && request.method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT c.id, c.amber_id, c.body, c.created_at,
+              a.title AS amber_title,
+              u.display_name AS author_name, u.public_uid AS author_uid
+         FROM amber_comments c
+         JOIN ambers a ON a.id = c.amber_id
+         JOIN users u ON u.id = c.author_id
+        WHERE c.status = 'visible'
+        ORDER BY c.created_at DESC
+        LIMIT 80`
+    ).all()
+    return json({ items: rows.results })
+  }
+
   // 10. User management (promote/demote admin or suspend/restore + revoke sessions)
   if (subPath === '/api/users' && request.method === 'GET') {
     const rows = await env.DB.prepare(
@@ -383,11 +399,12 @@ export async function handleConsoleApi(
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可导出数据库备份。', 'SUPERADMIN_REQUIRED')
     }
-    const [users, ambers, reports, bugs, audit] = await Promise.all([
+    const [users, ambers, comments, reports, bugs, audit] = await Promise.all([
       env.DB.prepare(
         'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC'
       ).all(),
       env.DB.prepare('SELECT * FROM ambers ORDER BY created_at ASC').all(),
+      env.DB.prepare('SELECT * FROM amber_comments ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM amber_reports ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM bug_reports ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 500').all(),
@@ -400,6 +417,7 @@ export async function handleConsoleApi(
       completed: true,
       users: users.results,
       ambers: ambers.results,
+      comments: comments.results,
       reports: reports.results,
       bugReports: bugs.results,
       audit: audit.results,

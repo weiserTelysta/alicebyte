@@ -102,11 +102,13 @@ before(async () => {
   const sql3 = await readFile('migrations/0003_role_hierarchy.sql', 'utf8')
   const sql4 = await readFile('migrations/0004_bug_reports.sql', 'utf8')
   const sql5 = await readFile('migrations/0005_user_avatar.sql', 'utf8')
+  const sql6 = await readFile('migrations/0006_amber_comments.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
   await db.exec(stripComments(sql4))
   await db.exec(stripComments(sql5))
+  await db.exec(stripComments(sql6))
 })
 
 after(async () => {
@@ -402,6 +404,39 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(row.like_count, 1)
   assert.equal(row.raw_impressions, 1)
   assert.ok(row.hot_score > 0)
+
+  // Per-amber comment create, reply, list, and delete
+  const c1Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: '这波反杀太帅了！' }),
+  })
+  assert.equal(c1Res.status, 201)
+  const { comment: c1 } = await c1Res.json()
+  assert.equal(c1.isAmberAuthor, true)
+
+  const c2Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: '确实经典', replyToId: c1.id }),
+  })
+  assert.equal(c2Res.status, 201)
+  const { comment: c2 } = await c2Res.json()
+  assert.equal(c2.replyToName, '星辰')
+
+  const cList = await (
+    await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
+      headers: { Cookie: adminCookie },
+    })
+  ).json()
+  assert.equal(cList.total, 2)
+  assert.equal(cList.items.length, 2)
+
+  const delC = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments/${c2.id}`, {
+    method: 'DELETE',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(delC.status, 200)
 
   // Copyright report + Admin physical takedown removes PUBLIC_BUCKET objects & resolves report
   const repRes = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/report`, {

@@ -5,6 +5,16 @@ import { createPortal } from 'react-dom'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
+function formatCommentTime(unixSec) {
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(unixSec || 0))
+  if (diff < 60) return '刚刚'
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
+  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`
+  const d = new Date(Number(unixSec) * 1000)
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 const ROLE_TEXT = {
   superadmin: '超级管理员',
   admin: '管理员',
@@ -100,6 +110,15 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
   const [detailItem, setDetailItem] = useState(null)
   const [copiedLink, setCopiedLink] = useState(false)
+  const [comments, setComments] = useState([])
+  const [commentsTotal, setCommentsTotal] = useState(0)
+  const [commentsPage, setCommentsPage] = useState(1)
+  const [commentsHasMore, setCommentsHasMore] = useState(false)
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentText, setCommentText] = useState('')
+  const [replyTarget, setReplyTarget] = useState(null)
+  const [commentBusy, setCommentBusy] = useState(false)
+  const [commentMsg, setCommentMsg] = useState('')
   const [user, setUser] = useState(null)
   const [accountSlot, setAccountSlot] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -199,6 +218,77 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
         .catch(() => {})
     }
   }, [loadSession])
+
+  const loadComments = useCallback(async (amberId, targetPage = 1, append = false) => {
+    setCommentsLoading(true)
+    try {
+      const res = await fetch(
+        `/api/amber/${encodeURIComponent(amberId)}/comments?page=${targetPage}&limit=20`,
+        { credentials: 'same-origin' }
+      )
+      if (!res.ok) return
+      const data = await res.json()
+      const list = Array.isArray(data.items) ? data.items : []
+      setComments((prev) => (append ? [...prev, ...list] : list))
+      setCommentsTotal(Number(data.total) || 0)
+      setCommentsPage(targetPage)
+      setCommentsHasMore(Boolean(data.hasMore))
+    } finally {
+      setCommentsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!detailItem?.id) return
+    setComments([])
+    setCommentsTotal(detailItem.commentCount ?? 0)
+    setCommentsPage(1)
+    setCommentsHasMore(false)
+    setReplyTarget(null)
+    setCommentText('')
+    setCommentMsg('')
+    loadComments(detailItem.id, 1, false)
+  }, [detailItem?.id, loadComments])
+
+  async function handleCommentSubmit(e) {
+    e.preventDefault()
+    if (!detailItem?.id || !commentText.trim()) return
+    setCommentBusy(true)
+    setCommentMsg('')
+    try {
+      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          body: commentText.trim(),
+          replyToId: replyTarget?.id || undefined,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '发表失败')
+      setComments((prev) => [data.comment, ...prev])
+      setCommentsTotal((n) => n + 1)
+      setCommentText('')
+      setReplyTarget(null)
+    } catch (err) {
+      setCommentMsg(err.message)
+    } finally {
+      setCommentBusy(false)
+    }
+  }
+
+  async function handleDeleteComment(commentId) {
+    if (!detailItem?.id) return
+    const res = await fetch(
+      `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE', credentials: 'same-origin' }
+    )
+    if (res.ok) {
+      setComments((prev) => prev.filter((c) => c.id !== commentId))
+      setCommentsTotal((n) => Math.max(0, n - 1))
+    }
+  }
 
   function openDetail(item) {
     setCopiedLink(false)
@@ -1252,6 +1342,112 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               >
                 {copy.reportAction}
               </button>
+            </div>
+
+            <div className="detail-comments">
+              <div className="detail-comments-head">
+                <h3>评论 {commentsTotal > 0 ? `(${commentsTotal})` : ''}</h3>
+              </div>
+
+              {user ? (
+                <form className="comment-form" onSubmit={handleCommentSubmit}>
+                  {replyTarget && (
+                    <div className="reply-chip">
+                      <span>回复 @{replyTarget.authorName}</span>
+                      <button type="button" onClick={() => setReplyTarget(null)}>
+                        ×
+                      </button>
+                    </div>
+                  )}
+                  <div className="comment-input-row">
+                    <input
+                      type="text"
+                      maxLength={300}
+                      required
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder={replyTarget ? `回复 @${replyTarget.authorName}…` : '写一条评论…'}
+                    />
+                    <button
+                      type="submit"
+                      className="button primary"
+                      disabled={commentBusy || !commentText.trim()}
+                    >
+                      {commentBusy ? '…' : '发送'}
+                    </button>
+                  </div>
+                  {commentMsg && <p className="form-msg">{commentMsg}</p>}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="comment-login-hint"
+                  onClick={() => {
+                    setAuthTab('login')
+                    setAuthOpen(true)
+                  }}
+                >
+                  登录后参与评论 →
+                </button>
+              )}
+
+              {commentsLoading && !comments.length ? (
+                <p className="dialog-lead">加载评论中…</p>
+              ) : !comments.length ? (
+                <p className="comment-empty">还没有评论，来占沙发吧。</p>
+              ) : (
+                <ul className="comment-list">
+                  {comments.map((c) => (
+                    <li key={c.id} className="comment-item">
+                      <div className="comment-avatar">
+                        {c.authorAvatarUrl ? (
+                          <img src={c.authorAvatarUrl} alt="" />
+                        ) : (
+                          (c.authorName || 'A').slice(0, 1).toUpperCase()
+                        )}
+                      </div>
+                      <div className="comment-main">
+                        <div className="comment-meta">
+                          <strong>{c.authorName}</strong>
+                          {c.isAmberAuthor && <span className="comment-badge">作者</span>}
+                          <time>{formatCommentTime(c.createdAt)}</time>
+                          <div className="comment-ops">
+                            {user && (
+                              <button type="button" onClick={() => setReplyTarget(c)}>
+                                回复
+                              </button>
+                            )}
+                            {c.canDelete && (
+                              <button
+                                type="button"
+                                className="danger"
+                                onClick={() => handleDeleteComment(c.id)}
+                              >
+                                删除
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <p className="comment-body">
+                          {c.replyToName && <span className="comment-reply-ref">@{c.replyToName} </span>}
+                          {c.body}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {commentsHasMore && (
+                <button
+                  type="button"
+                  className="comment-more-btn"
+                  disabled={commentsLoading}
+                  onClick={() => loadComments(detailItem.id, commentsPage + 1, true)}
+                >
+                  {commentsLoading ? '加载中…' : '加载更多评论'}
+                </button>
+              )}
             </div>
           </div>
         </div>
