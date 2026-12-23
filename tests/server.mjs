@@ -50,7 +50,7 @@ export async function startStaticServer() {
       response.end('{"user":null}')
       return
     }
-    if (pathname === '/api/amber/feed') {
+    if (pathname === '/api/amber/feed' || pathname === '/api/amber/tags') {
       response.writeHead(200, { 'content-type': types['.json'] })
       response.end('{"items":[]}')
       return

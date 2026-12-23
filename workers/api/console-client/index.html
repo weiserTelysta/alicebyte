@@ -4,22 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow, noarchive" />
-    <title>AliceByte Moderation Console</title>
+    <title>AliceByte Console</title>
     <link rel="stylesheet" href="/alicebyte-console/console.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <strong>AliceByte</strong>
-        <span>Cyber Amber Moderation Console</span>
-      </div>
-      <div class="top-actions" id="top-actions"></div>
-    </header>
-
-    <main class="shell" id="app">
-      <section class="panel" id="login-panel" hidden>
-        <h1>管理员登录</h1>
-        <p class="muted">仅限超级管理员或授权管理员进入审核控制台。</p>
+    <section class="login-wrap" id="login-panel" hidden>
+      <div class="login-card">
+        <div class="login-brand">
+          <img src="/brand/AliceByte_Emblem_Color.svg" width="32" height="30" alt="" />
+          <strong>AliceByte Console</strong>
+        </div>
+        <p class="muted">登录后管理你的赛博琥珀与头像；管理员同步解锁审核与治理权限。</p>
         <form id="login-form" class="stack">
           <label>
             邮箱
@@ -30,25 +25,68 @@
             <input type="password" name="password" required minlength="8" />
           </label>
           <p class="err" id="login-error"></p>
-          <button type="submit" class="btn primary">登录控制台</button>
+          <button type="submit" class="btn primary full">登录控制台</button>
         </form>
-      </section>
+        <a class="back-link" href="/products/cyber-amber">← 返回赛博琥珀</a>
+      </div>
+    </section>
 
-      <section id="workspace" hidden>
-        <nav class="tabs" role="tablist">
-          <button type="button" class="tab active" data-tab="pending">待审队列</button>
-          <button type="button" class="tab" data-tab="ambers">已上架管理</button>
-          <button type="button" class="tab" data-tab="comments">评论管理</button>
-          <button type="button" class="tab" data-tab="reports">版权与举报</button>
-          <button type="button" class="tab" data-tab="bugs">Bug 反馈</button>
-          <button type="button" class="tab" data-tab="users">用户权限</button>
-          <button type="button" class="tab" data-tab="mine">我的资料与琥珀</button>
-          <button type="button" class="tab" data-tab="overview">概览与备份</button>
+    <div class="studio-layout" id="workspace" hidden>
+      <aside class="sidebar">
+        <a class="side-brand" href="/products/cyber-amber">
+          <img src="/brand/AliceByte_Emblem_Color.svg" width="28" height="26" alt="" />
+          <span>AliceByte</span>
+        </a>
+
+        <div class="side-user" id="side-user"></div>
+
+        <nav class="side-nav" role="tablist">
+          <div class="nav-group">
+            <span class="nav-label">我的空间</span>
+            <button type="button" class="nav-item" data-tab="mine">我的琥珀</button>
+            <button type="button" class="nav-item" data-tab="profile">账号与头像</button>
+          </div>
+
+          <div class="nav-group staff-only" hidden>
+            <span class="nav-label">内容治理</span>
+            <button type="button" class="nav-item" data-tab="pending">待审队列</button>
+            <button type="button" class="nav-item" data-tab="ambers">琥珀管理</button>
+            <button type="button" class="nav-item" data-tab="comments">评论管理</button>
+            <button type="button" class="nav-item" data-tab="reports">版权举报</button>
+            <button type="button" class="nav-item" data-tab="bugs">Bug 反馈</button>
+          </div>
+
+          <div class="nav-group staff-only" hidden>
+            <span class="nav-label">系统管理</span>
+            <button type="button" class="nav-item" data-tab="users">用户权限</button>
+            <button type="button" class="nav-item super-only" data-tab="overview" hidden>概览与备份</button>
+          </div>
         </nav>
 
+        <div class="side-footer">
+          <div class="palette-dots" aria-label="切换主题色">
+            <button type="button" data-pal="aster" title="紫苑 Aster" style="background:#566fe0"></button>
+            <button type="button" data-pal="camellia" title="山茶 Camellia" style="background:#c45c72"></button>
+            <button type="button" data-pal="verdure" title="青苍 Verdure" style="background:#7eb36a"></button>
+            <button type="button" data-pal="nocturne" title="月夜 Nocturne" style="background:#9a86f2"></button>
+          </div>
+          <div class="side-links">
+            <a href="/products/cyber-amber">← 返回工具</a>
+            <button type="button" id="logout-btn">退出</button>
+          </div>
+        </div>
+      </aside>
+
+      <main class="stage">
+        <header class="stage-head">
+          <div>
+            <h1 id="stage-title">我的琥珀</h1>
+            <p class="muted" id="stage-sub"></p>
+          </div>
+        </header>
         <div id="tab-body" class="tab-body"></div>
-      </section>
-    </main>
+      </main>
+    </div>
 
     <script type="module" src="/alicebyte-console/console.js"></script>
   </body>

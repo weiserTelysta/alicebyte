@@ -19,12 +19,21 @@ import type { ApiEnv } from './types'
 const VOTER_COOKIE = 'ab-vid'
 const VALID_CATEGORIES = new Set([
   'anime',
+  'douga',
   'game',
   'kichiku',
+  'dance',
   'film',
   'music',
+  'ent',
+  'tech',
+  'knowledge',
+  'food',
   'pet',
+  'sports',
   'life',
+  'fashion',
+  'car',
   'other',
 ])
 const DAILY_MAX_UPLOADS = 10
@@ -158,6 +167,10 @@ export async function handleAmberRoutes(
         : '7d'
     const categoryParam = url.searchParams.get('category') || url.searchParams.get('tag') || ''
     const category = VALID_CATEGORIES.has(categoryParam) ? categoryParam : ''
+    const hashtag = String(url.searchParams.get('hashtag') || '')
+      .trim()
+      .replace(/^#/, '')
+      .slice(0, 24)
     const pageSize = Math.max(1, Math.min(36, Number(url.searchParams.get('limit')) || 12))
     const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
     const offset = (page - 1) * pageSize
@@ -182,6 +195,10 @@ export async function handleAmberRoutes(
     if (category) {
       whereBinds.push(category)
       whereParts.push(`a.category = ?${whereBinds.length}`)
+    }
+    if (hashtag) {
+      whereBinds.push(hashtag)
+      whereParts.push(`EXISTS (SELECT 1 FROM json_each(a.tags_json) WHERE value = ?${whereBinds.length})`)
     }
     const whereSql = whereParts.join(' AND ')
 
@@ -215,7 +232,7 @@ export async function handleAmberRoutes(
     let rows = listRes.results
 
     // On page 1 of 7-day rolling hot board, interleave 1–2 Fresh Exploration slots
-    if (sort === 'hot' && period === '7d' && page === 1 && rows.length >= 3) {
+    if (sort === 'hot' && period === '7d' && page === 1 && !hashtag && rows.length >= 3) {
       const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
       const freshSql = category
         ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
@@ -275,6 +292,7 @@ export async function handleAmberRoutes(
       sort,
       period,
       category: category || null,
+      hashtag: hashtag || null,
       tag: category || null,
       page,
       pageSize,
@@ -288,6 +306,37 @@ export async function handleAmberRoutes(
       res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))
     }
     return res
+  }
+
+  // 1a. GET /api/amber/tags (Community-maintained #tags ranked by popularity + optional prefix/substring search)
+  if (pathname === '/api/amber/tags' && request.method === 'GET') {
+    const q = String(url.searchParams.get('q') || '')
+      .trim()
+      .replace(/^#/, '')
+      .slice(0, 24)
+    const limit = Math.max(1, Math.min(40, Math.floor(Number(url.searchParams.get('limit')) || 18)))
+    const rows = q
+      ? await env.DB.prepare(
+          `SELECT j.value AS tag, count(*) AS count, sum(a.like_count) AS likes
+             FROM ambers a, json_each(a.tags_json) j
+            WHERE a.status = 'approved' AND j.value LIKE ?1
+            GROUP BY j.value
+            ORDER BY count DESC, likes DESC
+            LIMIT ?2`
+        )
+          .bind(`%${q}%`, limit)
+          .all<{ tag: string; count: number; likes: number }>()
+      : await env.DB.prepare(
+          `SELECT j.value AS tag, count(*) AS count, sum(a.like_count) AS likes
+             FROM ambers a, json_each(a.tags_json) j
+            WHERE a.status = 'approved'
+            GROUP BY j.value
+            ORDER BY count DESC, likes DESC
+            LIMIT ?1`
+        )
+          .bind(limit)
+          .all<{ tag: string; count: number; likes: number }>()
+    return json({ items: rows.results })
   }
 
   // 1b. GET /api/amber/:id (Single approved amber for shareable ?amber=<id> deep-link modal)

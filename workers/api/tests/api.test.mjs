@@ -103,12 +103,14 @@ before(async () => {
   const sql4 = await readFile('migrations/0004_bug_reports.sql', 'utf8')
   const sql5 = await readFile('migrations/0005_user_avatar.sql', 'utf8')
   const sql6 = await readFile('migrations/0006_amber_comments.sql', 'utf8')
+  const sql7 = await readFile('migrations/0007_full_bili_categories.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
   await db.exec(stripComments(sql4))
   await db.exec(stripComments(sql5))
   await db.exec(stripComments(sql6))
+  await db.exec(stripComments(sql7))
 })
 
 after(async () => {
@@ -233,7 +235,7 @@ test('Auth: duplicate displayNames allowed, reserved names blocked, unique UIDs,
   const consolePage = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/')
   assert.equal(consolePage.status, 200)
   assert.match(consolePage.headers.get('x-robots-tag') || '', /noindex/)
-  assert.ok((await consolePage.text()).includes('AliceByte Moderation Console'))
+  assert.ok((await consolePage.text()).includes('AliceByte Console'))
 })
 
 test('GIF security validation rejects HTML spoofs, giant dimension bombs, and polyglot trailing payloads', async () => {
@@ -404,6 +406,14 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(row.like_count, 1)
   assert.equal(row.raw_impressions, 1)
   assert.ok(row.hot_score > 0)
+
+  // Community #tags hot aggregation & hashtag filtering
+  const tagsRes = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/tags')).json()
+  assert.ok(tagsRes.items.some((t) => t.tag === '街霸6' && t.count === 1))
+  const byHash = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?hashtag=' + encodeURIComponent('街霸6'))
+  ).json()
+  assert.equal(byHash.items.length, 1)
 
   // Per-amber comment create, reply, list, and delete
   const c1Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {

@@ -552,7 +552,114 @@
 .root :global(.tag-chips) {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px 14px;
+}
+
+.root :global(.tag-bar-wrap) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.root :global(.filter-dropdown-wrap) {
+  position: relative;
+  flex: none;
+}
+
+.root :global(.period-trigger),
+.root :global(.more-cat-trigger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1.5px solid transparent;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.root :global(.period-trigger):hover,
+.root :global(.more-cat-trigger):hover {
+  color: var(--ink);
+}
+
+.root :global(.period-trigger.active),
+.root :global(.more-cat-trigger.active) {
+  color: var(--ink);
+  font-weight: 580;
+  border-bottom-color: var(--accent);
+}
+
+.root :global(.filter-chevron) {
+  width: 13px;
+  height: 13px;
+  opacity: 0.72;
+  transition: transform 0.22s var(--curve);
+}
+
+.root :global(.period-trigger.open) :global(.filter-chevron),
+.root :global(.more-cat-trigger.open) :global(.filter-chevron) {
+  transform: rotate(180deg);
+}
+
+.root :global(.filter-menu) {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 136px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  box-shadow:
+    0 14px 40px -12px var(--shade),
+    inset 0 1px 0 var(--shine);
+  display: grid;
+  gap: 2px;
+  z-index: 40;
+}
+
+.root :global(.filter-menu-grid) {
+  left: auto;
+  right: 0;
+  min-width: 210px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 4px;
+}
+
+.root :global(.filter-menu) button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border-bottom: none !important;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.root :global(.filter-menu) button:hover {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.root :global(.filter-menu) button:global(.active) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 560;
+}
+
+.root :global(.menu-check) {
+  font-size: 12px;
 }
 
 .root :global(.sort-tabs) button,
@@ -726,7 +833,66 @@
 .root :global(.meta-tag) {
   font-family: var(--mono);
   font-size: 11px;
-  opacity: 0.72;
+  color: var(--muted);
+  opacity: 0.78;
+  padding: 0;
+}
+
+.root :global(.meta-tag):hover {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.root :global(.active-hashtag-bar) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.root :global(.active-hashtag-pill) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.root :global(.active-hashtag-pill) button {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.root :global(.hot-tag-suggestions) {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.root :global(.hot-tag-hint) {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.root :global(.hot-tag-suggestions) button {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+}
+
+.root :global(.hot-tag-suggestions) button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .root :global(.amber-meta) a {
@@ -1379,10 +1545,17 @@
   gap: 8px;
 }
 
-.root :global(.detail-tags) span {
+.root :global(.detail-tags) button {
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--muted);
+  color: var(--link);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.root :global(.detail-tags) button:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .root :global(.detail-actions) {
@@ -1406,6 +1579,9 @@
 
 .root :global(.detail-report-link) {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12.5px;
   color: var(--muted);
 }

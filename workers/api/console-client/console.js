@@ -1,20 +1,67 @@
 const API = '/alicebyte-console/api'
 const loginPanel = document.getElementById('login-panel')
 const workspace = document.getElementById('workspace')
-const topActions = document.getElementById('top-actions')
+const sideUser = document.getElementById('side-user')
+const stageTitle = document.getElementById('stage-title')
+const stageSub = document.getElementById('stage-sub')
 const tabBody = document.getElementById('tab-body')
 const loginForm = document.getElementById('login-form')
 const loginError = document.getElementById('login-error')
 
-let currentTab = 'pending'
+let currentTab = 'mine'
 let currentUser = null
+let mineFilter = 'all'
+let mineQuery = ''
+let amberFilter = 'all'
+let amberQuery = ''
 
 const ROLE_LABELS = {
   superadmin: '超级管理员',
   admin: '管理员',
-  trusted: '免审用户',
+  trusted: '普通用户',
   user: '普通用户',
 }
+
+const STATUS_MAP = {
+  pending: ['审核中', 'status-pending'],
+  approved: ['已陈列', 'status-approved'],
+  rejected: ['已驳回', 'status-rejected'],
+  hidden: ['已隐藏', 'status-hidden'],
+  removed: ['已下架', 'status-removed'],
+}
+
+const TAB_META = {
+  mine: ['我的琥珀', '查看你投稿的所有赛博琥珀审核进度与陈列状态'],
+  profile: ['账号与头像', '自定义你的头像与公开展示昵称'],
+  pending: ['待审队列', '新投稿统一存放在私有暂存桶，核验通过后进入公共陈列'],
+  ambers: ['琥珀管理', '管理已上架、精选加权、隐藏或下架的赛博琥珀'],
+  comments: ['评论管理', '查看与清理作品下的最新评论'],
+  reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
+  bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
+  users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
+  overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
+}
+
+function applyPalette(id) {
+  const valid = ['aster', 'camellia', 'verdure', 'nocturne'].includes(id) ? id : 'aster'
+  document.documentElement.dataset.palette = valid
+  try {
+    localStorage.setItem('alicebyte-palette', valid)
+  } catch {}
+  document.querySelectorAll('.palette-dots button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.pal === valid)
+  })
+}
+
+try {
+  applyPalette(localStorage.getItem('alicebyte-palette') || 'aster')
+} catch {
+  applyPalette('aster')
+}
+
+document.querySelectorAll('.palette-dots button').forEach((btn) => {
+  btn.addEventListener('click', () => applyPalette(btn.dataset.pal))
+})
 
 async function req(url, options = {}) {
   const res = await fetch(url, { credentials: 'same-origin', ...options })
@@ -32,179 +79,12 @@ function esc(str) {
 }
 
 function fmtBytes(b) {
-  return b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.round(b / 1024)} KB`
+  return b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.round((b || 0) / 1024)} KB`
 }
 
-async function renderPending() {
-  const { items } = await req(`${API}/pending`)
-  if (!items.length) {
-    tabBody.innerHTML = '<div class="card"><p class="muted">当前没有待审核的赛博琥珀。</p></div>'
-    return
-  }
-  tabBody.innerHTML = items
-    .map(
-      (item) => `
-    <article class="card pending-card" data-id="${esc(item.id)}">
-      <img src="${API}/staging-media/${esc(item.id)}" alt="${esc(item.title)}" />
-      <div class="stack">
-        <div>
-          <strong>${esc(item.title)}</strong>
-          ${item.caption ? `<p class="muted" style="margin:6px 0">${esc(item.caption)}</p>` : ''}
-          <div class="meta">
-            <span>分区：${esc(item.category || 'other')}</span>
-            <span>标签：${esc(item.tags_json)}</span>
-            <span>作者：${esc(item.author_name)} #${esc(item.author_uid)} (${esc(item.author_role)})</span>
-            <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
-            <a href="https://www.bilibili.com/video/${esc(item.bvid)}?p=${esc(item.bili_page)}&t=${Math.floor(item.start_sec)}" target="_blank" rel="noopener noreferrer">核验原片 ${esc(item.bvid)} ↗</a>
-          </div>
-        </div>
-        <div class="actions">
-          <button class="btn ok" data-act="approve" data-id="${esc(item.id)}">通过发布</button>
-          <button class="btn danger" data-act="reject" data-id="${esc(item.id)}">驳回并删文件</button>
-        </div>
-      </div>
-    </article>`
-    )
-    .join('')
-}
-
-async function renderAmbers() {
-  const { items } = await req(`${API}/ambers`)
-  if (!items.length) {
-    tabBody.innerHTML = '<div class="card"><p class="muted">暂无历史记录。</p></div>'
-    return
-  }
-  tabBody.innerHTML = `<div class="card"><table>
-    <thead><tr><th>标题 / BV</th><th>状态</th><th>赞 / 曝光 / 热分</th><th>权重</th><th>操作</th></tr></thead>
-    <tbody>${items
-      .map(
-        (i) => `<tr>
-        <td><strong>${esc(i.title)}</strong><br><span class="muted">${esc(i.bvid)} · ${esc(i.author_name)} #${esc(i.author_uid)}</span></td>
-        <td>${esc(i.status)}</td>
-        <td>♥ ${i.like_count} / 👁 ${i.raw_impressions} / ${Number(i.hot_score || 0).toFixed(4)}</td>
-        <td>${i.boost_factor}x</td>
-        <td class="actions">
-          ${i.status === 'approved' ? `<button class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>` : ''}
-        </td>
-      </tr>`
-      )
-      .join('')}</tbody></table></div>`
-}
-
-async function renderReports() {
-  const { items } = await req(`${API}/reports`)
-  if (!items.length) {
-    tabBody.innerHTML = '<div class="card"><p class="muted">暂无版权或违规反馈。</p></div>'
-    return
-  }
-  tabBody.innerHTML = items
-    .map(
-      (r) => `<article class="card">
-      <strong>[${esc(r.reason)}] ${esc(r.amber_title)} (${esc(r.bvid)}) — ${esc(r.status)}</strong>
-      <p>${esc(r.detail || '无补充说明')}</p>
-      <div class="meta"><span>联系：${esc(r.contact || '未留')}</span></div>
-      ${
-        r.status === 'open'
-          ? `<div class="actions">
-              <button class="btn danger" data-act="takedown" data-id="${esc(r.amber_id)}">下架该作品</button>
-              <button class="btn" data-act="dismiss-report" data-id="${esc(r.id)}">标记忽略</button>
-            </div>`
-          : ''
-      }
-    </article>`
-    )
-    .join('')
-}
-
-async function renderBugs() {
-  const { items } = await req(`${API}/feedback`)
-  if (!items.length) {
-    tabBody.innerHTML = '<div class="card"><p class="muted">暂无 Bug 或产品反馈。</p></div>'
-    return
-  }
-  const catNames = { bug: '功能异常', slice: '切片失败', suggestion: '体验建议', other: '其他' }
-  tabBody.innerHTML = items
-    .map(
-      (b) => `<article class="card">
-      <strong>[${esc(catNames[b.category] || b.category)}] ${esc(b.page_path || '/')} — ${esc(b.status)}</strong>
-      <p style="white-space:pre-wrap;margin:8px 0">${esc(b.detail)}</p>
-      <div class="meta">
-        <span>提交者：${b.reporter_name ? `${esc(b.reporter_name)} #${esc(b.reporter_uid)}` : '访客'}</span>
-        <span>联系：${esc(b.contact || '未留')}</span>
-        <span>环境：${esc(b.diagnostics_json)}</span>
-      </div>
-      ${
-        b.status === 'open'
-          ? `<div class="actions">
-              <button class="btn ok" data-act="resolve-bug" data-id="${esc(b.id)}">标记已处理</button>
-              <button class="btn" data-act="dismiss-bug" data-id="${esc(b.id)}">忽略</button>
-            </div>`
-          : ''
-      }
-    </article>`
-    )
-    .join('')
-}
-
-async function renderUsers() {
-  const { items } = await req(`${API}/users`)
-  const isSuper = currentUser?.role === 'superadmin'
-  tabBody.innerHTML = `<div class="card"><table>
-    <thead><tr><th>昵称 / UID</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
-    <tbody>${items
-      .map(
-        (u) => `<tr>
-        <td>${esc(u.display_name)} #${esc(u.public_uid)}</td>
-        <td>${esc(u.email)}</td>
-        <td>${esc(ROLE_LABELS[u.role] || u.role)}</td>
-        <td>${esc(u.status)}</td>
-        <td class="actions">
-          ${
-            u.role === 'superadmin'
-              ? '<span class="muted">超级管理员（受保护）</span>'
-              : u.role === 'admin' && !isSuper
-                ? '<span class="muted">管理员</span>'
-                : `${
-                    isSuper
-                      ? `<button class="btn primary" data-act="toggle-admin" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '撤销管理员' : '设为管理员'}</button>`
-                      : ''
-                  }
-                  <button class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
-          }
-        </td>
-      </tr>`
-      )
-      .join('')}</tbody></table></div>`
-}
-
-async function renderOverview() {
-  const { counts, audit } = await req(`${API}/overview`)
-  const isSuper = currentUser?.role === 'superadmin'
-  tabBody.innerHTML = `
-    <div class="stats-grid">
-      <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
-      <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
-      <div class="stat"><span class="muted">版权反馈</span><b>${counts.openReports}</b></div>
-      <div class="stat"><span class="muted">Bug 反馈</span><b>${counts.openBugs ?? 0}</b></div>
-      <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
-    </div>
-    <div class="card">
-      ${
-        isSuper
-          ? `<div class="actions">
-              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">下载安全元数据备份 JSON（仅超管 · 不含密码与会话）</a>
-            </div>`
-          : ''
-      }
-      <table>
-        <thead><tr><th>动作</th><th>目标</th><th>详情</th></tr></thead>
-        <tbody>${audit
-          .map(
-            (e) => `<tr><td>${esc(e.action)}</td><td>${esc(e.target_type)}:${esc(e.target_id || '-')}</td><td class="muted">${esc(e.detail_json)}</td></tr>`
-          )
-          .join('')}</tbody>
-      </table>
-    </div>`
+function statusPill(status) {
+  const [label, cls] = STATUS_MAP[status] || [status, 'status-hidden']
+  return `<span class="status-dot ${cls}">${esc(label)}</span>`
 }
 
 async function cropAvatarWebp(file) {
@@ -232,47 +112,106 @@ async function cropAvatarWebp(file) {
 
 async function renderMine() {
   const { items } = await req('/api/amber/mine')
-  const statusMap = { pending: '审核中', approved: '已陈列', rejected: '已驳回', hidden: '已隐藏' }
+  const q = mineQuery.trim().toLowerCase()
+  const filtered = items.filter((i) => {
+    if (mineFilter !== 'all' && i.status !== mineFilter) return false
+    if (q && !String(i.title || '').toLowerCase().includes(q) && !String(i.bvid || '').toLowerCase().includes(q)) {
+      return false
+    }
+    return true
+  })
+
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg-group">
+          ${[
+            ['all', `全部 ${items.length}`],
+            ['approved', '已陈列'],
+            ['pending', '审核中'],
+            ['rejected', '已驳回'],
+          ]
+            .map(
+              ([k, label]) =>
+                `<button type="button" class="seg-btn ${mineFilter === k ? 'active' : ''}" data-mine-filter="${k}">${label}</button>`
+            )
+            .join('')}
+        </div>
+        <input type="search" id="mine-search" class="search-input" value="${esc(mineQuery)}" placeholder="搜索标题或 BV 号…" />
+      </div>
+      ${
+        !filtered.length
+          ? '<p class="muted">暂无符合条件的赛博琥珀。</p>'
+          : `<div>${filtered
+              .map(
+                (i) => `<div class="amber-row">
+                  <div class="amber-row-main">
+                    ${
+                      i.posterUrl
+                        ? `<img class="amber-thumb" src="${esc(i.posterUrl)}" alt="" />`
+                        : `<div class="amber-thumb amber-thumb-placeholder">${i.status === 'pending' ? '待审' : 'GIF'}</div>`
+                    }
+                    <div class="amber-row-text">
+                      <strong>${esc(i.title)}</strong>
+                      <div class="meta">
+                        ${statusPill(i.status)}
+                        <span>${esc(i.bvid)}</span>
+                        <span>${fmtBytes(i.gif_bytes)}</span>
+                        <span>♥ ${i.like_count}</span>
+                        ${i.reject_reason ? `<span>驳回：${esc(i.reject_reason)}</span>` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    ${i.status === 'approved' ? `<a class="btn" href="/products/cyber-amber?amber=${esc(i.id)}">查看</a>` : ''}
+                    <button type="button" class="btn danger" data-act="delete-mine" data-id="${esc(i.id)}">删除</button>
+                  </div>
+                </div>`
+              )
+              .join('')}</div>`
+      }
+    </div>`
+
+  tabBody.querySelectorAll('[data-mine-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mineFilter = btn.dataset.mineFilter
+      renderMine()
+    })
+  })
+  const searchEl = document.getElementById('mine-search')
+  searchEl?.addEventListener('input', () => {
+    mineQuery = searchEl.value
+    renderMine()
+  })
+}
+
+async function renderProfile() {
   const initial = esc((currentUser?.displayName || 'A').slice(0, 1).toUpperCase())
   tabBody.innerHTML = `
     <div class="card">
-      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-        <div style="width:64px;height:64px;border-radius:50%;overflow:hidden;background:rgba(128,155,203,0.18);display:grid;place-items:center;font-size:22px;font-weight:600">
-          ${currentUser?.avatarUrl ? `<img src="${esc(currentUser.avatarUrl)}" alt="avatar" style="width:100%;height:100%;object-fit:cover" />` : initial}
+      <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
+        <div class="side-avatar" style="width:72px;height:72px;font-size:26px">
+          ${currentUser?.avatarUrl ? `<img src="${esc(currentUser.avatarUrl)}" alt="avatar" />` : initial}
         </div>
-        <div class="stack" style="gap:6px;flex:1;min-width:200px">
-          <strong>${esc(currentUser?.displayName)} #${esc(currentUser?.publicUid)} · ${esc(ROLE_LABELS[currentUser?.role] || '')}</strong>
-          <div class="actions">
-            <label class="btn primary" style="cursor:pointer">
+        <div class="stack" style="gap:6px;flex:1;min-width:220px">
+          <div>
+            <strong style="font-size:16px">${esc(currentUser?.displayName)}</strong>
+            <span class="muted" style="margin-left:8px">#${esc(currentUser?.publicUid)} · ${esc(ROLE_LABELS[currentUser?.role] || '普通用户')}</span>
+          </div>
+          <div class="muted">${esc(currentUser?.email || '')}</div>
+          <div class="actions" style="margin-top:4px">
+            <label class="btn primary" style="cursor:pointer;display:inline-flex">
               更换头像
               <input type="file" id="console-avatar-input" accept="image/png,image/jpeg,image/webp" hidden />
             </label>
-            <input type="text" id="console-name-input" value="${esc(currentUser?.displayName || '')}" maxlength="24" style="max-width:180px" />
-            <button type="button" class="btn" id="console-name-save">保存昵称</button>
           </div>
-          <span class="muted" id="console-profile-msg"></span>
         </div>
       </div>
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 12px">我投稿的赛博琥珀（${items.length}）</h3>
-      ${
-        !items.length
-          ? '<p class="muted">你还没有投稿过赛博琥珀。</p>'
-          : `<table>
-              <thead><tr><th>标题 / BV</th><th>状态</th><th>赞</th><th>操作</th></tr></thead>
-              <tbody>${items
-                .map(
-                  (i) => `<tr>
-                  <td><strong>${esc(i.title)}</strong><br><span class="muted">${esc(i.bvid)} · ${fmtBytes(i.gif_bytes)}${i.reject_reason ? ` · 驳回：${esc(i.reject_reason)}` : ''}</span></td>
-                  <td>${esc(statusMap[i.status] || i.status)}</td>
-                  <td>♥ ${i.like_count}</td>
-                  <td><button class="btn danger" data-act="delete-mine" data-id="${esc(i.id)}">删除</button></td>
-                </tr>`
-                )
-                .join('')}</tbody>
-            </table>`
-      }
+      <div style="border-top:1px solid var(--rule);padding-top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+        <input type="text" id="console-name-input" value="${esc(currentUser?.displayName || '')}" maxlength="24" style="max-width:240px" placeholder="修改昵称（2–24 字符）" />
+        <button type="button" class="btn primary" id="console-name-save">保存昵称</button>
+        <span class="muted" id="console-profile-msg"></span>
+      </div>
     </div>`
 
   const avatarInput = document.getElementById('console-avatar-input')
@@ -289,7 +228,7 @@ async function renderMine() {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '上传失败')
       currentUser = data.user
-      await boot()
+      await boot(true)
     } catch (err) {
       msgEl.textContent = err.message
     }
@@ -305,10 +244,129 @@ async function renderMine() {
         body: JSON.stringify({ displayName: name }),
       })
       currentUser = data.user
-      await boot()
+      await boot(true)
     } catch (err) {
       msgEl.textContent = err.message
     }
+  })
+}
+
+async function renderPending() {
+  const { items } = await req(`${API}/pending`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">当前没有待审核的赛博琥珀。</p></div>'
+    return
+  }
+  tabBody.innerHTML = items
+    .map(
+      (item) => `
+    <article class="card pending-card" data-id="${esc(item.id)}">
+      <img src="${API}/staging-media/${esc(item.id)}" alt="${esc(item.title)}" />
+      <div class="stack">
+        <div>
+          <strong style="font-size:15px">${esc(item.title)}</strong>
+          ${item.caption ? `<p class="muted" style="margin:6px 0">${esc(item.caption)}</p>` : ''}
+          <div class="meta" style="margin-top:6px">
+            <span>分区：${esc(item.category || 'other')}</span>
+            <span>标签：${esc(item.tags_json)}</span>
+            <span>作者：${esc(item.author_name)} #${esc(item.author_uid)}</span>
+            <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
+            <a href="https://www.bilibili.com/video/${esc(item.bvid)}?p=${esc(item.bili_page)}&t=${Math.floor(item.start_sec)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">核验原片 ${esc(item.bvid)} ↗</a>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn ok" data-act="approve" data-id="${esc(item.id)}">通过发布</button>
+          <button type="button" class="btn danger" data-act="reject" data-id="${esc(item.id)}">驳回并删文件</button>
+        </div>
+      </div>
+    </article>`
+    )
+    .join('')
+}
+
+async function renderAmbers() {
+  const { items, mediaBase } = await req(`${API}/ambers`)
+  const base = String(mediaBase || '/api/media').replace(/\/+$/, '')
+  const q = amberQuery.trim().toLowerCase()
+  const filtered = items.filter((i) => {
+    if (amberFilter !== 'all' && i.status !== amberFilter) return false
+    if (q && !String(i.title || '').toLowerCase().includes(q) && !String(i.bvid || '').toLowerCase().includes(q)) {
+      return false
+    }
+    return true
+  })
+
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg-group">
+          ${[
+            ['all', `全部 ${items.length}`],
+            ['approved', '已陈列'],
+            ['hidden', '已隐藏'],
+            ['removed', '已下架'],
+          ]
+            .map(
+              ([k, label]) =>
+                `<button type="button" class="seg-btn ${amberFilter === k ? 'active' : ''}" data-amber-filter="${k}">${label}</button>`
+            )
+            .join('')}
+        </div>
+        <input type="search" id="amber-search" class="search-input" value="${esc(amberQuery)}" placeholder="搜索标题或 BV 号…" />
+      </div>
+      ${
+        !filtered.length
+          ? '<p class="muted">暂无匹配的琥珀记录。</p>'
+          : `<div>${filtered
+              .map((i) => {
+                const featured = Number(i.boost_factor || 1) >= 1.5
+                const poster = i.public_poster_key ? `${base}/${i.public_poster_key}` : null
+                return `<div class="amber-row">
+                  <div class="amber-row-main">
+                    ${
+                      poster
+                        ? `<img class="amber-thumb" src="${esc(poster)}" alt="" />`
+                        : '<div class="amber-thumb amber-thumb-placeholder">—</div>'
+                    }
+                    <div class="amber-row-text">
+                      <strong>${esc(i.title)}</strong>
+                      <div class="meta">
+                        ${statusPill(i.status)}
+                        <span>${esc(i.author_name)} #${esc(i.author_uid)}</span>
+                        <span>${esc(i.bvid)}</span>
+                        <span>♥ ${i.like_count} · 👁 ${i.raw_impressions}</span>
+                        <span>权重 ${i.boost_factor}x</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    ${
+                      i.status === 'approved'
+                        ? `<button type="button" class="btn ${featured ? 'primary' : ''}" data-act="toggle-feature" data-id="${esc(i.id)}" data-boost="${featured ? '1' : '2'}">${featured ? '已精选' : '设为精选'}</button>
+                           <button type="button" class="btn" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="1">隐藏</button>
+                           <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>`
+                        : i.status === 'hidden'
+                          ? `<button type="button" class="btn ok" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="0">恢复公开</button>
+                             <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>`
+                          : ''
+                    }
+                  </div>
+                </div>`
+              })
+              .join('')}</div>`
+      }
+    </div>`
+
+  tabBody.querySelectorAll('[data-amber-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      amberFilter = btn.dataset.amberFilter
+      renderAmbers()
+    })
+  })
+  const searchEl = document.getElementById('amber-search')
+  searchEl?.addEventListener('input', () => {
+    amberQuery = searchEl.value
+    renderAmbers()
   })
 }
 
@@ -326,13 +384,132 @@ async function renderComments() {
         <td>${esc(c.amber_title)}</td>
         <td style="max-width:340px;white-space:pre-wrap">${esc(c.body)}</td>
         <td>${esc(c.author_name)} #${esc(c.author_uid)}</td>
-        <td><button class="btn danger" data-act="delete-comment" data-id="${esc(c.id)}" data-amber="${esc(c.amber_id)}">删除</button></td>
+        <td><div class="actions"><button type="button" class="btn danger" data-act="delete-comment" data-id="${esc(c.id)}" data-amber="${esc(c.amber_id)}">删除</button></div></td>
       </tr>`
       )
       .join('')}</tbody></table></div>`
 }
 
+async function renderReports() {
+  const { items } = await req(`${API}/reports`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无版权或违规举报。</p></div>'
+    return
+  }
+  tabBody.innerHTML = items
+    .map(
+      (r) => `<article class="card">
+      <strong>[${esc(r.reason)}] ${esc(r.amber_title)} (${esc(r.bvid)}) — ${esc(r.status)}</strong>
+      <p style="margin:0">${esc(r.detail || '无补充说明')}</p>
+      <div class="meta"><span>联系：${esc(r.contact || '未留')}</span></div>
+      ${
+        r.status === 'open'
+          ? `<div class="actions">
+              <button type="button" class="btn danger" data-act="takedown" data-id="${esc(r.amber_id)}">下架该作品</button>
+              <button type="button" class="btn" data-act="dismiss-report" data-id="${esc(r.id)}">标记忽略</button>
+            </div>`
+          : ''
+      }
+    </article>`
+    )
+    .join('')
+}
+
+async function renderBugs() {
+  const { items } = await req(`${API}/feedback`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无 Bug 或体验反馈。</p></div>'
+    return
+  }
+  const catNames = { bug: '功能异常', slice: '切片失败', suggestion: '体验建议', other: '其他' }
+  tabBody.innerHTML = items
+    .map(
+      (b) => `<article class="card">
+      <strong>[${esc(catNames[b.category] || b.category)}] ${esc(b.page_path || '/')} — ${esc(b.status)}</strong>
+      <p style="white-space:pre-wrap;margin:0">${esc(b.detail)}</p>
+      <div class="meta">
+        <span>提交者：${b.reporter_name ? `${esc(b.reporter_name)} #${esc(b.reporter_uid)}` : '访客'}</span>
+        <span>联系：${esc(b.contact || '未留')}</span>
+        <span>环境：${esc(b.diagnostics_json)}</span>
+      </div>
+      ${
+        b.status === 'open'
+          ? `<div class="actions">
+              <button type="button" class="btn ok" data-act="resolve-bug" data-id="${esc(b.id)}">标记已处理</button>
+              <button type="button" class="btn" data-act="dismiss-bug" data-id="${esc(b.id)}">忽略</button>
+            </div>`
+          : ''
+      }
+    </article>`
+    )
+    .join('')
+}
+
+async function renderUsers() {
+  const { items } = await req(`${API}/users`)
+  const isSuper = currentUser?.role === 'superadmin'
+  tabBody.innerHTML = `<div class="card"><table>
+    <thead><tr><th>用户</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>${items
+      .map(
+        (u) => `<tr>
+        <td><strong>${esc(u.display_name)}</strong> <span class="muted">#${esc(u.public_uid)}</span></td>
+        <td class="muted">${esc(u.email)}</td>
+        <td>${esc(ROLE_LABELS[u.role] || '普通用户')}</td>
+        <td>${esc(u.status)}</td>
+        <td><div class="actions">
+          ${
+            u.role === 'superadmin'
+              ? '<span class="muted">受保护</span>'
+              : u.role === 'admin' && !isSuper
+                ? '<span class="muted">管理员</span>'
+                : `${
+                    isSuper
+                      ? `<button type="button" class="btn primary" data-act="toggle-admin" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '撤销管理员' : '设为管理员'}</button>`
+                      : ''
+                  }
+                  <button type="button" class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
+          }
+        </div></td>
+      </tr>`
+      )
+      .join('')}</tbody></table></div>`
+}
+
+async function renderOverview() {
+  const { counts, audit } = await req(`${API}/overview`)
+  const isSuper = currentUser?.role === 'superadmin'
+  tabBody.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
+      <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
+      <div class="stat"><span class="muted">版权举报</span><b>${counts.openReports}</b></div>
+      <div class="stat"><span class="muted">Bug 反馈</span><b>${counts.openBugs ?? 0}</b></div>
+      <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
+    </div>
+    <div class="card">
+      ${
+        isSuper
+          ? `<div class="actions">
+              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">导出脱敏元数据备份 JSON</a>
+            </div>`
+          : ''
+      }
+      <table>
+        <thead><tr><th>动作</th><th>目标</th><th>详情</th></tr></thead>
+        <tbody>${audit
+          .map(
+            (e) => `<tr><td>${esc(e.action)}</td><td class="muted">${esc(e.target_type)}:${esc(e.target_id || '-')}</td><td class="muted">${esc(e.detail_json)}</td></tr>`
+          )
+          .join('')}</tbody>
+      </table>
+    </div>`
+}
+
 async function renderCurrentTab() {
+  const [title, sub] = TAB_META[currentTab] || ['控制台', '']
+  stageTitle.textContent = title
+  stageSub.textContent = sub
   tabBody.innerHTML = '<div class="card"><p class="muted">加载中…</p></div>'
   try {
     if (currentTab === 'pending') await renderPending()
@@ -341,8 +518,9 @@ async function renderCurrentTab() {
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
-    else if (currentTab === 'mine') await renderMine()
-    else await renderOverview()
+    else if (currentTab === 'profile') await renderProfile()
+    else if (currentTab === 'overview') await renderOverview()
+    else await renderMine()
   } catch (err) {
     tabBody.innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`
   }
@@ -354,11 +532,11 @@ tabBody.addEventListener('click', async (e) => {
   const { act, id, role, status } = btn.dataset
   btn.disabled = true
   try {
-    if (act === 'approve' || act === 'approve-trust') {
+    if (act === 'approve') {
       await req(`${API}/ambers/${id}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ promoteTrusted: act === 'approve-trust' }),
+        body: JSON.stringify({ promoteTrusted: false }),
       })
     } else if (act === 'reject') {
       const reason = prompt('输入驳回原因（可选）：', '不符合社区内容规范')
@@ -367,6 +545,18 @@ tabBody.addEventListener('click', async (e) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason }),
+      })
+    } else if (act === 'toggle-feature') {
+      await req(`${API}/ambers/${id}/boost`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ boostFactor: Number(btn.dataset.boost) || 1 }),
+      })
+    } else if (act === 'toggle-hide') {
+      await req(`${API}/ambers/${id}/boost`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hidden: btn.dataset.hidden === '1' }),
       })
     } else if (act === 'takedown') {
       if (!confirm('确认物理删除该作品的公开 R2 文件并永久下架？')) { btn.disabled = false; return }
@@ -387,24 +577,18 @@ tabBody.addEventListener('click', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dismiss: act === 'dismiss-bug' }),
       })
-    } else if (act === 'toggle-admin') {
-      await req(`${API}/users/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: role === 'admin' ? 'user' : 'admin' }),
-      })
-    } else if (act === 'toggle-trust') {
-      await req(`${API}/users/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ role: role === 'trusted' ? 'user' : 'trusted' }),
-      })
     } else if (act === 'delete-comment') {
       if (!confirm('确认删除该条评论？')) { btn.disabled = false; return }
       await req(`/api/amber/${btn.dataset.amber}/comments/${id}`, { method: 'DELETE' })
     } else if (act === 'delete-mine') {
       if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
       await req(`/api/amber/${id}`, { method: 'DELETE' })
+    } else if (act === 'toggle-admin') {
+      await req(`${API}/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: role === 'admin' ? 'user' : 'admin' }),
+      })
     } else if (act === 'toggle-suspend') {
       await req(`${API}/users/${id}`, {
         method: 'PATCH',
@@ -419,13 +603,21 @@ tabBody.addEventListener('click', async (e) => {
   }
 })
 
-document.querySelectorAll('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'))
-    tab.classList.add('active')
-    currentTab = tab.dataset.tab
+document.querySelectorAll('.nav-item').forEach((item) => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.nav-item').forEach((t) => t.classList.remove('active'))
+    item.classList.add('active')
+    currentTab = item.dataset.tab
+    const u = new URL(location.href)
+    u.searchParams.set('tab', currentTab)
+    history.replaceState(null, '', u.pathname + u.search)
     renderCurrentTab()
   })
+})
+
+document.getElementById('logout-btn')?.addEventListener('click', async () => {
+  await req('/api/auth/logout', { method: 'POST' })
+  boot()
 })
 
 loginForm.addEventListener('submit', async (e) => {
@@ -444,29 +636,51 @@ loginForm.addEventListener('submit', async (e) => {
   }
 })
 
-async function boot() {
+async function boot(keepTab = false) {
   const { user } = await req('/api/auth/session').catch(() => ({ user: null }))
   currentUser = user
-  if (!user || (user.role !== 'admin' && user.role !== 'superadmin')) {
+  if (!user) {
     loginPanel.hidden = false
     workspace.hidden = true
-    topActions.innerHTML = '<a class="btn" href="/products/cyber-amber">返回赛博琥珀</a>'
     return
   }
+
+  const isSuper = user.role === 'superadmin'
+  const isStaff = isSuper || user.role === 'admin'
+  document.querySelectorAll('.staff-only').forEach((el) => {
+    el.hidden = !isStaff
+  })
+  document.querySelectorAll('.super-only').forEach((el) => {
+    el.hidden = !isSuper
+  })
+
+  if (!keepTab) {
+    const requested = new URLSearchParams(location.search).get('tab')
+    const staffTabs = new Set(['pending', 'ambers', 'comments', 'reports', 'bugs', 'users'])
+    if (requested === 'overview' && isSuper) currentTab = 'overview'
+    else if (requested && (isStaff || !staffTabs.has(requested)) && requested !== 'overview') {
+      currentTab = requested
+    } else {
+      currentTab = isStaff ? 'pending' : 'mine'
+    }
+  }
+
+  document.querySelectorAll('.nav-item').forEach((t) => {
+    t.classList.toggle('active', t.dataset.tab === currentTab)
+  })
+
+  const initial = esc((user.displayName || 'A').slice(0, 1).toUpperCase())
+  sideUser.innerHTML = `
+    <div class="side-avatar">
+      ${user.avatarUrl ? `<img src="${esc(user.avatarUrl)}" alt="" />` : initial}
+    </div>
+    <div class="side-user-info">
+      <strong>${esc(user.displayName)}</strong>
+      <small>#${esc(user.publicUid)} · ${esc(ROLE_LABELS[user.role] || '普通用户')}</small>
+    </div>`
+
   loginPanel.hidden = true
   workspace.hidden = false
-  const av = user.avatarUrl
-    ? `<img src="${esc(user.avatarUrl)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover" />`
-    : ''
-  topActions.innerHTML = `
-    ${av}
-    <span class="muted">${esc(user.displayName)} #${esc(user.publicUid)} · ${esc(ROLE_LABELS[user.role] || user.role)}</span>
-    <a class="btn" href="/products/cyber-amber">返回工具</a>
-    <button type="button" class="btn" id="logout-btn">退出</button>`
-  document.getElementById('logout-btn').addEventListener('click', async () => {
-    await req('/api/auth/logout', { method: 'POST' })
-    boot()
-  })
   await renderCurrentTab()
 }
 
