@@ -58,7 +58,7 @@
 /* Open canvas hero — NO giant white window covering the particle backdrop */
 .stage {
   display: grid;
-  gap: 28px;
+  gap: 20px;
 }
 
 .titleBlock {
@@ -70,8 +70,8 @@
 }
 
 .titleBlock h1 {
-  font-size: clamp(40px, 5vw, 64px);
-  line-height: 1.08;
+  font-size: clamp(28px, 3vw, 38px);
+  line-height: 1.15;
   letter-spacing: 0.03em;
   color: var(--ink);
 }
