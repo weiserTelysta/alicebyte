@@ -1,0 +1,72 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "alicebyte-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "alicebyte.com/api*",
+      "zone_name": "alicebyte.com"
+    },
+    {
+      "pattern": "alicebyte.com/alicebyte-console*",
+      "zone_name": "alicebyte.com"
+    }
+  ],
+  "assets": {
+    "directory": ".assets",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "alicebyte",
+      "database_id": "0ee3dc02-324c-477a-8d7f-42073213264d",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STAGING_BUCKET",
+      "bucket_name": "alicebyte-media-staging"
+    },
+    {
+      "binding": "PUBLIC_BUCKET",
+      "bucket_name": "alicebyte-media-public"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/2 * * * *", "0 19 * * *"]
+  },
+  "vars": {
+    "SITE_ORIGIN": "https://alicebyte.com",
+    "MEDIA_PUBLIC_BASE": "https://media.alicebyte.com",
+    "ADMIN_EMAIL": "weiser@telysta.com",
+    "MAIL_PROVIDER": "smtp",
+    "SMTP_HOST": "smtp.exmail.qq.com",
+    "SMTP_USER": "weiser@telysta.com",
+    "MAIL_FROM": "AliceByte <weiser@telysta.com>",
+    "TURNSTILE_ENABLED": "true"
+  },
+  "ratelimits": [
+    {
+      "name": "AUTH_LIMITER",
+      "namespace_id": "941415101",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "VOTE_LIMITER",
+      "namespace_id": "941415102",
+      "simple": { "limit": 45, "period": 60 }
+    },
+    {
+      "name": "UPLOAD_LIMITER",
+      "namespace_id": "941415103",
+      "simple": { "limit": 6, "period": 60 }
+    }
+  ]
+}

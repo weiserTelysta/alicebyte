@@ -9,6 +9,7 @@ export default function Page() {
   return (
     <main className={`${styles.root} wrap inside`}>
       <h1>{productsCopy.ja.title}</h1>
+      <p>{productsCopy.ja.lead}</p>
       <div className="catalog glass">
         <span className="grain" aria-hidden="true"></span>
         <span className="waves" aria-hidden="true"></span>

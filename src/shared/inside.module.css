@@ -4,7 +4,7 @@
   margin-block: auto;
 }
 .root h1 {
-  margin: 0 0 32px;
+  margin: 0 0 24px;
   font-size: clamp(44px, 5vw, 80px);
   line-height: 1.13;
   font-weight: 400;
@@ -15,24 +15,25 @@
   line-height: 1.95;
   text-wrap: pretty;
   margin-top: 16px;
-  max-width: 35em;
+  max-width: 38em;
 }
 
 .root :global(.catalog) {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: 22px;
   min-height: clamp(245px, 31vh, 420px);
-  padding: clamp(32px, 5vw, 80px);
+  padding: clamp(28px, 4.2vw, 56px);
   display: grid;
-  align-content: center;
+  align-content: start;
   gap: 32px;
+  margin-top: 28px;
 }
 
 .root :global(.catalog) {
   --beam: radial-gradient(
-    280px circle at var(--light-x, 75%) var(--light-y, 20%),
+    320px circle at var(--light-x, 75%) var(--light-y, 20%),
     var(--accent),
     transparent
   );
@@ -60,17 +61,18 @@
   transition: opacity 0.4s;
 }
 .root :global(.catalog):is(:hover, :active, :focus-within)::before {
-  opacity: 0.12;
+  opacity: 0.1;
 }
 .root :global(.catalog):is(:hover, :active, :focus-within)::after {
   background: var(--beam), var(--rim);
 }
-.root :global(.catalog) :global(.grain) {
+.root :global(.grain) {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background: url('./grain.svg');
   opacity: var(--grain);
+  border-radius: inherit;
 }
 .root :global(.waves) {
   mask-image: linear-gradient(90deg, transparent 14%, black 83%);
@@ -99,25 +101,260 @@
   color: var(--ink);
   margin: 0;
 }
-.root :global(.entries) a {
-  display: flex;
-  justify-content: space-between;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--rule);
+
+.root :global(.catalog-groups) {
+  display: grid;
+  gap: 40px;
 }
-.root :global(.entries) a:hover {
+.root :global(.category) {
+  display: grid;
+  gap: 20px;
+}
+.root :global(.category-head) h2 {
+  font-size: clamp(22px, 2.2vw, 30px);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.root :global(.category-head) p {
+  margin-top: 6px;
+  font-size: 14.5px;
+  max-width: 46em;
+}
+.root :global(.product-grid) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 22px;
+}
+.root :global(.product-card) {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(148px, 220px) 1fr;
+  gap: clamp(18px, 2.6vw, 30px);
+  align-items: center;
+  padding: clamp(22px, 3vw, 32px);
+  border-radius: 20px;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(
+      260px circle at var(--light-x, 82%) var(--light-y, 18%),
+      color-mix(in srgb, var(--accent) 18%, transparent),
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--raised) 76%, transparent);
+  transition:
+    transform 0.36s var(--curve),
+    box-shadow 0.36s var(--curve),
+    border-color 0.28s ease;
+}
+.root :global(.product-card):is(:hover, :focus-visible) {
+  transform: scale(1.012);
+  box-shadow:
+    inset 0 1px 0 var(--shine),
+    0 20px 44px -16px var(--shade),
+    0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.root :global(.product-visual) {
+  display: grid;
+  place-items: center;
+  min-height: 152px;
+  border-radius: 16px;
+  background:
+    radial-gradient(
+      circle at 30% 25%,
+      color-mix(in srgb, var(--accent) 18%, transparent),
+      transparent 65%
+    ),
+    color-mix(in srgb, var(--paper) 68%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+  padding: 12px;
+  color: var(--ink);
+}
+.root :global(.product-glyph) {
+  width: 100%;
+  max-width: 180px;
+  height: auto;
+  transition: transform 0.5s var(--curve);
+}
+.root :global(.product-card):is(:hover, :focus-visible) :global(.product-glyph) {
+  transform: scale(1.05);
+}
+.root :global(.product-info) {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.root :global(.product-top) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.root :global(.product-badge) {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.root :global(.product-arrow) {
+  color: var(--muted);
+  transition:
+    color 0.24s ease,
+    transform 0.34s var(--curve);
+}
+.root :global(.product-card):is(:hover, :focus-visible) :global(.product-arrow) {
+  color: var(--accent);
+  transform: translate(3px, -3px);
+}
+.root :global(.product-info) h3 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  line-height: 1.25;
+  color: var(--ink);
+}
+.root :global(.product-summary) {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.75;
+  color: var(--muted);
+  max-width: 48em;
+}
+.root :global(.product-tags) {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.root :global(.product-tags) li {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+}
+.root :global(.product-cta) {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 580;
   color: var(--accent);
 }
+.root :global(.product-cta) .icon {
+  width: 17px;
+  height: 17px;
+  transition: transform 0.32s var(--curve);
+}
+.root :global(.product-card):is(:hover, :focus-visible) :global(.product-cta) .icon {
+  transform: translateX(4px);
+}
+
 .root:global(.studio) {
-  max-width: 760px;
+  max-width: 780px;
 }
 .root:global(.studio) p {
-  max-width: 40em;
+  max-width: 42em;
   font-size: clamp(16px, 1.4vw, 20px);
 }
+
+.root :global(.contact-panel) {
+  margin-top: clamp(34px, 5vw, 52px);
+  border-radius: 20px;
+  padding: clamp(22px, 3.4vw, 34px);
+  display: grid;
+  gap: 22px;
+  overflow: hidden;
+  isolation: isolate;
+}
+.root :global(.contact-head) h2 {
+  font-size: clamp(22px, 2.2vw, 28px);
+  color: var(--ink);
+}
+.root :global(.contact-head) p {
+  margin-top: 8px;
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+.root :global(.contact-rows) {
+  display: grid;
+  gap: 14px;
+}
+.root :global(.contact-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--paper) 64%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
+}
+.root :global(.contact-meta) {
+  display: grid;
+  gap: 4px;
+}
+.root :global(.contact-label) {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.root :global(.contact-value) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 540;
+  color: var(--link);
+  word-break: break-all;
+}
+.root :global(.contact-value):hover {
+  color: var(--accent);
+}
+.root :global(.contact-value) .icon {
+  width: 15px;
+  height: 15px;
+}
+.root :global(.contact-meta) small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.root :global(.contact-copy) {
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.root :global(.contact-copy):is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 @media (max-width: 760px) {
   .root {
     padding-block: 42px;
+  }
+  .root :global(.product-card) {
+    grid-template-columns: 1fr;
+  }
+  .root :global(.product-visual) {
+    min-height: 128px;
   }
 }
 @keyframes arrive {
@@ -127,9 +364,11 @@
   }
 }
 .root h1,
-.root :global(.catalog) {
+.root :global(.catalog),
+.root :global(.contact-panel) {
   animation: arrive 0.4s var(--curve) backwards;
 }
-.root :global(.catalog) {
+.root :global(.catalog),
+.root :global(.contact-panel) {
   animation-delay: 0.045s;
 }

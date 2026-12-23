@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <title>AliceByte Moderation Console</title>
+    <link rel="stylesheet" href="/alicebyte-console/console.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <strong>AliceByte</strong>
+        <span>Cyber Amber Moderation Console</span>
+      </div>
+      <div class="top-actions" id="top-actions"></div>
+    </header>
+
+    <main class="shell" id="app">
+      <section class="panel" id="login-panel" hidden>
+        <h1>管理员登录</h1>
+        <p class="muted">仅限绑定的超级管理员邮箱（weiser@telysta.com）进入审核控制台。</p>
+        <form id="login-form" class="stack">
+          <label>
+            邮箱
+            <input type="email" name="email" required value="weiser@telysta.com" />
+          </label>
+          <label>
+            密码
+            <input type="password" name="password" required minlength="8" />
+          </label>
+          <p class="err" id="login-error"></p>
+          <button type="submit" class="btn primary">登录控制台</button>
+        </form>
+      </section>
+
+      <section id="workspace" hidden>
+        <nav class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="pending">待审队列</button>
+          <button type="button" class="tab" data-tab="ambers">已上架管理</button>
+          <button type="button" class="tab" data-tab="reports">版权与举报</button>
+          <button type="button" class="tab" data-tab="users">用户权限</button>
+          <button type="button" class="tab" data-tab="overview">概览与备份</button>
+        </nav>
+
+        <div id="tab-body" class="tab-body"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/alicebyte-console/console.js"></script>
+  </body>
+</html>

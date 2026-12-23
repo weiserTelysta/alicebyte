@@ -1,0 +1,269 @@
+const API = '/alicebyte-console/api'
+const loginPanel = document.getElementById('login-panel')
+const workspace = document.getElementById('workspace')
+const topActions = document.getElementById('top-actions')
+const tabBody = document.getElementById('tab-body')
+const loginForm = document.getElementById('login-form')
+const loginError = document.getElementById('login-error')
+
+let currentTab = 'pending'
+
+async function req(url, options = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...options })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  return data
+}
+
+function esc(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+}
+
+function fmtBytes(b) {
+  return b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.round(b / 1024)} KB`
+}
+
+async function renderPending() {
+  const { items } = await req(`${API}/pending`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">当前没有待审核的赛博琥珀。</p></div>'
+    return
+  }
+  tabBody.innerHTML = items
+    .map(
+      (item) => `
+    <article class="card pending-card" data-id="${esc(item.id)}">
+      <img src="${API}/staging-media/${esc(item.id)}" alt="${esc(item.title)}" />
+      <div class="stack">
+        <div>
+          <strong>${esc(item.title)}</strong>
+          <div class="meta">
+            <span>作者：${esc(item.author_name)} #${esc(item.author_uid)} (${esc(item.author_role)})</span>
+            <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
+            <a href="https://www.bilibili.com/video/${esc(item.bvid)}?p=${esc(item.bili_page)}&t=${Math.floor(item.start_sec)}" target="_blank" rel="noopener noreferrer">核验原片 ${esc(item.bvid)} ↗</a>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn ok" data-act="approve" data-id="${esc(item.id)}">通过发布</button>
+          <button class="btn primary" data-act="approve-trust" data-id="${esc(item.id)}">通过并设为免审</button>
+          <button class="btn danger" data-act="reject" data-id="${esc(item.id)}">驳回并删文件</button>
+        </div>
+      </div>
+    </article>`
+    )
+    .join('')
+}
+
+async function renderAmbers() {
+  const { items } = await req(`${API}/ambers`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无历史记录。</p></div>'
+    return
+  }
+  tabBody.innerHTML = `<div class="card"><table>
+    <thead><tr><th>标题 / BV</th><th>状态</th><th>赞 / 曝光 / 热分</th><th>权重</th><th>操作</th></tr></thead>
+    <tbody>${items
+      .map(
+        (i) => `<tr>
+        <td><strong>${esc(i.title)}</strong><br><span class="muted">${esc(i.bvid)} · ${esc(i.author_name)} #${esc(i.author_uid)}</span></td>
+        <td>${esc(i.status)}</td>
+        <td>♥ ${i.like_count} / 👁 ${i.raw_impressions} / ${Number(i.hot_score || 0).toFixed(4)}</td>
+        <td>${i.boost_factor}x</td>
+        <td class="actions">
+          ${i.status === 'approved' ? `<button class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>` : ''}
+        </td>
+      </tr>`
+      )
+      .join('')}</tbody></table></div>`
+}
+
+async function renderReports() {
+  const { items } = await req(`${API}/reports`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无版权或违规反馈。</p></div>'
+    return
+  }
+  tabBody.innerHTML = items
+    .map(
+      (r) => `<article class="card">
+      <strong>[${esc(r.reason)}] ${esc(r.amber_title)} (${esc(r.bvid)}) — ${esc(r.status)}</strong>
+      <p>${esc(r.detail || '无补充说明')}</p>
+      <div class="meta"><span>联系：${esc(r.contact || '未留')}</span></div>
+      ${
+        r.status === 'open'
+          ? `<div class="actions">
+              <button class="btn danger" data-act="takedown" data-id="${esc(r.amber_id)}">下架该作品</button>
+              <button class="btn" data-act="dismiss-report" data-id="${esc(r.id)}">标记忽略</button>
+            </div>`
+          : ''
+      }
+    </article>`
+    )
+    .join('')
+}
+
+async function renderUsers() {
+  const { items } = await req(`${API}/users`)
+  tabBody.innerHTML = `<div class="card"><table>
+    <thead><tr><th>昵称 / UID</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+    <tbody>${items
+      .map(
+        (u) => `<tr>
+        <td>${esc(u.display_name)} #${esc(u.public_uid)}</td>
+        <td>${esc(u.email)}</td>
+        <td>${esc(u.role)}</td>
+        <td>${esc(u.status)}</td>
+        <td class="actions">
+          ${
+            u.role !== 'admin'
+              ? `<button class="btn" data-act="toggle-trust" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'trusted' ? '撤销免审' : '设为免审'}</button>
+                 <button class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
+              : '<span class="muted">超级管理员</span>'
+          }
+        </td>
+      </tr>`
+      )
+      .join('')}</tbody></table></div>`
+}
+
+async function renderOverview() {
+  const { counts, audit } = await req(`${API}/overview`)
+  tabBody.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
+      <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
+      <div class="stat"><span class="muted">未处理反馈</span><b>${counts.openReports}</b></div>
+      <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
+    </div>
+    <div class="card">
+      <div class="actions">
+        <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">下载安全元数据备份 JSON（不含密码与会话）</a>
+      </div>
+      <table>
+        <thead><tr><th>动作</th><th>目标</th><th>详情</th></tr></thead>
+        <tbody>${audit
+          .map(
+            (e) => `<tr><td>${esc(e.action)}</td><td>${esc(e.target_type)}:${esc(e.target_id || '-')}</td><td class="muted">${esc(e.detail_json)}</td></tr>`
+          )
+          .join('')}</tbody>
+      </table>
+    </div>`
+}
+
+async function renderCurrentTab() {
+  tabBody.innerHTML = '<div class="card"><p class="muted">加载中…</p></div>'
+  try {
+    if (currentTab === 'pending') await renderPending()
+    else if (currentTab === 'ambers') await renderAmbers()
+    else if (currentTab === 'reports') await renderReports()
+    else if (currentTab === 'users') await renderUsers()
+    else await renderOverview()
+  } catch (err) {
+    tabBody.innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`
+  }
+}
+
+tabBody.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]')
+  if (!btn) return
+  const { act, id, role, status } = btn.dataset
+  btn.disabled = true
+  try {
+    if (act === 'approve' || act === 'approve-trust') {
+      await req(`${API}/ambers/${id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ promoteTrusted: act === 'approve-trust' }),
+      })
+    } else if (act === 'reject') {
+      const reason = prompt('输入驳回原因（可选）：', '不符合社区内容规范')
+      if (reason === null) { btn.disabled = false; return }
+      await req(`${API}/ambers/${id}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      })
+    } else if (act === 'takedown') {
+      if (!confirm('确认物理删除该作品的公开 R2 文件并永久下架？')) { btn.disabled = false; return }
+      await req(`${API}/ambers/${id}/takedown`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: '管理员下架处理' }),
+      })
+    } else if (act === 'dismiss-report') {
+      await req(`${API}/reports/${id}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dismiss: true }),
+      })
+    } else if (act === 'toggle-trust') {
+      await req(`${API}/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: role === 'trusted' ? 'user' : 'trusted' }),
+      })
+    } else if (act === 'toggle-suspend') {
+      await req(`${API}/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: status === 'suspended' ? 'active' : 'suspended' }),
+      })
+    }
+    await renderCurrentTab()
+  } catch (err) {
+    alert(err.message)
+    btn.disabled = false
+  }
+})
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('active'))
+    tab.classList.add('active')
+    currentTab = tab.dataset.tab
+    renderCurrentTab()
+  })
+})
+
+loginForm.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  loginError.textContent = ''
+  const fd = new FormData(loginForm)
+  try {
+    await req('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: fd.get('email'), password: fd.get('password'), remember: true }),
+    })
+    await boot()
+  } catch (err) {
+    loginError.textContent = err.message
+  }
+})
+
+async function boot() {
+  const { user } = await req('/api/auth/session').catch(() => ({ user: null }))
+  if (!user || user.role !== 'admin') {
+    loginPanel.hidden = false
+    workspace.hidden = true
+    topActions.innerHTML = '<a class="btn" href="/products/cyber-amber">返回赛博琥珀</a>'
+    return
+  }
+  loginPanel.hidden = true
+  workspace.hidden = false
+  topActions.innerHTML = `
+    <span class="muted">${esc(user.displayName)} #${esc(user.publicUid)}</span>
+    <a class="btn" href="/products/cyber-amber">返回工具</a>
+    <button type="button" class="btn" id="logout-btn">退出</button>`
+  document.getElementById('logout-btn').addEventListener('click', async () => {
+    await req('/api/auth/logout', { method: 'POST' })
+    boot()
+  })
+  await renderCurrentTab()
+}
+
+boot()

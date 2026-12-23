@@ -7,4 +7,6 @@ design
 public/brand
 public/og
 public/art
+public/vendor
+workers/api
 package-lock.json

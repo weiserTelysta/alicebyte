@@ -14,6 +14,7 @@
     "fonts": "node scripts/fonts.mjs",
     "social": "node scripts/social.mjs",
     "posters": "node scripts/posters.mjs",
+    "ffmpeg:assets": "node scripts/ffmpeg-assets.mjs",
     "format": "prettier --write app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
     "check": "prettier --check app src scripts tests next.config.mjs jsconfig.json wrangler.jsonc package.json README.md docs",
     "test:live": "SITE_URL=https://alicebyte.com node tests/site.mjs",
@@ -21,6 +22,8 @@
     "brand:archive": "node scripts/archive-brand.mjs"
   },
   "devDependencies": {
+    "@ffmpeg/core": "^0.13.0",
+    "@ffmpeg/core-mt": "^0.13.0",
     "playwright": "1.63.0",
     "prettier": "^3.10.3",
     "sharp": "^0.35.5",
@@ -28,6 +31,8 @@
     "wrangler": "^4.162.0"
   },
   "dependencies": {
+    "@ffmpeg/ffmpeg": "^0.13.0",
+    "@ffmpeg/util": "^0.13.0",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

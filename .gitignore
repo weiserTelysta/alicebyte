@@ -7,3 +7,6 @@ out/
 .env*
 .dev.vars*
 .DS_Store
+.tmp/
+workers/api/.assets/
+workers/api/.test-dist/

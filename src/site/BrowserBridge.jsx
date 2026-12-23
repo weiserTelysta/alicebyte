@@ -73,12 +73,13 @@ export function BrowserBridge() {
         !link ||
         link.target ||
         link.hasAttribute('download') ||
+        link.dataset.nativeTransition === 'true' ||
         link.origin !== location.origin ||
         link.pathname === location.pathname
       )
         return
       const next = routeFromPathname(link.pathname)
-      if (next && next.locale === match?.locale) return link.pathname
+      if (next && next.locale === match?.locale && !next.route.immersive) return link.pathname
     }
     function warm(event) {
       if (limited) return

@@ -12,14 +12,17 @@ try {
   const paths = [
     '/',
     '/products',
+    '/products/cyber-amber',
     '/color',
     '/about',
     '/en',
     '/en/products',
+    '/en/products/cyber-amber',
     '/en/color',
     '/en/about',
     '/ja',
     '/ja/products',
+    '/ja/products/cyber-amber',
     '/ja/color',
     '/ja/about',
   ]
@@ -47,7 +50,7 @@ try {
       assert.ok(fits, [path, width].join(' '))
     }
   }
-  console.log('Local fonts blocked, WebGL disabled: 60 trilingual responsive cases passed')
+  console.log('Local fonts blocked, WebGL disabled: 75 trilingual responsive cases passed')
 } finally {
   await browser.close()
   if (server) await server.stop()

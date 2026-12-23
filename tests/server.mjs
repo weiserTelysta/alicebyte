@@ -1,4 +1,4 @@
-// Small static server with the same clean-URL and 404 behavior used by production.
+// Small static server with the same clean-URL, COOP/COEP, and 404 behavior used by production.
 import http from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
@@ -12,6 +12,7 @@ const types = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.webmanifest': 'application/manifest+json',
   '.webp': 'image/webp',
   '.xml': 'application/xml; charset=utf-8',
@@ -19,11 +20,21 @@ const types = {
 }
 
 const root = new URL('../out/', import.meta.url)
+const r2VendorRoot = new URL('../.work/r2-vendor/', import.meta.url)
 
-async function file(path) {
+const isolatedPaths = new Set([
+  '/products',
+  '/en/products',
+  '/ja/products',
+  '/products/cyber-amber',
+  '/en/products/cyber-amber',
+  '/ja/products/cyber-amber',
+])
+
+async function fileIn(baseUrl, path) {
   const relative = normalize(path).replace(/^(\.\.(\/|\\|$))+/, '')
-  const target = join(root.pathname, relative)
-  if (!target.startsWith(root.pathname)) return null
+  const target = join(baseUrl.pathname, relative)
+  if (!target.startsWith(baseUrl.pathname)) return null
   try {
     if ((await stat(target)).isFile()) return { target, path: relative }
   } catch {}
@@ -34,19 +45,44 @@ export async function startStaticServer() {
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost')
     let pathname = decodeURIComponent(url.pathname)
+    if (pathname === '/api/auth/session') {
+      response.writeHead(200, { 'content-type': types['.json'] })
+      response.end('{"user":null}')
+      return
+    }
+    if (pathname === '/api/amber/feed') {
+      response.writeHead(200, { 'content-type': types['.json'] })
+      response.end('{"items":[]}')
+      return
+    }
+    if (pathname === '/api/amber/impressions') {
+      response.writeHead(204)
+      response.end()
+      return
+    }
     if (pathname.length > 1 && pathname.endsWith('/')) {
       response.writeHead(307, { location: pathname.replace(/\/+$/, '') + url.search })
       response.end()
       return
     }
     const relative = pathname === '/' ? 'index.html' : pathname.slice(1)
-    let found = await file(relative)
-    if (!found && !extname(pathname)) found = await file(relative + '.html')
+    let found = await fileIn(root, relative)
+    if (!found && !extname(pathname)) found = await fileIn(root, relative + '.html')
+    // Local dev/test mirror for >25 MiB R2-hosted ffmpeg .wasm files
+    if (!found && pathname.startsWith('/vendor/ffmpeg/') && pathname.endsWith('.wasm')) {
+      found = await fileIn(r2VendorRoot, relative)
+    }
     if (found) {
       const body = await readFile(found.target)
-      response.writeHead(200, {
+      const headers = {
         'content-type': types[extname(found.path)] || 'application/octet-stream',
-      })
+      }
+      if (isolatedPaths.has(pathname) || pathname.startsWith('/vendor/ffmpeg/')) {
+        headers['cross-origin-opener-policy'] = 'same-origin'
+        headers['cross-origin-embedder-policy'] = 'credentialless'
+        headers['cross-origin-resource-policy'] = 'cross-origin'
+      }
+      response.writeHead(200, headers)
       response.end(body)
       return
     }

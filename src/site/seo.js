@@ -31,6 +31,7 @@ export function pageMetadata(key, locale) {
   const path = localizedPath(key, locale)
   const title = route.titles[locale]
   const description = route.descriptions[locale]
+  const image = '/og/' + (route.ogImage || key) + '.png'
   return {
     title,
     description,
@@ -48,7 +49,7 @@ export function pageMetadata(key, locale) {
       description,
       images: [
         {
-          url: '/og/' + key + '.png',
+          url: image,
           width: 1200,
           height: 630,
           alt: title,
@@ -60,7 +61,7 @@ export function pageMetadata(key, locale) {
       card: 'summary_large_image',
       title,
       description,
-      images: ['/og/' + key + '.png'],
+      images: [image],
     },
   }
 }

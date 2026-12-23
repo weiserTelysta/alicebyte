@@ -1,0 +1,21 @@
+{
+  "name": "alicebyte-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/build-console.mjs",
+    "dev": "npm run assets && wrangler dev --local --ip 127.0.0.1 --port 8788",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run assets && npm run typecheck",
+    "test": "npm run assets && node scripts/build-tests.mjs && node --test tests/*.test.mjs",
+    "deploy": "npm run assets && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260401.0",
+    "@types/node": "^22.20.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260401.0",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.162.0"
+  }
+}

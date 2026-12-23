@@ -1,36 +1,46 @@
 export const SITE_URL = 'https://alicebyte.com'
 
 export const locales = {
-  ja: {
-    id: 'ja',
-    prefix: '/ja',
-    htmlLang: 'ja',
-    ogLocale: 'ja_JP',
-    switchLabel: '中文',
-    switchTitle: '切换到简体中文',
-  },
   zh: {
     id: 'zh',
     prefix: '',
     htmlLang: 'zh-CN',
     ogLocale: 'zh_CN',
+    nativeLabel: '简体中文',
+    shortLabel: '中文',
     switchLabel: 'EN',
-    switchTitle: 'Switch to English',
+    switchTitle: '切换到简体中文',
   },
   en: {
     id: 'en',
     prefix: '/en',
     htmlLang: 'en',
     ogLocale: 'en_US',
+    nativeLabel: 'English',
+    shortLabel: 'EN',
     switchLabel: '中文',
-    switchTitle: '切换到简体中文',
+    switchTitle: 'Switch to English',
+  },
+  ja: {
+    id: 'ja',
+    prefix: '/ja',
+    htmlLang: 'ja',
+    ogLocale: 'ja_JP',
+    nativeLabel: '日本語',
+    shortLabel: '日本語',
+    switchLabel: '中文',
+    switchTitle: '日本語に切り替え',
   },
 }
+
+export const localeOrder = ['zh', 'en', 'ja']
 
 export const routes = [
   {
     key: 'home',
     segment: '',
+    inNav: true,
+    ogImage: 'home',
     zh: '首页',
     ja: 'ホーム',
     en: 'Home',
@@ -48,6 +58,8 @@ export const routes = [
   {
     key: 'products',
     segment: 'products',
+    inNav: true,
+    ogImage: 'products',
     zh: '产品',
     ja: '製品',
     en: 'Products',
@@ -57,14 +69,16 @@ export const routes = [
       en: 'Software products and creative tools — AliceByte',
     },
     descriptions: {
-      zh: '绮境数语 AliceByte 的独立软件与创意工具目录。我们将在产品发布后陆续介绍各款工具的用途和使用方式。',
-      ja: 'AliceByteが手がけるソフトウェアとクリエイティブツールのカタログです。新しい製品を公開次第、こちらでご紹介します。',
-      en: 'The AliceByte catalog of independent software and creative tools. New releases and details about how to use them will appear here.',
+      zh: '绮境数语 AliceByte 的独立软件与创意工具目录，包含首个产品「赛博琥珀」B 站视频精准切片高压缩 GIF 工具。',
+      ja: 'AliceByteが手がけるソフトウェアとクリエイティブツールのカタログです。Bilibili動画の切り出しGIF制作ツール「サイバーアンバー」などを公開しています。',
+      en: 'The AliceByte catalog of independent software and creative tools, featuring Cyber Amber for precision Bilibili clip-to-GIF creation.',
     },
   },
   {
     key: 'color',
     segment: 'color',
+    inNav: true,
+    ogImage: 'color',
     zh: '色板',
     ja: '色見本',
     en: 'Colors',
@@ -82,6 +96,8 @@ export const routes = [
   {
     key: 'about',
     segment: 'about',
+    inNav: true,
+    ogImage: 'about',
     zh: '关于我们',
     ja: '私たちについて',
     en: 'About',
@@ -91,12 +107,36 @@ export const routes = [
       en: 'Our studio and the aster emblem — AliceByte',
     },
     descriptions: {
-      zh: '了解绮境数语 AliceByte 独立软件与创意科技工作室，以及标志背后的爱丽丝与紫菀。',
-      ja: '独立系ソフトウェアスタジオ、AliceByteの名前とシンボルには、アリスとその髪を飾る紫苑の花が関わっています。',
-      en: 'Meet AliceByte, an independent software and creative technology studio, and discover the Alice and aster story behind our identity.',
+      zh: '了解绮境数语 AliceByte 独立软件与创意科技工作室、标志背后的爱丽丝与紫菀，以及工作室联系方式。',
+      ja: '独立系ソフトウェアスタジオ、AliceByteの名前とシンボル、お問い合わせ先をご案内します。',
+      en: 'Meet AliceByte, an independent software and creative technology studio, discover the Alice and aster story, and find our studio contact details.',
+    },
+  },
+  {
+    key: 'cyberAmber',
+    segment: 'products/cyber-amber',
+    inNav: false,
+    immersive: true,
+    parentKey: 'products',
+    bodyPage: 'cyber-amber',
+    ogImage: 'cyber-amber',
+    zh: '赛博琥珀',
+    ja: 'サイバーアンバー',
+    en: 'Cyber Amber',
+    titles: {
+      zh: '赛博琥珀 Cyber Amber — B 站视频精准切片转高压缩 GIF 工具｜AliceByte',
+      ja: 'サイバーアンバー Cyber Amber — Bilibili動画クリップ高圧縮GIF制作｜AliceByte',
+      en: 'Cyber Amber — Precision Bilibili Video Clip to High-Compression GIF｜AliceByte',
+    },
+    descriptions: {
+      zh: '无需下载整部视频，通过浏览器插件按字节精准截取 B 站几秒片段，使用本地 ffmpeg.wasm 双通调色板生成高清晰、小体积赛博琥珀 GIF，纯本地处理零数据上传。',
+      ja: '動画全体をダウンロードせず、拡張機能で指定秒数だけを取得してブラウザ内のffmpeg.wasmで高画質・軽量GIFを生成するローカル変換ツール。',
+      en: 'Slice exact seconds of Bilibili videos without downloading the full file and encode crisp, compact GIFs locally via ffmpeg.wasm two-pass palette compression.',
     },
   },
 ]
+
+export const navRoutes = routes.filter((route) => route.inNav)
 
 export const routeByKey = Object.fromEntries(routes.map((route) => [route.key, route]))
 
@@ -118,7 +158,7 @@ export function absoluteUrl(key, locale = 'zh') {
 export function routeFromPathname(pathname) {
   const path = normalizePathname(pathname)
   for (const route of routes) {
-    for (const locale of Object.keys(locales)) {
+    for (const locale of localeOrder) {
       if (localizedPath(route.key, locale) === path) return { route, locale }
     }
   }
@@ -127,8 +167,10 @@ export function routeFromPathname(pathname) {
 
 export function bodyPageForPathname(pathname) {
   const match = routeFromPathname(pathname)
-  if (match?.route.key === 'home') return 'home'
-  return match?.route.key || 'not-found'
+  if (!match) return 'not-found'
+  if (match.route.bodyPage) return match.route.bodyPage
+  if (match.route.key === 'home') return 'home'
+  return match.route.key
 }
 
 export function languageAlternates(key) {

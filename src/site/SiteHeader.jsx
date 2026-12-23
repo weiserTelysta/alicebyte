@@ -7,13 +7,50 @@ import { palettes } from '../palette/colors'
 import { commonCopy } from './content'
 import { reveal } from '../shared/effects'
 import { useCurrentHash, usePalette, setPalette } from './browserState'
-import { localizedPath, locales, normalizePathname, routeFromPathname, routes } from './routes'
+import {
+  localeOrder,
+  localizedPath,
+  locales,
+  navRoutes,
+  normalizePathname,
+  routeFromPathname,
+} from './routes'
 
 function GlobeIcon() {
   return (
-    <svg className="icon">
+    <svg className="icon" aria-hidden="true">
       <use href="#globe" />
     </svg>
+  )
+}
+
+function ChevronIcon() {
+  return (
+    <svg className="icon chevron" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  )
+}
+
+function BrandArtwork() {
+  return (
+    <>
+      <img className="emblem" src="/brand/AliceByte_Emblem_Color.svg" width="55" height="52" alt="" />
+      <img
+        className="original"
+        src="/brand/AliceByte_Wordmark_Color.svg"
+        width="168"
+        height="40"
+        alt="AliceByte"
+      />
+      <img
+        className="reverse"
+        src="/brand/AliceByte_Wordmark_White.svg"
+        width="168"
+        height="40"
+        alt="AliceByte"
+      />
+    </>
   )
 }
 
@@ -21,26 +58,30 @@ export function SiteHeader({ locale }) {
   const pathname = normalizePathname(usePathname())
   const match = routeFromPathname(pathname)
   const activeKey = match?.route.key
+  const isImmersive = Boolean(match?.route.immersive)
   const palette = usePalette()
   const hash = useCurrentHash()
   const [themeOpen, setThemeOpen] = useState(false)
+  const [langOpen, setLangOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [focusTheme, setFocusTheme] = useState(false)
+  const [focusLang, setFocusLang] = useState(false)
   const themeTrigger = useRef(null)
   const themeChooser = useRef(null)
   const themeControl = useRef(null)
+  const langTrigger = useRef(null)
+  const langChooser = useRef(null)
+  const langControl = useRef(null)
   const menuButton = useRef(null)
   const nav = useRef(null)
   const header = useRef(null)
   const text = commonCopy[locale]
   const info = locales[locale]
-  const targetLocale = locale === 'zh' ? 'en' : 'zh'
-  const secondLocale = locale === 'ja' ? 'en' : 'ja'
   const targetKey = activeKey || 'home'
-  const languageHref = localizedPath(targetKey, targetLocale) + (hash || '')
 
   useLayoutEffect(() => {
     setThemeOpen(false)
+    setLangOpen(false)
     setMenuOpen(false)
   }, [pathname])
 
@@ -55,13 +96,21 @@ export function SiteHeader({ locale }) {
   }, [themeOpen, focusTheme])
 
   useEffect(() => {
-    if (!themeOpen && !menuOpen) return
+    if (!langOpen || !focusLang) return
+    langChooser.current?.querySelector('[aria-current="true"]')?.focus()
+    setFocusLang(false)
+  }, [langOpen, focusLang])
+
+  useEffect(() => {
+    if (!themeOpen && !langOpen && !menuOpen) return
     const closeOutside = (event) => {
       if (!themeControl.current?.contains(event.target)) setThemeOpen(false)
+      if (!langControl.current?.contains(event.target)) setLangOpen(false)
       if (!header.current?.contains(event.target)) setMenuOpen(false)
     }
     const closeOnFocus = (event) => {
       if (!themeControl.current?.contains(event.target)) setThemeOpen(false)
+      if (!langControl.current?.contains(event.target)) setLangOpen(false)
       if (!header.current?.contains(event.target)) setMenuOpen(false)
     }
     const closeOnEscape = (event) => {
@@ -69,6 +118,9 @@ export function SiteHeader({ locale }) {
       if (themeOpen) {
         setThemeOpen(false)
         themeTrigger.current?.focus()
+      } else if (langOpen) {
+        setLangOpen(false)
+        langTrigger.current?.focus()
       } else if (menuOpen) {
         setMenuOpen(false)
         menuButton.current?.focus()
@@ -82,12 +134,13 @@ export function SiteHeader({ locale }) {
       document.removeEventListener('focusin', closeOnFocus)
       document.removeEventListener('keydown', closeOnEscape)
     }
-  }, [themeOpen, menuOpen])
+  }, [themeOpen, langOpen, menuOpen])
 
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) {
         setThemeOpen(false)
+        setLangOpen(false)
         setMenuOpen(false)
       }
     }
@@ -98,7 +151,19 @@ export function SiteHeader({ locale }) {
   function showThemes(open, focus = false) {
     setThemeOpen(open)
     setFocusTheme(open && focus)
-    if (open) setMenuOpen(false)
+    if (open) {
+      setLangOpen(false)
+      setMenuOpen(false)
+    }
+  }
+
+  function showLanguages(open, focus = false) {
+    setLangOpen(open)
+    setFocusLang(open && focus)
+    if (open) {
+      setThemeOpen(false)
+      setMenuOpen(false)
+    }
   }
 
   function chooseTheme(event, id) {
@@ -107,9 +172,9 @@ export function SiteHeader({ locale }) {
     themeTrigger.current?.focus({ preventScroll: true })
   }
 
-  function chooserKeys(event) {
+  function chooserKeys(event, container, selector) {
     if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return
-    const choices = [...themeChooser.current.querySelectorAll('button')]
+    const choices = [...container.current.querySelectorAll(selector)]
     const active = choices.indexOf(event.target)
     if (active < 0) return
     event.preventDefault()
@@ -118,28 +183,56 @@ export function SiteHeader({ locale }) {
 
   function showMenu(open) {
     setMenuOpen(open)
-    if (open) setThemeOpen(false)
+    if (open) {
+      setThemeOpen(false)
+      setLangOpen(false)
+    }
   }
 
-  function followLanguage(event) {
-    event.currentTarget.href = languageHref.split('#')[0] + window.location.hash
+  function followLanguage(event, code) {
+    if (code === locale) {
+      event.preventDefault()
+      setLangOpen(false)
+      return
+    }
+    const baseHref = localizedPath(targetKey, code)
+    event.currentTarget.href = baseHref + window.location.hash
+  }
+
+  const symbols = (
+    <svg className="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="M3 12h17m-7-7 7 7-7 7" />
+      </symbol>
+      <symbol id="diagonal" viewBox="0 0 24 24">
+        <path d="M5 19 19 5M6 5h13v13" />
+      </symbol>
+      <symbol id="globe" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9.5" />
+        <ellipse cx="12" cy="12" rx="4.3" ry="9.5" />
+        <path d="M2.5 12h19" />
+      </symbol>
+    </svg>
+  )
+
+  if (isImmersive) {
+    return (
+      <>
+        {symbols}
+        <header ref={header} className="masthead immersive-head">
+          <div className="wrap navbar-immersive">
+            <a className="brand" href={localizedPath('home', locale)} aria-label="AliceByte">
+              <BrandArtwork />
+            </a>
+          </div>
+        </header>
+      </>
+    )
   }
 
   return (
     <>
-      <svg className="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-        <symbol id="arrow" viewBox="0 0 24 24">
-          <path d="M3 12h17m-7-7 7 7-7 7" />
-        </symbol>
-        <symbol id="diagonal" viewBox="0 0 24 24">
-          <path d="M5 19 19 5M6 5h13v13" />
-        </symbol>
-        <symbol id="globe" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="9.5" />
-          <ellipse cx="12" cy="12" rx="4.3" ry="9.5" />
-          <path d="M2.5 12h19" />
-        </symbol>
-      </svg>
+      {symbols}
       <header ref={header} className={'masthead' + (menuOpen ? ' open' : '')}>
         <div className="wrap navbar">
           <Link
@@ -148,30 +241,10 @@ export function SiteHeader({ locale }) {
             aria-label="AliceByte"
             prefetch={false}
           >
-            <img
-              className="emblem"
-              src="/brand/AliceByte_Emblem_Color.svg"
-              width="55"
-              height="52"
-              alt=""
-            />
-            <img
-              className="original"
-              src="/brand/AliceByte_Wordmark_Color.svg"
-              width="168"
-              height="40"
-              alt="AliceByte"
-            />
-            <img
-              className="reverse"
-              src="/brand/AliceByte_Wordmark_White.svg"
-              width="168"
-              height="40"
-              alt="AliceByte"
-            />
+            <BrandArtwork />
           </Link>
           <nav id="nav" ref={nav} aria-label={text.navigation}>
-            {routes.map((route) => {
+            {navRoutes.map((route) => {
               const href = localizedPath(route.key, locale)
               return (
                 <Link
@@ -184,40 +257,72 @@ export function SiteHeader({ locale }) {
                 </Link>
               )
             })}
-            <div className="language-menu">
-              <a href={languageHref} hrefLang={targetLocale} onClick={followLanguage}>
-                {targetLocale === 'zh' ? '中文' : 'English'}
-              </a>
-              <a href={localizedPath(targetKey, secondLocale) + (hash || '')} hrefLang={secondLocale}>
-                {secondLocale === 'ja' ? '日本語' : 'English'}
-              </a>
+            <div className="language-menu" role="group" aria-label={text.chooseLanguage}>
+              {localeOrder.map((code) => {
+                const loc = locales[code]
+                return (
+                  <a
+                    key={code}
+                    href={localizedPath(targetKey, code) + (hash || '')}
+                    hrefLang={code}
+                    aria-current={code === locale ? 'true' : undefined}
+                    onClick={(event) => followLanguage(event, code)}
+                  >
+                    {loc.nativeLabel}
+                  </a>
+                )
+              })}
             </div>
           </nav>
           <div className="utilities">
-            <a
-              id="language"
-              hrefLang={targetLocale}
-              className="language"
-              href={languageHref}
-              aria-label={info.switchTitle}
-              title={info.switchTitle}
-              onClick={followLanguage}
-            >
-              <GlobeIcon />
-              <span>{info.switchLabel}</span>
-            </a>
-            <a
-              className="language"
-              hrefLang={secondLocale}
-              href={localizedPath(targetKey, secondLocale) + (hash || '')}
-            >
-              {secondLocale === 'ja' ? '日本語' : 'EN'}
-            </a>
+            <div className="language-control" ref={langControl}>
+              <button
+                id="language"
+                ref={langTrigger}
+                type="button"
+                className="language-trigger"
+                aria-label={text.chooseLanguage}
+                aria-expanded={langOpen}
+                aria-controls="languages"
+                aria-haspopup="menu"
+                onClick={(event) => showLanguages(!langOpen, !event.detail)}
+              >
+                <GlobeIcon />
+                <span>{info.shortLabel}</span>
+                <ChevronIcon />
+              </button>
+              <div
+                id="languages"
+                ref={langChooser}
+                role="menu"
+                aria-label={text.chooseLanguage}
+                hidden={!langOpen}
+                onKeyDown={(event) => chooserKeys(event, langChooser, 'a')}
+              >
+                {localeOrder.map((code) => {
+                  const loc = locales[code]
+                  return (
+                    <a
+                      key={code}
+                      role="menuitem"
+                      href={localizedPath(targetKey, code) + (hash || '')}
+                      hrefLang={code}
+                      aria-current={code === locale ? 'true' : undefined}
+                      onClick={(event) => followLanguage(event, code)}
+                    >
+                      <b>{loc.nativeLabel}</b>
+                      <small>{loc.shortLabel}</small>
+                    </a>
+                  )
+                })}
+              </div>
+            </div>
             <i></i>
             <div className="theme-control" ref={themeControl}>
               <button
                 id="theme"
                 ref={themeTrigger}
+                type="button"
                 aria-label={text.chooseTheme}
                 aria-expanded={themeOpen}
                 aria-controls="themes"
@@ -239,7 +344,7 @@ export function SiteHeader({ locale }) {
                 role="group"
                 aria-label={text.chooseTheme}
                 hidden={!themeOpen}
-                onKeyDown={chooserKeys}
+                onKeyDown={(event) => chooserKeys(event, themeChooser, 'button')}
               >
                 {palettes.map((item) => (
                   <button
@@ -262,6 +367,7 @@ export function SiteHeader({ locale }) {
             <button
               id="menu"
               ref={menuButton}
+              type="button"
               aria-expanded={menuOpen}
               aria-controls="nav"
               aria-label={text.menu}

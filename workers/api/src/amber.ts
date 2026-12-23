@@ -1,0 +1,601 @@
+import { getAuthenticatedSession, recordAudit } from './auth'
+import { validateGifBinary, validateWebpBinary } from './gifValidator'
+import {
+  HttpError,
+  buildCookie,
+  clientIp,
+  hmacHex,
+  json,
+  nowSeconds,
+  parseCookies,
+  randomToken,
+  readJson,
+  verifyHmacHex,
+} from './http'
+import { computeHotScore } from './ranking'
+import { verifyTurnstile } from './turnstile'
+import type { ApiEnv } from './types'
+
+const VOTER_COOKIE = 'ab-vid'
+const VALID_TAGS = new Set(['anime', 'game', 'kichiku', 'film', 'pet', 'life'])
+const DAILY_MAX_UPLOADS = 10
+const DAILY_MAX_BYTES = 64 * 1024 * 1024
+const IMP_TOKEN_TTL_SEC = 15 * 60
+
+interface FeedRow {
+  id: string
+  title: string
+  tags_json: string
+  bvid: string
+  bili_page: number
+  start_sec: number
+  end_sec: number
+  public_gif_key: string
+  public_poster_key: string
+  gif_bytes: number
+  width: number
+  height: number
+  like_count: number
+  raw_impressions: number
+  hot_score: number
+  approved_at: number
+  author_name: string
+  author_uid: number
+}
+
+function getOrCreateVoterId(request: Request): { id: string; isNew: boolean } {
+  const cookies = parseCookies(request.headers.get('Cookie'))
+  const existing = cookies[VOTER_COOKIE]
+  if (existing && /^[a-f0-9]{32}$/.test(existing)) {
+    return { id: existing, isNew: false }
+  }
+  return { id: randomToken(16), isNew: true }
+}
+
+async function computeVoterHash(
+  request: Request,
+  env: ApiEnv,
+  amberId: string,
+  voterCookieId: string,
+  userId: string | null
+): Promise<string> {
+  // Never store raw IPs. Bind logged-in users by userId; anonymous guests by IP + cookie HMAC.
+  const identity = userId ? `u:${userId}` : `g:${clientIp(request)}:${voterCookieId}`
+  return hmacHex(env.VOTE_PEPPER, `${amberId}:${identity}`)
+}
+
+async function signImpToken(env: ApiEnv, amberId: string, rank: number, now: number): Promise<string> {
+  const exp = now + IMP_TOKEN_TTL_SEC
+  const payload = `${amberId}|${rank}|${exp}`
+  const sig = await hmacHex(env.IMP_PEPPER, `imp:${payload}`)
+  return `${payload}|${sig}`
+}
+
+async function verifyImpToken(
+  env: ApiEnv,
+  token: string,
+  now: number
+): Promise<{ amberId: string; rank: number } | null> {
+  if (typeof token !== 'string' || token.length > 220) return null
+  const parts = token.split('|')
+  if (parts.length !== 4) return null
+  const [amberId, rankStr, expStr, sig] = parts
+  const rank = Number(rankStr)
+  const exp = Number(expStr)
+  if (!amberId || !Number.isInteger(rank) || rank < 0 || rank > 200 || !Number.isFinite(exp) || exp < now) {
+    return null
+  }
+  const ok = await verifyHmacHex(env.IMP_PEPPER, sig, `imp:${amberId}|${rank}|${exp}`)
+  return ok ? { amberId, rank } : null
+}
+
+function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
+  const base = mediaBase.replace(/\/+$/, '')
+  let tags: string[] = []
+  try {
+    const parsed = JSON.parse(row.tags_json)
+    if (Array.isArray(parsed)) tags = parsed
+  } catch {}
+  return {
+    id: row.id,
+    title: row.title,
+    tags,
+    bvid: row.bvid,
+    biliPage: row.bili_page,
+    startSec: row.start_sec,
+    endSec: row.end_sec,
+    gifUrl: `${base}/${row.public_gif_key}`,
+    posterUrl: `${base}/${row.public_poster_key}`,
+    gifBytes: row.gif_bytes,
+    width: row.width,
+    height: row.height,
+    likeCount: row.like_count,
+    approvedAt: row.approved_at,
+    authorName: row.author_name,
+    authorUid: row.author_uid,
+    isFresh,
+    liked: false,
+    impToken: '',
+  }
+}
+
+export async function handleAmberRoutes(
+  request: Request,
+  env: ApiEnv,
+  pathname: string,
+  url: URL
+): Promise<Response> {
+  // 1. GET /api/amber/feed (Rolling 7d Top / Latest / Hall of Fame + Fresh Exploration Slots)
+  if (pathname === '/api/amber/feed' && request.method === 'GET') {
+    const sortParam = url.searchParams.get('sort')
+    const sort = sortParam === 'latest' || sortParam === 'all_time' ? sortParam : 'rolling'
+    const tagParam = url.searchParams.get('tag') || ''
+    const tag = VALID_TAGS.has(tagParam) ? tagParam : ''
+    const limit = Math.max(1, Math.min(40, Number(url.searchParams.get('limit')) || 24))
+    const now = nowSeconds()
+    const sevenDaysAgo = now - 7 * 24 * 3600
+
+    let rows: FeedRow[] = []
+    if (sort === 'rolling') {
+      const sql = tag
+        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved' AND a.approved_at >= ?1 AND a.tags_json LIKE ?2
+            ORDER BY a.hot_score DESC, a.approved_at DESC LIMIT ?3`
+        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved' AND a.approved_at >= ?1
+            ORDER BY a.hot_score DESC, a.approved_at DESC LIMIT ?2`
+      const res = tag
+        ? await env.DB.prepare(sql).bind(sevenDaysAgo, `%"${tag}"%`, limit).all<FeedRow>()
+        : await env.DB.prepare(sql).bind(sevenDaysAgo, limit).all<FeedRow>()
+      rows = res.results
+
+      // Interleave 1–2 Fresh Exploration slots (< 6h or < 50 raw impressions) at slots #3 & #7
+      const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
+      const freshSql = tag
+        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
+              AND a.tags_json LIKE ?2
+            ORDER BY a.approved_at DESC LIMIT 4`
+        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
+            ORDER BY a.approved_at DESC LIMIT 4`
+      const freshRes = tag
+        ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, `%"${tag}"%`).all<FeedRow>()
+        : await env.DB.prepare(freshSql).bind(now - 6 * 3600).all<FeedRow>()
+
+      const freshCandidates = freshRes.results.filter((f) => !existingIds.has(f.id)).slice(0, 2)
+      for (const [idx, candidate] of freshCandidates.entries()) {
+        const targetPos = idx === 0 ? 2 : 6
+        rows = rows.filter((r) => r.id !== candidate.id)
+        rows.splice(Math.min(targetPos, rows.length), 0, candidate)
+      }
+      rows = rows.slice(0, limit)
+    } else {
+      const orderClause =
+        sort === 'latest'
+          ? 'a.approved_at DESC'
+          : 'a.like_count DESC, a.approved_at DESC'
+      const sql = tag
+        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved' AND a.tags_json LIKE ?1
+            ORDER BY ${orderClause} LIMIT ?2`
+        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE a.status = 'approved'
+            ORDER BY ${orderClause} LIMIT ?1`
+      const res = tag
+        ? await env.DB.prepare(sql).bind(`%"${tag}"%`, limit).all<FeedRow>()
+        : await env.DB.prepare(sql).bind(limit).all<FeedRow>()
+      rows = res.results
+    }
+
+    const session = await getAuthenticatedSession(request, env)
+    const voter = getOrCreateVoterId(request)
+
+    const items = await Promise.all(
+      rows.map(async (row, idx) => {
+        const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
+        const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
+        card.impToken = await signImpToken(env, row.id, idx, now)
+        const vHash = await computeVoterHash(
+          request,
+          env,
+          row.id,
+          voter.id,
+          session?.user.id ?? null
+        )
+        const likedRow = await env.DB.prepare(
+          'SELECT 1 AS hit FROM amber_likes WHERE amber_id = ?1 AND voter_hash = ?2'
+        )
+          .bind(row.id, vHash)
+          .first<{ hit: number }>()
+        card.liked = Boolean(likedRow)
+        return card
+      })
+    )
+
+    const res = json({ sort, tag: tag || null, items })
+    if (voter.isNew) {
+      const secure = new URL(request.url).protocol === 'https:'
+      res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))
+    }
+    return res
+  }
+
+  // 2. POST /api/amber/impressions (Signed impToken + daily per-visitor dedupe, zero raw IP stored)
+  if (pathname === '/api/amber/impressions' && request.method === 'POST') {
+    const body = await readJson(request, 16 * 1024)
+    const rawList = Array.isArray(body.impressions) ? body.impressions.slice(0, 24) : []
+    if (!rawList.length) return new Response(null, { status: 204 })
+
+    const now = nowSeconds()
+    const dayBucket = Math.floor(now / 86400)
+    const voter = getOrCreateVoterId(request)
+    const visitorKey = `${clientIp(request)}:${voter.id}`
+
+    for (const token of rawList) {
+      const verified = await verifyImpToken(env, String(token), now)
+      if (!verified) continue
+      const dedupeHash = await hmacHex(env.IMP_PEPPER, `${dayBucket}:${verified.amberId}:${visitorKey}`)
+      const weight = Number((1 / Math.log2(verified.rank + 2)).toFixed(4))
+
+      const inserted = await env.DB.prepare(
+        `INSERT OR IGNORE INTO amber_impressions(amber_id, dedupe_hash, weight, day_bucket, created_at)
+         VALUES(?1, ?2, ?3, ?4, ?5) RETURNING amber_id`
+      )
+        .bind(verified.amberId, dedupeHash, weight, dayBucket, now)
+        .first<{ amber_id: string }>()
+
+      if (inserted) {
+        await env.DB.prepare(
+          `UPDATE ambers
+              SET raw_impressions = raw_impressions + 1,
+                  weighted_impressions = weighted_impressions + ?1
+            WHERE id = ?2 AND status = 'approved'`
+        )
+          .bind(weight, verified.amberId)
+          .run()
+      }
+    }
+    return new Response(null, { status: 204 })
+  }
+
+  // 3. POST /api/amber/upload (Authenticated + Turnstile + zero-decode GIF/WebP check + Dual R2 isolation)
+  if (pathname === '/api/amber/upload' && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录 AliceByte 账号后再投稿。', 'SESSION_REQUIRED')
+    if (env.UPLOAD_LIMITER) {
+      const rl = await env.UPLOAD_LIMITER.limit({ key: `upload:${session.user.id}` })
+      if (!rl.success) throw new HttpError(429, '上传过于频繁，请稍后再试。', 'RATE_LIMITED')
+    }
+
+    const form = await request.formData()
+    await verifyTurnstile(request, env, form.get('turnstileToken'), 'upload')
+
+    const title = String(form.get('title') || '').trim()
+    if ([...title].length < 1 || [...title].length > 60) {
+      throw new HttpError(400, '标题需为 1–60 个字符。', 'TITLE_INVALID')
+    }
+
+    const bvid = String(form.get('bvid') || '').trim()
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
+      throw new HttpError(400, '投稿必须关联有效的 B 站 BV 号。', 'BVID_REQUIRED')
+    }
+    const biliPage = Math.max(1, Math.min(999, Math.floor(Number(form.get('biliPage')) || 1)))
+    const startSec = Math.max(0, Number(form.get('startSec')) || 0)
+    const endSec = Number(form.get('endSec')) || 0
+    if (!(endSec > startSec)) {
+      throw new HttpError(400, '起止时间范围无效。', 'TIME_RANGE_INVALID')
+    }
+
+    const presetRaw = String(form.get('preset') || 'amber')
+    const preset = ['meme', 'amber', 'hd', 'custom'].includes(presetRaw) ? presetRaw : 'amber'
+
+    let tags: string[] = []
+    try {
+      const parsed = JSON.parse(String(form.get('tags') || '[]'))
+      if (Array.isArray(parsed)) {
+        tags = [...new Set(parsed.filter((t) => typeof t === 'string' && VALID_TAGS.has(t)))].slice(0, 2)
+      }
+    } catch {}
+
+    const gifFile = form.get('gif') as unknown
+    const posterFile = form.get('poster') as unknown
+    if (
+      !gifFile ||
+      typeof gifFile === 'string' ||
+      typeof (gifFile as Blob).arrayBuffer !== 'function' ||
+      !posterFile ||
+      typeof posterFile === 'string' ||
+      typeof (posterFile as Blob).arrayBuffer !== 'function'
+    ) {
+      throw new HttpError(400, '缺少 GIF 或首帧 WebP 封面文件。', 'FILE_REQUIRED')
+    }
+
+    const [gifBytes, posterBytes] = await Promise.all([
+      new Uint8Array(await (gifFile as Blob).arrayBuffer()),
+      new Uint8Array(await (posterFile as Blob).arrayBuffer()),
+    ])
+
+    // Zero-pixel-decode binary safety checks (safe within 128 MiB Worker isolate)
+    const gifInfo = validateGifBinary(gifBytes)
+    const posterByteLen = validateWebpBinary(posterBytes)
+
+    // Per-user daily upload quota
+    const now = nowSeconds()
+    const quotaKey = `upload:${session.user.id}:${Math.floor(now / 86400)}`
+    const quotaRow = await env.DB.prepare('SELECT count, bytes FROM rate_buckets WHERE key = ?1')
+      .bind(quotaKey)
+      .first<{ count: number; bytes: number }>()
+    if (
+      (quotaRow?.count || 0) >= DAILY_MAX_UPLOADS ||
+      (quotaRow?.bytes || 0) + gifInfo.bytes > DAILY_MAX_BYTES
+    ) {
+      throw new HttpError(429, '今日投稿额度已用完（每日最多 10 份或 64 MB）。', 'DAILY_QUOTA_EXCEEDED')
+    }
+
+    const amberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+    const autoApprove = session.user.role === 'trusted' || session.user.role === 'admin'
+
+    let stagingGifKey: string | null = null
+    let stagingPosterKey: string | null = null
+    let publicGifKey: string | null = null
+    let publicPosterKey: string | null = null
+
+    if (autoApprove) {
+      publicGifKey = `amber/${amberId}-1.gif`
+      publicPosterKey = `amber/${amberId}-1.webp`
+      await Promise.all([
+        env.PUBLIC_BUCKET.put(publicGifKey, gifBytes, {
+          httpMetadata: {
+            contentType: 'image/gif',
+            cacheControl: 'public, max-age=31536000, immutable',
+          },
+        }),
+        env.PUBLIC_BUCKET.put(publicPosterKey, posterBytes, {
+          httpMetadata: {
+            contentType: 'image/webp',
+            cacheControl: 'public, max-age=31536000, immutable',
+          },
+        }),
+      ])
+    } else {
+      // Untrusted uploads go ONLY into private STAGING_BUCKET (no public domain)
+      stagingGifKey = `pending/${session.user.id}/${amberId}.gif`
+      stagingPosterKey = `pending/${session.user.id}/${amberId}.webp`
+      await Promise.all([
+        env.STAGING_BUCKET.put(stagingGifKey, gifBytes, {
+          httpMetadata: { contentType: 'image/gif' },
+        }),
+        env.STAGING_BUCKET.put(stagingPosterKey, posterBytes, {
+          httpMetadata: { contentType: 'image/webp' },
+        }),
+      ])
+    }
+
+    const initialScore = autoApprove
+      ? computeHotScore({ likeCount: 0, weightedImpressions: 0, approvedAt: now, now })
+      : 0
+
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO ambers(
+            id, author_id, title, tags_json, bvid, bili_page, start_sec, end_sec,
+            storage_rev, staging_gif_key, staging_poster_key, public_gif_key, public_poster_key,
+            gif_bytes, poster_bytes, width, height, frame_count, duration_ms, preset,
+            status, created_at, approved_at, updated_at, hot_score
+          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,1,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?21,?23)`
+        ).bind(
+          amberId,
+          session.user.id,
+          title,
+          JSON.stringify(tags),
+          bvid,
+          biliPage,
+          startSec,
+          endSec,
+          stagingGifKey,
+          stagingPosterKey,
+          publicGifKey,
+          publicPosterKey,
+          gifInfo.bytes,
+          posterByteLen,
+          gifInfo.width,
+          gifInfo.height,
+          gifInfo.frameCount,
+          gifInfo.durationMs,
+          preset,
+          autoApprove ? 'approved' : 'pending',
+          now,
+          autoApprove ? now : null,
+          initialScore
+        ),
+        env.DB.prepare(
+          `INSERT INTO rate_buckets(key, count, bytes, expires_at) VALUES(?1, 1, ?2, ?3)
+           ON CONFLICT(key) DO UPDATE SET count = count + 1, bytes = bytes + excluded.bytes`
+        ).bind(quotaKey, gifInfo.bytes, now + 86400),
+      ])
+    } catch (err) {
+      // Rollback R2 writes if D1 insert fails to avoid orphan objects
+      if (stagingGifKey) await env.STAGING_BUCKET.delete(stagingGifKey).catch(() => {})
+      if (stagingPosterKey) await env.STAGING_BUCKET.delete(stagingPosterKey).catch(() => {})
+      if (publicGifKey) await env.PUBLIC_BUCKET.delete(publicGifKey).catch(() => {})
+      if (publicPosterKey) await env.PUBLIC_BUCKET.delete(publicPosterKey).catch(() => {})
+      throw err
+    }
+
+    await recordAudit(env, session.user.id, 'amber.upload', 'amber', amberId, {
+      status: autoApprove ? 'approved' : 'pending',
+      bvid,
+      bytes: gifInfo.bytes,
+    })
+
+    return json({ id: amberId, status: autoApprove ? 'approved' : 'pending' }, 201)
+  }
+
+  // 4. GET /api/amber/mine (Authenticated uploader's own items, including pending/rejected)
+  if (pathname === '/api/amber/mine' && request.method === 'GET') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const rows = await env.DB.prepare(
+      `SELECT id, title, bvid, bili_page, start_sec, end_sec, gif_bytes, status, reject_reason,
+              like_count, created_at, approved_at
+         FROM ambers WHERE author_id = ?1 AND status != 'removed'
+        ORDER BY created_at DESC LIMIT 50`
+    )
+      .bind(session.user.id)
+      .all()
+    return json({ items: rows.results })
+  }
+
+  // 5. POST /api/amber/:id/like (Frictionless guest OR logged-in toggle like)
+  const likeMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/like$/.exec(pathname)
+  if (likeMatch && request.method === 'POST') {
+    if (env.VOTE_LIMITER) {
+      const rl = await env.VOTE_LIMITER.limit({ key: `vote:${clientIp(request)}` })
+      if (!rl.success) throw new HttpError(429, '点赞操作太快，请稍后再试。', 'RATE_LIMITED')
+    }
+    const amberId = likeMatch[1]
+    const target = await env.DB.prepare(
+      `SELECT id FROM ambers WHERE id = ?1 AND status = 'approved'`
+    )
+      .bind(amberId)
+      .first<{ id: string }>()
+    if (!target) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
+
+    const session = await getAuthenticatedSession(request, env)
+    const voter = getOrCreateVoterId(request)
+    const vHash = await computeVoterHash(
+      request,
+      env,
+      amberId,
+      voter.id,
+      session?.user.id ?? null
+    )
+
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS hit FROM amber_likes WHERE amber_id = ?1 AND voter_hash = ?2'
+    )
+      .bind(amberId, vHash)
+      .first<{ hit: number }>()
+
+    let liked: boolean
+    if (existing) {
+      await env.DB.prepare('DELETE FROM amber_likes WHERE amber_id = ?1 AND voter_hash = ?2')
+        .bind(amberId, vHash)
+        .run()
+      liked = false
+    } else {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO amber_likes(amber_id, voter_hash, user_id, created_at) VALUES(?1,?2,?3,?4)'
+      )
+        .bind(amberId, vHash, session?.user.id ?? null, nowSeconds())
+        .run()
+      liked = true
+    }
+
+    const updated = await env.DB.prepare('SELECT like_count FROM ambers WHERE id = ?1')
+      .bind(amberId)
+      .first<{ like_count: number }>()
+
+    const res = json({ id: amberId, liked, likeCount: updated?.like_count ?? 0 })
+    if (voter.isNew) {
+      const secure = new URL(request.url).protocol === 'https:'
+      res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))
+    }
+    return res
+  }
+
+  // 6. POST /api/amber/:id/report (Copyright / violation report)
+  const reportMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/report$/.exec(pathname)
+  if (reportMatch && request.method === 'POST') {
+    if (env.VOTE_LIMITER) {
+      const rl = await env.VOTE_LIMITER.limit({ key: `report:${clientIp(request)}` })
+      if (!rl.success) throw new HttpError(429, '提交过于频繁，请稍后再试。', 'RATE_LIMITED')
+    }
+    const amberId = reportMatch[1]
+    const exists = await env.DB.prepare('SELECT id FROM ambers WHERE id = ?1')
+      .bind(amberId)
+      .first<{ id: string }>()
+    if (!exists) throw new HttpError(404, '目标作品不存在。', 'NOT_FOUND')
+
+    const body = await readJson(request)
+    const reasonRaw = String(body.reason || 'other')
+    const reason = ['copyright', 'nsfw', 'spam', 'other'].includes(reasonRaw) ? reasonRaw : 'other'
+    const detail = String(body.detail || '').trim().slice(0, 500)
+    const contact = String(body.contact || '').trim().slice(0, 120)
+    const reporterHash = await hmacHex(env.VOTE_PEPPER, `report:${clientIp(request)}:${amberId}`)
+    const reportId = crypto.randomUUID()
+
+    await env.DB.prepare(
+      `INSERT INTO amber_reports(id, amber_id, reason, detail, contact, reporter_hash, status, created_at)
+       VALUES(?1,?2,?3,?4,?5,?6,'open',?7)`
+    )
+      .bind(reportId, amberId, reason, detail, contact, reporterHash, nowSeconds())
+      .run()
+
+    return json({ ok: true, id: reportId }, 201)
+  }
+
+  // 7. DELETE /api/amber/:id (Uploader deletes own upload & physically purges R2 objects)
+  const delMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})$/.exec(pathname)
+  if (delMatch && request.method === 'DELETE') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const amberId = delMatch[1]
+    const row = await env.DB.prepare(
+      'SELECT author_id, staging_gif_key, staging_poster_key, public_gif_key, public_poster_key FROM ambers WHERE id = ?1'
+    )
+      .bind(amberId)
+      .first<{
+        author_id: string
+        staging_gif_key: string | null
+        staging_poster_key: string | null
+        public_gif_key: string | null
+        public_poster_key: string | null
+      }>()
+    if (!row) throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
+    if (row.author_id !== session.user.id && session.user.role !== 'admin') {
+      throw new HttpError(403, '无权删除他人的作品。', 'FORBIDDEN')
+    }
+    if (row.staging_gif_key) await env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {})
+    if (row.staging_poster_key) await env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {})
+    if (row.public_gif_key) await env.PUBLIC_BUCKET.delete(row.public_gif_key).catch(() => {})
+    if (row.public_poster_key) await env.PUBLIC_BUCKET.delete(row.public_poster_key).catch(() => {})
+
+    await env.DB.prepare(
+      `UPDATE ambers SET status = 'removed', staging_gif_key = NULL, staging_poster_key = NULL,
+          public_gif_key = NULL, public_poster_key = NULL, hot_score = 0, updated_at = ?1 WHERE id = ?2`
+    )
+      .bind(nowSeconds(), amberId)
+      .run()
+    await recordAudit(env, session.user.id, 'amber.self_delete', 'amber', amberId)
+    return json({ ok: true })
+  }
+
+  throw new HttpError(404, '接口不存在。', 'NOT_FOUND')
+}

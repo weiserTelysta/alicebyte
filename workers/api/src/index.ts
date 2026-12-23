@@ -1,0 +1,96 @@
+import { handleAmberRoutes } from './amber'
+import { handleAuthRoutes } from './auth'
+import { handleConsoleApi } from './consoleAdmin'
+import { HttpError, json } from './http'
+import { cleanupOrphansAndOldData, recomputeRollingScores } from './ranking'
+import type { ApiEnv } from './types'
+
+const SAFE_METHODS = new Set(['GET', 'HEAD'])
+const CONSOLE_PREFIX = '/alicebyte-console'
+
+function applySecurityHeaders(response: Response, isConsole: boolean): Response {
+  const headers = new Headers(response.headers)
+  headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  headers.set('X-Content-Type-Options', 'nosniff')
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  if (isConsole) {
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+    headers.set('X-Frame-Options', 'DENY')
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://media.alicebyte.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    )
+  }
+  return new Response(response.body, { status: response.status, headers })
+}
+
+function assertSameOriginWrite(request: Request, env: ApiEnv) {
+  if (SAFE_METHODS.has(request.method)) return
+  const origin = request.headers.get('Origin')
+  if (!origin) return // Allow sendBeacon / same-origin non-CORS calls when verified by browser
+  const reqOrigin = new URL(request.url).origin
+  const allowed = new Set([env.SITE_ORIGIN, reqOrigin])
+  if (!allowed.has(origin)) {
+    throw new HttpError(403, '跨站请求来源被拒绝。', 'FORBIDDEN_ORIGIN')
+  }
+}
+
+export default {
+  async scheduled(controller: ScheduledController, env: ApiEnv): Promise<void> {
+    if (controller.cron === '0 19 * * *') {
+      await cleanupOrphansAndOldData(env)
+    } else {
+      await recomputeRollingScores(env)
+    }
+  },
+
+  async fetch(request: Request, env: ApiEnv): Promise<Response> {
+    const url = new URL(request.url)
+    const { pathname } = url
+    const isConsole = pathname === CONSOLE_PREFIX || pathname.startsWith(CONSOLE_PREFIX + '/')
+
+    let response: Response
+    try {
+      assertSameOriginWrite(request, env)
+
+      if (pathname === CONSOLE_PREFIX) {
+        url.pathname = CONSOLE_PREFIX + '/'
+        return Response.redirect(url.href, 308)
+      }
+
+      if (isConsole) {
+        const subPath = pathname.slice(CONSOLE_PREFIX.length) || '/'
+        if (subPath.startsWith('/api/')) {
+          response = await handleConsoleApi(request, env, subPath)
+        } else {
+          if (!SAFE_METHODS.has(request.method)) {
+            throw new HttpError(405, '方法不支持。', 'METHOD_NOT_ALLOWED')
+          }
+          const assetUrl = new URL(request.url)
+          assetUrl.pathname = subPath
+          response = await env.ASSETS.fetch(new Request(assetUrl, request))
+        }
+      } else if (pathname.startsWith('/api/auth/')) {
+        response = await handleAuthRoutes(request, env, pathname)
+      } else if (pathname.startsWith('/api/amber')) {
+        response = await handleAmberRoutes(request, env, pathname, url)
+      } else if (pathname === '/api/health') {
+        response = json({ ok: true, service: 'alicebyte-api' })
+      } else {
+        response = json({ error: '接口不存在。', code: 'NOT_FOUND' }, 404)
+      }
+    } catch (err) {
+      if (err instanceof HttpError) {
+        const body: Record<string, unknown> = { error: err.message, code: err.code }
+        if (err.field) body.field = err.field
+        response = json(body, err.status)
+      } else {
+        console.error(JSON.stringify({ event: 'alicebyte_api_error', msg: String(err) }))
+        response = json({ error: '服务暂时不可用。', code: 'INTERNAL_ERROR' }, 503)
+      }
+    }
+
+    return applySecurityHeaders(response, isConsole)
+  },
+} satisfies ExportedHandler<ApiEnv>

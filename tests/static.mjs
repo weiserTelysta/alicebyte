@@ -21,6 +21,7 @@ for (const route of routes) {
     const file = outputFor(route.key, locale)
     const html = await readFile(file, 'utf8')
     const metadata = pageMetadata(route.key, locale)
+    const ogSlug = route.ogImage || route.key
     assert.equal(html.match(/<html /g)?.length, 1)
     assert.ok(html.includes('<html lang="' + locales[locale].htmlLang + '"'))
     assert.equal(decode(html.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
@@ -41,9 +42,7 @@ for (const route of routes) {
     assert.ok(html.includes('hrefLang="ja"'))
     assert.ok(html.includes('hrefLang="x-default"'))
     assert.ok(html.includes('property="og:locale" content="' + metadata.openGraph.locale + '"'))
-    assert.ok(
-      html.includes('property="og:image" content="https://alicebyte.com/og/' + route.key + '.png"')
-    )
+    assert.ok(html.includes('property="og:image" content="https://alicebyte.com/og/' + ogSlug + '.png"'))
     assert.ok(html.includes('name="twitter:card" content="summary_large_image"'))
     assert.ok(html.includes('href="/aster-tab-v2.svg"'))
     assert.ok(!html.includes('/aster-tab-v1.svg'))
@@ -54,6 +53,14 @@ for (const route of routes) {
     assert.ok(html.includes('document.body.classList.toggle'))
     assert.ok(!html.includes('data-en='))
     assert.ok(html.length > 5000)
+
+    if (route.key === 'about') {
+      assert.ok(html.includes('weiser@alicebyte.com'), 'About page missing studio email')
+    }
+    if (route.key === 'cyberAmber') {
+      assert.ok(html.includes('SoftwareApplication'), 'Cyber Amber missing SoftwareApplication schema')
+      assert.ok(html.includes('BreadcrumbList'), 'Cyber Amber missing BreadcrumbList schema')
+    }
   }
 }
 
@@ -67,9 +74,11 @@ for (const icon of ['aster-tab-v2.ico', 'aster-tab-v2.png', 'aster-tab-v2.svg', 
   await access('out/' + icon)
 
 const sitemap = await readFile('out/sitemap.xml', 'utf8')
-assert.equal((sitemap.match(/<url>/g) || []).length, 12)
-assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 48)
-assert.ok(sitemap.includes('https://alicebyte.com/en/color'))
+assert.equal((sitemap.match(/<url>/g) || []).length, 15)
+assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 60)
+assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber'))
+assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber'))
+assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber'))
 const robots = await readFile('out/robots.txt', 'utf8')
 assert.ok(robots.includes('Sitemap: https://alicebyte.com/sitemap.xml'))
 
@@ -78,9 +87,19 @@ assert.ok(wrangler.includes('"directory": "./out"'))
 assert.ok(wrangler.includes('"html_handling": "drop-trailing-slash"'))
 assert.ok(wrangler.includes('"not_found_handling": "404-page"'))
 assert.ok(!wrangler.includes('single-page-application'))
+
 const headers = await readFile('out/_headers', 'utf8')
 assert.ok(headers.includes('/_next/static/*'))
 assert.ok(headers.includes('immutable'))
+assert.ok(headers.includes('/products\n  Cross-Origin-Opener-Policy: same-origin'))
+assert.ok(headers.includes('/products/cyber-amber\n  Cross-Origin-Opener-Policy: same-origin'))
+assert.ok(headers.includes('Cross-Origin-Embedder-Policy: credentialless'))
+
+// Verify same-origin ffmpeg JS worker/core assets exist in out/vendor/ffmpeg and no >25MB .wasm leaked into out/
+await access('out/vendor/ffmpeg/worker.js')
+await access('out/vendor/ffmpeg/mt/ffmpeg-core.js')
+await access('out/vendor/ffmpeg/st/ffmpeg-core.js')
+await assert.rejects(access('out/vendor/ffmpeg/mt/ffmpeg-core.wasm'))
 
 const chunks = await readdir('out/_next/static', { recursive: true })
 const stylesheets = chunks.filter((name) => name.endsWith('.css'))
@@ -104,12 +123,16 @@ try {
       const response = await fetch(server.url + path)
       assert.equal(response.status, 200, path)
       assert.match(response.headers.get('content-type'), /^text\/html/)
+      if (route.key === 'products' || route.key === 'cyberAmber') {
+        assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin')
+        assert.equal(response.headers.get('cross-origin-embedder-policy'), 'credentialless')
+      }
       const body = await response.text()
       assert.ok(body.includes('alicebyte-themes'))
       assert.equal(decode(body.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
     }
   }
-  for (const path of ['/color/', '/en/color/']) {
+  for (const path of ['/color/', '/en/color/', '/products/cyber-amber/']) {
     const response = await fetch(server.url + path, { redirect: 'manual' })
     assert.equal(response.status, 307)
     assert.equal(response.headers.get('location'), path.slice(0, -1))
@@ -119,7 +142,7 @@ try {
     assert.equal(response.status, 404, path)
     assert.ok((await response.text()).includes('没有找到此页面'))
   }
-  console.log('Static HTML, metadata, sitemap, 404 and route behavior passed')
+  console.log('Static HTML, metadata, COOP/COEP, sitemap, 404 and route behavior passed')
 } finally {
   await server.stop()
 }

@@ -135,7 +135,7 @@ try {
   assert.equal(await page.locator('#nav a[aria-current="page"]').getAttribute('href'), '/')
   assert.deepEqual(
     await page.locator('#nav a').evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-    ['/', '/products', '/color', '/about', '/en', '/ja']
+    ['/', '/products', '/color', '/about', '/', '/en', '/ja']
   )
   await fits(page)
   await page.waitForSelector('.art.ready canvas', { timeout: 20000 })
@@ -207,7 +207,7 @@ try {
   assert.equal(await page.evaluate(() => window.__aliceMarker), 'kept')
   assert.equal(await page.getAttribute('html', 'data-palette'), 'rose')
   assert.equal(await page.evaluate(() => document.body.dataset.page), 'color')
-  assert.equal(await page.locator('#language').getAttribute('href'), '/en/color#rose')
+  assert.equal(await page.locator('#languages a[hreflang="en"]').getAttribute('href'), '/en/color#rose')
   assert.equal(await page.locator('.tiles .tile').count(), 13)
   assert.equal(await page.locator('.tabs button').count(), 4)
   assert.deepEqual(
@@ -248,7 +248,7 @@ try {
   await page.locator('.tabs button').nth(2).click()
   await settled(page, 'matcha')
   assert.equal(new URL(page.url()).hash, '#matcha')
-  assert.equal(await page.locator('#language').getAttribute('href'), '/en/color#matcha')
+  assert.equal(await page.locator('#languages a[hreflang="en"]').getAttribute('href'), '/en/color#matcha')
   await page.locator('.tabs button').nth(2).focus()
   await page.keyboard.press('ArrowRight')
   await settled(page, 'midnight')
@@ -256,13 +256,18 @@ try {
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('alicebyte'))), {
     palette: 'midnight',
   })
-  assert.equal(await page.locator('#language').getAttribute('href'), '/en/color#midnight')
+  assert.equal(
+    await page.locator('#languages a[hreflang="en"]').getAttribute('href'),
+    '/en/color#midnight'
+  )
   await page.click('#save')
   await page.keyboard.press('Escape')
   assert.equal(await page.isVisible('#downloads'), false)
 
-  // A language switch is a real navigation across two root layouts and keeps the hash.
+  // Language dropdown opens on click, navigates across root layouts, and keeps the hash.
   await page.locator('#language').click()
+  assert.equal(await page.getAttribute('#language', 'aria-expanded'), 'true')
+  await page.locator('#languages a[hreflang="en"]').click()
   await page.waitForURL('**/en/color#midnight')
   await page.waitForSelector('.tiles .tile')
   await page.waitForTimeout(400)
@@ -284,7 +289,8 @@ try {
   assert.equal(await page.evaluate(() => window.__aliceMarker), 'same-locale')
   assert.equal(await page.locator('h1').textContent(), 'About us')
   assert.equal(await page.locator('#nav a[aria-current="page"]').getAttribute('href'), '/en/about')
-  assert.equal(await page.locator('#language').getAttribute('href'), '/about')
+  assert.equal(await page.locator('#languages a[hreflang="zh"]').getAttribute('href'), '/about')
+  assert.ok((await page.locator('.contact-value').first().textContent()).includes('weiser@alicebyte.com'))
 
   await page.locator('#nav a[href="/en"]').click()
   await page.waitForURL('**/en')
@@ -326,6 +332,17 @@ try {
   await page.waitForSelector('h1')
   assert.equal(await page.locator('h1').textContent(), '产品')
   assert.equal(await page.locator('#nav a[aria-current="page"]').getAttribute('href'), '/products')
+
+  // Click flagship Cyber Amber card -> immersive page with Logo-only header, COOP/COEP isolation, and reserved dock.
+  await page.locator('.product-card').first().click()
+  await page.waitForURL('**/products/cyber-amber')
+  await page.waitForSelector('h1')
+  assert.equal(await page.evaluate(() => document.body.dataset.page), 'cyber-amber')
+  assert.equal(await page.evaluate(() => window.crossOriginIsolated), true)
+  assert.equal(await page.locator('.masthead.immersive-head .brand').count(), 1)
+  assert.equal(await page.locator('#nav').count(), 0)
+  assert.ok((await page.locator('.output-dock').boundingBox()).height >= 340)
+  await fits(page)
 
   await page.goto('/en#about')
   await page.waitForURL('**/en/about')
