@@ -35,7 +35,7 @@ export const homeCopy = {
     browsePalettes: '浏览色板',
     turnAster: '转动紫菀，可拖动或用左右方向键',
     colorsTitle: 'AliceByte Colors',
-    colorsDescription: '点名称切换主题，点色块复制 HEX。',
+    colorsDescription: '全站内置四套配色主题——点左侧名称即时切换全站外观，点右侧色块复制 HEX 色值。',
     viewColors: '浏览色板',
     studioTitle: '绮境数语',
     studioDescription: '我们专注于独立软件开发与界面设计。',
@@ -48,7 +48,8 @@ export const homeCopy = {
     browsePalettes: 'Palettes',
     turnAster: 'Turn the aster by dragging or using the arrow keys',
     colorsTitle: 'AliceByte Colors',
-    colorsDescription: 'Select a name to switch themes, or a color to copy its HEX.',
+    colorsDescription:
+      'Four built-in site themes — select a theme on the left to switch the site, or click a swatch to copy its HEX.',
     viewColors: 'View colors',
     studioTitle: 'Our studio',
     studioDescription: 'We design interfaces and build independent software.',
@@ -235,7 +236,8 @@ homeCopy.ja = {
   browsePalettes: '色見本',
   turnAster: 'ドラッグまたは矢印キーで紫苑を回転',
   colorsTitle: 'AliceByte の色見本',
-  colorsDescription: 'テーマ名で配色を切り替え、色を選ぶと HEX 値をコピーできます。',
+  colorsDescription:
+    '4つの内蔵テーマ配色——左のテーマ名でサイト全体を切り替え、右の色見本から HEX 値をコピーできます。',
   viewColors: '色見本を開く',
   studioTitle: 'スタジオ紹介',
   studioDescription: 'インターフェースのデザインとソフトウェアの開発を行っています。',

@@ -38,13 +38,13 @@ export function BrowserBridge() {
       entrance.current = main?.animate?.(
         [
           {
-            opacity: 0.18,
-            transform: home ? 'scale(.985)' : 'translateY(12px)',
-            transformOrigin: '50% 20vh',
+            opacity: 0.55,
+            transform: home ? 'scale(.993)' : 'translateY(6px)',
+            transformOrigin: '50% 24vh',
           },
-          { opacity: 1, transform: 'none', transformOrigin: '50% 20vh' },
+          { opacity: 1, transform: 'none', transformOrigin: '50% 24vh' },
         ],
-        { duration: home ? 265 : 220, easing: 'cubic-bezier(.2,.74,.22,1)' }
+        { duration: home ? 240 : 200, easing: 'cubic-bezier(.22,1,.36,1)' }
       )
     }
     syncFromLocation()
@@ -96,16 +96,15 @@ export function BrowserBridge() {
         matchMedia('(prefers-reduced-motion: reduce)').matches
       )
         return
-      // Never hold navigation for the exit. A failed request restores the page by itself.
+      // Never hold navigation for the exit. Delay gently so prefetched swaps never flash.
       exit.current?.cancel()
-      exit.current = document.querySelector('main')?.animate?.(
-        [
-          { opacity: 1, transform: 'none' },
-          { opacity: 0.78, transform: 'translateY(-5px)', offset: 0.38 },
-          { opacity: 1, transform: 'none' },
-        ],
-        { duration: 440, easing: 'ease-out' }
-      )
+      exit.current = document
+        .querySelector('main')
+        ?.animate?.([{ opacity: 1 }, { opacity: 0.86, offset: 0.4 }, { opacity: 1 }], {
+          duration: 380,
+          delay: 55,
+          easing: 'ease-out',
+        })
     }
     for (const name of ['pointerover', 'focusin', 'touchstart'])
       document.addEventListener(name, warm, { passive: true })
