@@ -313,6 +313,7 @@ export async function handleAmberRoutes(
     const q = String(url.searchParams.get('q') || '')
       .trim()
       .replace(/^#/, '')
+      .replace(/[%_\\]/g, '')
       .slice(0, 24)
     const limit = Math.max(1, Math.min(40, Math.floor(Number(url.searchParams.get('limit')) || 18)))
     const rows = q
@@ -414,6 +415,10 @@ export async function handleAmberRoutes(
     if (env.UPLOAD_LIMITER) {
       const rl = await env.UPLOAD_LIMITER.limit({ key: `upload:${session.user.id}` })
       if (!rl.success) throw new HttpError(429, '上传过于频繁，请稍后再试。', 'RATE_LIMITED')
+    }
+    const cl = Number(request.headers.get('content-length'))
+    if (Number.isFinite(cl) && cl > 10 * 1024 * 1024) {
+      throw new HttpError(413, '上传文件总大小超出限制。', 'UPLOAD_TOO_LARGE')
     }
 
     const form = await request.formData()

@@ -14,20 +14,20 @@
           <img src="/brand/AliceByte_Emblem_Color.svg" width="32" height="30" alt="" />
           <strong>AliceByte Console</strong>
         </div>
-        <p class="muted">登录后管理你的赛博琥珀与头像；管理员同步解锁审核与治理权限。</p>
+        <p class="muted" data-i18n="loginLead">登录后管理你的赛博琥珀与头像；管理员同步解锁审核与治理权限。</p>
         <form id="login-form" class="stack">
           <label>
-            邮箱
+            <span data-i18n="email">邮箱</span>
             <input type="email" name="email" required placeholder="you@example.com" />
           </label>
           <label>
-            密码
+            <span data-i18n="password">密码</span>
             <input type="password" name="password" required minlength="8" />
           </label>
           <p class="err" id="login-error"></p>
-          <button type="submit" class="btn primary full">登录控制台</button>
+          <button type="submit" class="btn primary full" data-i18n="loginBtn">登录控制台</button>
         </form>
-        <a class="back-link" href="/products/cyber-amber">← 返回赛博琥珀</a>
+        <a class="back-link" id="login-back-link" href="/products/cyber-amber" data-i18n="backLink">← 返回赛博琥珀</a>
       </div>
     </section>
 
@@ -42,37 +42,44 @@
 
         <nav class="side-nav" role="tablist">
           <div class="nav-group">
-            <span class="nav-label">我的空间</span>
-            <button type="button" class="nav-item" data-tab="mine">我的琥珀</button>
-            <button type="button" class="nav-item" data-tab="profile">账号与头像</button>
+            <span class="nav-label" data-i18n="groupPersonal">我的空间</span>
+            <button type="button" class="nav-item" data-tab="mine" data-i18n="navMine">我的琥珀</button>
+            <button type="button" class="nav-item" data-tab="profile" data-i18n="navProfile">账号与头像</button>
           </div>
 
           <div class="nav-group staff-only" hidden>
-            <span class="nav-label">内容治理</span>
-            <button type="button" class="nav-item" data-tab="pending">待审队列</button>
-            <button type="button" class="nav-item" data-tab="ambers">琥珀管理</button>
-            <button type="button" class="nav-item" data-tab="comments">评论管理</button>
-            <button type="button" class="nav-item" data-tab="reports">版权举报</button>
-            <button type="button" class="nav-item" data-tab="bugs">Bug 反馈</button>
+            <span class="nav-label" data-i18n="groupMod">内容治理</span>
+            <button type="button" class="nav-item" data-tab="pending" data-i18n="navPending">待审队列</button>
+            <button type="button" class="nav-item" data-tab="ambers" data-i18n="navAmbers">琥珀管理</button>
+            <button type="button" class="nav-item" data-tab="comments" data-i18n="navComments">评论管理</button>
+            <button type="button" class="nav-item" data-tab="reports" data-i18n="navReports">版权举报</button>
+            <button type="button" class="nav-item" data-tab="bugs" data-i18n="navBugs">Bug 反馈</button>
           </div>
 
           <div class="nav-group staff-only" hidden>
-            <span class="nav-label">系统管理</span>
-            <button type="button" class="nav-item" data-tab="users">用户权限</button>
-            <button type="button" class="nav-item super-only" data-tab="overview" hidden>概览与备份</button>
+            <span class="nav-label" data-i18n="groupSystem">系统管理</span>
+            <button type="button" class="nav-item" data-tab="users" data-i18n="navUsers">用户权限</button>
+            <button type="button" class="nav-item super-only" data-tab="overview" data-i18n="navOverview" hidden>概览与备份</button>
           </div>
         </nav>
 
         <div class="side-footer">
-          <div class="palette-dots" aria-label="切换主题色">
-            <button type="button" data-pal="aster" title="紫苑 Aster" style="background:#566fe0"></button>
-            <button type="button" data-pal="camellia" title="山茶 Camellia" style="background:#c45c72"></button>
-            <button type="button" data-pal="verdure" title="青苍 Verdure" style="background:#7eb36a"></button>
-            <button type="button" data-pal="nocturne" title="月夜 Nocturne" style="background:#9a86f2"></button>
+          <div class="side-prefs">
+            <div class="palette-dots" aria-label="Theme">
+              <button type="button" data-pal="aster" title="Aster" style="background:#566fe0"></button>
+              <button type="button" data-pal="camellia" title="Camellia" style="background:#c45c72"></button>
+              <button type="button" data-pal="verdure" title="Verdure" style="background:#7eb36a"></button>
+              <button type="button" data-pal="nocturne" title="Nocturne" style="background:#9a86f2"></button>
+            </div>
+            <div class="lang-switch" aria-label="Language">
+              <button type="button" data-lang="zh">中</button>
+              <button type="button" data-lang="en">EN</button>
+              <button type="button" data-lang="ja">日</button>
+            </div>
           </div>
           <div class="side-links">
-            <a href="/products/cyber-amber">← 返回工具</a>
-            <button type="button" id="logout-btn">退出</button>
+            <a id="side-back-link" href="/products/cyber-amber" data-i18n="backShort">← 返回工具</a>
+            <button type="button" id="logout-btn" data-i18n="logout">退出</button>
           </div>
         </div>
       </aside>

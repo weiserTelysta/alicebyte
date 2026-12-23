@@ -2,47 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { amberUi } from './amberI18n'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
-function formatCommentTime(unixSec) {
+function formatCommentTime(unixSec, ui) {
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(unixSec || 0))
-  if (diff < 60) return '刚刚'
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`
-  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`
+  if (diff < 60) return ui.justNow
+  if (diff < 3600) return ui.minsAgo(Math.floor(diff / 60))
+  if (diff < 86400) return ui.hoursAgo(Math.floor(diff / 3600))
+  if (diff < 86400 * 30) return ui.daysAgo(Math.floor(diff / 86400))
   const d = new Date(Number(unixSec) * 1000)
   return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-const ROLE_TEXT = {
-  superadmin: '超级管理员',
-  admin: '管理员',
-  user: '普通用户',
-  trusted: '普通用户',
-}
-
-async function cropAvatarToWebp(file) {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = new Image()
-    await new Promise((resolve, reject) => {
-      img.onload = resolve
-      img.onerror = reject
-      img.src = url
-    })
-    const size = 256
-    const side = Math.min(img.naturalWidth || size, img.naturalHeight || size)
-    const sx = Math.max(0, ((img.naturalWidth || side) - side) / 2)
-    const sy = Math.max(0, ((img.naturalHeight || side) - side) / 2)
-    const canvas = document.createElement('canvas')
-    canvas.width = size
-    canvas.height = size
-    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, size, size)
-    return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/webp', 0.88))
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 function useTurnstile(containerRef, active, action) {
@@ -95,7 +66,8 @@ function useTurnstile(containerRef, active, action) {
   return [token, setToken]
 }
 
-export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigger }) {
+export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onClearUploadTrigger }) {
+  const ui = amberUi[locale] || amberUi.zh
   const PERIODS = ['7d', '30d', '365d', 'all']
   const [sort, setSort] = useState('hot')
   const [period, setPeriod] = useState('7d')
@@ -128,12 +100,6 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   const [user, setUser] = useState(null)
   const [accountSlot, setAccountSlot] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [myAmbers, setMyAmbers] = useState([])
-  const [myLoading, setMyLoading] = useState(false)
-  const [profileName, setProfileName] = useState('')
-  const [profileMsg, setProfileMsg] = useState('')
-  const [profileBusy, setProfileBusy] = useState(false)
   const menuWrapRef = useRef(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authTab, setAuthTab] = useState('login')
@@ -179,7 +145,19 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       const res = await fetch('/api/auth/session', { credentials: 'same-origin' })
       if (!res.ok) return
       const data = await res.json()
-      setUser(data.user || null)
+      if (data.user) {
+        setUser(data.user)
+        return
+      }
+      if (data.hasRefresh) {
+        const ref = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+        if (ref.ok) {
+          const refData = await ref.json().catch(() => ({}))
+          setUser(refData.user || null)
+          return
+        }
+      }
+      setUser(null)
     } catch {}
   }, [])
 
@@ -363,89 +341,6 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
     }
   }, [menuOpen, periodMenuOpen, moreCatOpen])
 
-  const loadMyAmbers = useCallback(async () => {
-    setMyLoading(true)
-    try {
-      const res = await fetch('/api/amber/mine', { credentials: 'same-origin' })
-      if (!res.ok) return
-      const data = await res.json()
-      setMyAmbers(Array.isArray(data.items) ? data.items : [])
-    } finally {
-      setMyLoading(false)
-    }
-  }, [])
-
-  function openProfileModal() {
-    setMenuOpen(false)
-    setProfileName(user?.displayName || '')
-    setProfileMsg('')
-    setProfileOpen(true)
-    loadMyAmbers()
-  }
-
-  async function handleAvatarChange(e) {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setProfileBusy(true)
-    setProfileMsg('正在上传头像…')
-    try {
-      const blob = (await cropAvatarToWebp(file)) || file
-      const fd = new FormData()
-      fd.append('avatar', blob, 'avatar.webp')
-      const res = await fetch('/api/auth/avatar', {
-        method: 'POST',
-        credentials: 'same-origin',
-        body: fd,
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || '头像上传失败')
-      setUser(data.user)
-      setProfileMsg('头像已更新')
-      loadFeed()
-    } catch (err) {
-      setProfileMsg(err.message)
-    } finally {
-      setProfileBusy(false)
-    }
-  }
-
-  async function handleProfileNameSave(e) {
-    e.preventDefault()
-    if (!profileName.trim()) return
-    setProfileBusy(true)
-    setProfileMsg('')
-    try {
-      const res = await fetch('/api/auth/profile', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ displayName: profileName.trim() }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || '修改失败')
-      setUser(data.user)
-      setProfileMsg('昵称已更新')
-      loadFeed()
-    } catch (err) {
-      setProfileMsg(err.message)
-    } finally {
-      setProfileBusy(false)
-    }
-  }
-
-  async function handleDeleteMyAmber(id) {
-    if (!window.confirm('确认永久删除该赛博琥珀？')) return
-    const res = await fetch(`/api/amber/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    })
-    if (res.ok) {
-      setMyAmbers((prev) => prev.filter((item) => item.id !== id))
-      loadFeed()
-    }
-  }
-
   useEffect(() => {
     loadFeed()
   }, [loadFeed])
@@ -573,7 +468,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '发送失败')
       setCodeSent(true)
-      setAuthMsg('验证码已发送，5 分钟内有效。')
+      setAuthMsg(ui.codeSentMsg)
     } catch (err) {
       setAuthMsg(err.message)
     } finally {
@@ -608,7 +503,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       if (!res.ok) throw new Error(data.error || '操作失败')
       if (authTab === 'reset') {
         setAuthTab('login')
-        setAuthMsg('密码已重置，请使用新密码登录。')
+        setAuthMsg(ui.resetDoneMsg)
       } else {
         setUser(data.user)
         setAuthOpen(false)
@@ -624,7 +519,6 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
 
   async function handleLogout() {
     setMenuOpen(false)
-    setProfileOpen(false)
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {})
     setUser(null)
   }
@@ -675,9 +569,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '上传失败')
-      setUploadMsg(
-        data.status === 'approved' ? '已发布至琥珀陈列！' : '投稿已提交，等待审核通过后进入陈列。'
-      )
+      setUploadMsg(data.status === 'approved' ? ui.uploadApprovedMsg : ui.uploadPendingMsg)
       setTimeout(() => {
         setUploadOpen(false)
         onClearUploadTrigger?.()
@@ -707,7 +599,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '提交失败')
-      setReportMsg('反馈已收到，我们会尽快核查处理。')
+      setReportMsg(ui.reportDone)
       setTimeout(() => {
         setReportTarget(null)
         setReportDetail('')
@@ -744,20 +636,20 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               <div className="account-dropdown-head">
                 <strong>{user.displayName}</strong>
                 <small>
-                  #{user.publicUid} · {ROLE_TEXT[user.role] || '普通用户'}
+                  #{user.publicUid} · {ui.roles[user.role] || ui.roles.user}
                 </small>
               </div>
-              <a href="/alicebyte-console/?tab=mine" role="menuitem">
-                <span>我的琥珀</span>
+              <a href={`/alicebyte-console/?tab=mine&lang=${locale}`} role="menuitem">
+                <span>{ui.myAmbers}</span>
                 <span>↗</span>
               </a>
-              <a href="/alicebyte-console/?tab=profile" role="menuitem">
-                <span>账号与头像</span>
+              <a href={`/alicebyte-console/?tab=profile&lang=${locale}`} role="menuitem">
+                <span>{ui.accountProfile}</span>
                 <span>↗</span>
               </a>
               {(user.role === 'admin' || user.role === 'superadmin') && (
-                <a href="/alicebyte-console/?tab=pending" role="menuitem">
-                  <span>审核控制台 Console</span>
+                <a href={`/alicebyte-console/?tab=pending&lang=${locale}`} role="menuitem">
+                  <span>{ui.consoleLink}</span>
                   <span>↗</span>
                 </a>
               )}
@@ -961,7 +853,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
             #{activeHashtag}
             <button
               type="button"
-              aria-label="清除标签筛选"
+              aria-label={ui.clearTag}
               onClick={() => {
                 setActiveHashtag('')
                 setPage(1)
@@ -1150,7 +1042,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
         >
           <div className="modal-card glass">
             <div className="dialog-head">
-              <h2>AliceByte 账号</h2>
+              <h2>{ui.authTitle}</h2>
               <button
                 type="button"
                 className="dialog-close"
@@ -1164,9 +1056,9 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
             </div>
             <div className="auth-tabs">
               {[
-                ['login', '登录'],
-                ['register', '注册'],
-                ['reset', '找回密码'],
+                ['login', ui.tabLogin],
+                ['register', ui.tabRegister],
+                ['reset', ui.tabReset],
               ].map(([k, label]) => (
                 <button
                   key={k}
@@ -1183,7 +1075,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
             </div>
             <form className="modal-form" onSubmit={handleAuthSubmit}>
               <label>
-                邮箱（唯一登录凭证）
+                {ui.emailLabel}
                 <input
                   type="email"
                   required
@@ -1194,7 +1086,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               </label>
               {authTab === 'register' && (
                 <label>
-                  昵称（允许重名，2–24 字符）
+                  {ui.nameLabel}
                   <input
                     type="text"
                     required
@@ -1202,14 +1094,14 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     maxLength={24}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="给自己起个名字"
+                    placeholder={ui.namePlaceholder}
                   />
                 </label>
               )}
               {authTab !== 'login' && (
                 <div className="code-row">
                   <label>
-                    6 位邮箱验证码
+                    {ui.codeLabel}
                     <input
                       type="text"
                       required
@@ -1226,12 +1118,12 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     disabled={authBusy || !email}
                     onClick={handleSendCode}
                   >
-                    {codeSent ? '重发验证码' : '获取验证码'}
+                    {codeSent ? ui.resendCode : ui.sendCode}
                   </button>
                 </div>
               )}
               <label>
-                {authTab === 'reset' ? '新密码（8–128 位）' : '密码（8–128 位）'}
+                {authTab === 'reset' ? ui.newPassLabel : ui.passLabel}
                 <input
                   type="password"
                   required
@@ -1244,7 +1136,11 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               {authTab !== 'login' && TURNSTILE_SITE_KEY && <div ref={authTsRef} />}
               {authMsg && <p className="form-msg">{authMsg}</p>}
               <button type="submit" className="button primary" disabled={authBusy}>
-                {authTab === 'login' ? '登录' : authTab === 'register' ? '完成注册' : '重置密码'}
+                {authTab === 'login'
+                  ? ui.submitLogin
+                  : authTab === 'register'
+                    ? ui.submitRegister
+                    : ui.submitReset}
               </button>
             </form>
           </div>
@@ -1265,7 +1161,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
         >
           <div className="modal-card glass">
             <div className="dialog-head">
-              <h2>投稿至琥珀陈列</h2>
+              <h2>{ui.uploadTitle}</h2>
               <button
                 type="button"
                 className="dialog-close"
@@ -1298,18 +1194,18 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 </div>
               </div>
               <label>
-                标题
+                {ui.fieldTitle}
                 <input
                   type="text"
                   required
                   maxLength={60}
                   value={uploadTitle}
                   onChange={(e) => setUploadTitle(e.target.value)}
-                  placeholder="给这段名场面起个标题"
+                  placeholder={ui.fieldTitlePlaceholder}
                 />
               </label>
               <div>
-                <span className="field-label">分区</span>
+                <span className="field-label">{ui.fieldCategory}</span>
                 <div className="tag-chips" style={{ marginTop: 8 }}>
                   {copy.tags.map((item) => (
                     <button
@@ -1324,7 +1220,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 </div>
               </div>
               <div>
-                <span className="field-label">标签（选填，最多 3 个）</span>
+                <span className="field-label">{ui.fieldTags}</span>
                 <div className="custom-tag-row">
                   <input
                     type="text"
@@ -1338,7 +1234,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                         addCustomTag(uploadTagInput)
                       }
                     }}
-                    placeholder={uploadTags.length >= 3 ? '已达上限 3 个' : '输入标签后按回车，如 街霸6'}
+                    placeholder={uploadTags.length >= 3 ? ui.tagLimitReached : ui.tagPlaceholder}
                   />
                   <button
                     type="button"
@@ -1346,7 +1242,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     disabled={uploadTags.length >= 3 || !uploadTagInput.trim()}
                     onClick={() => addCustomTag(uploadTagInput)}
                   >
-                    添加
+                    {ui.addTag}
                   </button>
                 </div>
                 {uploadTags.length > 0 && (
@@ -1356,7 +1252,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                         #{t}
                         <button
                           type="button"
-                          aria-label={`移除 ${t}`}
+                          aria-label={t}
                           onClick={() => setUploadTags((prev) => prev.filter((x) => x !== t))}
                         >
                           ×
@@ -1367,7 +1263,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 )}
                 {hotHashtags.length > 0 && uploadTags.length < 3 && (
                   <div className="hot-tag-suggestions">
-                    <span className="hot-tag-hint">热门 #</span>
+                    <span className="hot-tag-hint">{ui.hotTagsHint}</span>
                     {hotHashtags
                       .filter((h) => !uploadTags.includes(h.tag))
                       .slice(0, 8)
@@ -1380,19 +1276,19 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 )}
               </div>
               <label>
-                推荐词（选填，最多 120 字）
+                {ui.fieldCaption}
                 <textarea
                   rows={2}
                   maxLength={120}
                   value={uploadCaption}
                   onChange={(e) => setUploadCaption(e.target.value)}
-                  placeholder="写一句安利或名场面解说…"
+                  placeholder={ui.captionPlaceholder}
                 />
               </label>
               {TURNSTILE_SITE_KEY && <div ref={uploadTsRef} />}
               {uploadMsg && <p className="form-msg">{uploadMsg}</p>}
               <button type="submit" className="button primary" disabled={uploadBusy}>
-                {uploadBusy ? '正在上传…' : '确认投稿（审后陈列）'}
+                {uploadBusy ? ui.uploading : ui.submitUpload}
               </button>
             </form>
           </div>
@@ -1494,7 +1390,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                   setTimeout(() => setCopiedLink(false), 1600)
                 }}
               >
-                {copiedLink ? '已复制链接' : '分享链接'}
+                {copiedLink ? ui.linkCopied : ui.shareLink}
               </button>
               <button
                 type="button"
@@ -1524,14 +1420,16 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
 
             <div className="detail-comments">
               <div className="detail-comments-head">
-                <h3>评论 {commentsTotal > 0 ? `(${commentsTotal})` : ''}</h3>
+                <h3>
+                  {ui.commentsTitle} {commentsTotal > 0 ? `(${commentsTotal})` : ''}
+                </h3>
               </div>
 
               {user ? (
                 <form className="comment-form" onSubmit={handleCommentSubmit}>
                   {replyTarget && (
                     <div className="reply-chip">
-                      <span>回复 @{replyTarget.authorName}</span>
+                      <span>{ui.replyTo(replyTarget.authorName)}</span>
                       <button type="button" onClick={() => setReplyTarget(null)}>
                         ×
                       </button>
@@ -1544,14 +1442,16 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                       required
                       value={commentText}
                       onChange={(e) => setCommentText(e.target.value)}
-                      placeholder={replyTarget ? `回复 @${replyTarget.authorName}…` : '写一条评论…'}
+                      placeholder={
+                        replyTarget ? ui.replyPlaceholder(replyTarget.authorName) : ui.commentPlaceholder
+                      }
                     />
                     <button
                       type="submit"
                       className="button primary"
                       disabled={commentBusy || !commentText.trim()}
                     >
-                      {commentBusy ? '…' : '发送'}
+                      {commentBusy ? '…' : ui.send}
                     </button>
                   </div>
                   {commentMsg && <p className="form-msg">{commentMsg}</p>}
@@ -1565,14 +1465,14 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     setAuthOpen(true)
                   }}
                 >
-                  登录后参与评论 →
+                  {ui.loginToComment}
                 </button>
               )}
 
               {commentsLoading && !comments.length ? (
-                <p className="dialog-lead">加载评论中…</p>
+                <p className="dialog-lead">{ui.loadingComments}</p>
               ) : !comments.length ? (
-                <p className="comment-empty">还没有评论，来占沙发吧。</p>
+                <p className="comment-empty">{ui.noComments}</p>
               ) : (
                 <ul className="comment-list">
                   {comments.map((c) => (
@@ -1587,12 +1487,12 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                       <div className="comment-main">
                         <div className="comment-meta">
                           <strong>{c.authorName}</strong>
-                          {c.isAmberAuthor && <span className="comment-badge">作者</span>}
-                          <time>{formatCommentTime(c.createdAt)}</time>
+                          {c.isAmberAuthor && <span className="comment-badge">{ui.authorBadge}</span>}
+                          <time>{formatCommentTime(c.createdAt, ui)}</time>
                           <div className="comment-ops">
                             {user && (
                               <button type="button" onClick={() => setReplyTarget(c)}>
-                                回复
+                                {ui.reply}
                               </button>
                             )}
                             {c.canDelete && (
@@ -1601,7 +1501,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                                 className="danger"
                                 onClick={() => handleDeleteComment(c.id)}
                               >
-                                删除
+                                {ui.del}
                               </button>
                             )}
                           </div>
@@ -1623,110 +1523,8 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                   disabled={commentsLoading}
                   onClick={() => loadComments(detailItem.id, commentsPage + 1, true)}
                 >
-                  {commentsLoading ? '加载中…' : '加载更多评论'}
+                  {commentsLoading ? ui.loading : ui.loadMoreComments}
                 </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {profileOpen && user && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setProfileOpen(false)
-          }}
-        >
-          <div className="modal-card glass profile-modal-card">
-            <div className="dialog-head">
-              <h2>个人中心</h2>
-              <button type="button" className="dialog-close" onClick={() => setProfileOpen(false)}>
-                ×
-              </button>
-            </div>
-
-            <div className="profile-header">
-              <div className="profile-avatar-lg">
-                {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt={user.displayName} />
-                ) : (
-                  (user.displayName || 'A').slice(0, 1).toUpperCase()
-                )}
-              </div>
-              <div className="profile-meta">
-                <strong>
-                  {user.displayName} <small>#{user.publicUid}</small>
-                </strong>
-                <span>{ROLE_TEXT[user.role] || '普通用户'}</span>
-                <label className="avatar-upload-btn">
-                  {profileBusy ? '处理中…' : '更换头像'}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    disabled={profileBusy}
-                    onChange={handleAvatarChange}
-                  />
-                </label>
-              </div>
-            </div>
-
-            <form className="profile-name-row" onSubmit={handleProfileNameSave}>
-              <input
-                type="text"
-                minLength={2}
-                maxLength={24}
-                required
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-                placeholder="修改昵称"
-              />
-              <button type="submit" className="button secondary" disabled={profileBusy}>
-                保存昵称
-              </button>
-            </form>
-            {profileMsg && <p className="form-msg">{profileMsg}</p>}
-
-            <div className="mine-section">
-              <h3>我的赛博琥珀（{myAmbers.length}）</h3>
-              {myLoading ? (
-                <p className="dialog-lead">加载中…</p>
-              ) : !myAmbers.length ? (
-                <p className="dialog-lead">你还没有投稿过赛博琥珀。</p>
-              ) : (
-                <div className="mine-list">
-                  {myAmbers.map((item) => {
-                    const statusLabel =
-                      item.status === 'approved'
-                        ? '已陈列'
-                        : item.status === 'pending'
-                          ? '审核中'
-                          : item.status === 'rejected'
-                            ? '已驳回'
-                            : item.status
-                    return (
-                      <div key={item.id} className="mine-item">
-                        <div className="mine-item-info">
-                          <strong>{item.title}</strong>
-                          <small>
-                            {statusLabel} · ♥ {item.like_count} · {formatBytes(item.gif_bytes)}
-                            {item.reject_reason ? ` · ${item.reject_reason}` : ''}
-                          </small>
-                        </div>
-                        <button
-                          type="button"
-                          className="mine-del-btn"
-                          onClick={() => handleDeleteMyAmber(item.id)}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    )
-                  })}
-                </div>
               )}
             </div>
           </div>
@@ -1744,26 +1542,24 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
         >
           <div className="modal-card glass">
             <div className="dialog-head">
-              <h2>版权 / 违规反馈</h2>
+              <h2>{ui.reportTitle}</h2>
               <button type="button" className="dialog-close" onClick={() => setReportTarget(null)}>
                 ×
               </button>
             </div>
             <form className="modal-form" onSubmit={handleReportSubmit}>
-              <p className="dialog-lead">
-                对象：{reportTarget.title}（也可直接发送权利声明至 weiser@alicebyte.com）
-              </p>
+              <p className="dialog-lead">{ui.reportTarget(reportTarget.title)}</p>
               <label>
-                原因
+                {ui.reportReason}
                 <select value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
-                  <option value="copyright">版权 / 原作者下架请求</option>
-                  <option value="nsfw">不适或违规画面</option>
-                  <option value="spam">垃圾广告 / 误导来源</option>
-                  <option value="other">其他问题</option>
+                  <option value="copyright">{ui.reasons.copyright}</option>
+                  <option value="nsfw">{ui.reasons.nsfw}</option>
+                  <option value="spam">{ui.reasons.spam}</option>
+                  <option value="other">{ui.reasons.other}</option>
                 </select>
               </label>
               <label>
-                补充说明
+                {ui.reportDetail}
                 <textarea
                   rows={3}
                   maxLength={500}
@@ -1772,7 +1568,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 />
               </label>
               <label>
-                联系邮箱（选填）
+                {ui.reportContact}
                 <input
                   type="email"
                   maxLength={120}
@@ -1782,7 +1578,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               </label>
               {reportMsg && <p className="form-msg">{reportMsg}</p>}
               <button type="submit" className="button primary">
-                提交反馈
+                {ui.reportSubmit}
               </button>
             </form>
           </div>

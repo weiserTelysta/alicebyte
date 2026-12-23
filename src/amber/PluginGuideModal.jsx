@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { copyText } from '../shared/clipboard'
+import { amberUi } from './amberI18n'
 import { BRIDGE_LINKS } from './links'
 
-export function PluginGuideModal({ open, onClose, onRecheck, copy }) {
+export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy }) {
+  const ui = amberUi[locale] || amberUi.zh
   const dialogRef = useRef(null)
   const [copiedUrl, setCopiedUrl] = useState('')
 
@@ -68,31 +70,28 @@ export function PluginGuideModal({ open, onClose, onRecheck, copy }) {
         </div>
 
         <div className="offline-steps">
-          <strong>离线 ZIP 安装步骤（Chrome / Edge）</strong>
+          <strong>{ui.offlineTitle}</strong>
           <ol>
+            <li>{ui.offlineStep1}</li>
             <li>
-              下载并解压 <code>cyber-amber-bridge-chromium.zip</code> 得到文件夹。
-            </li>
-            <li>
-              在浏览器地址栏打开{' '}
+              {ui.offlineStep2Prefix}
               <button
                 type="button"
                 className="inline-copy-btn"
                 onClick={() => copyExtAddr('chrome://extensions')}
               >
-                chrome://extensions {copiedUrl === 'chrome://extensions' ? '✓' : '复制'}
-              </button>{' '}
-              或{' '}
+                chrome://extensions {copiedUrl === 'chrome://extensions' ? '✓' : ui.copyBtn}
+              </button>
+              {ui.offlineStep2Or}
               <button
                 type="button"
                 className="inline-copy-btn"
                 onClick={() => copyExtAddr('edge://extensions')}
               >
-                edge://extensions {copiedUrl === 'edge://extensions' ? '✓' : '复制'}
+                edge://extensions {copiedUrl === 'edge://extensions' ? '✓' : ui.copyBtn}
               </button>
-              。
             </li>
-            <li>打开右上角「开发者模式」→ 点「加载已解压的扩展程序」→ 选中整个解压文件夹即可。</li>
+            <li>{ui.offlineStep3}</li>
           </ol>
         </div>
 

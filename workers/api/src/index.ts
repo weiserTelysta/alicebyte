@@ -27,8 +27,12 @@ function applySecurityHeaders(response: Response, isConsole: boolean): Response 
 
 function assertSameOriginWrite(request: Request, env: ApiEnv) {
   if (SAFE_METHODS.has(request.method)) return
+  const fetchSite = request.headers.get('Sec-Fetch-Site')
+  if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+    throw new HttpError(403, '跨站请求来源被拒绝。', 'FORBIDDEN_ORIGIN')
+  }
   const origin = request.headers.get('Origin')
-  if (!origin) return // Allow sendBeacon / same-origin non-CORS calls when verified by browser
+  if (!origin) return
   const reqOrigin = new URL(request.url).origin
   const allowed = new Set([env.SITE_ORIGIN, reqOrigin])
   if (!allowed.has(origin)) {
@@ -113,6 +117,38 @@ export default {
               if (ctx?.waitUntil) ctx.waitUntil(putPromise)
               else await putPromise
             }
+          }
+        }
+      } else if (
+        pathname.startsWith('/api/releases/') &&
+        SAFE_METHODS.has(request.method)
+      ) {
+        const file = pathname.slice('/api/releases/'.length)
+        const allowedReleases: Record<string, string> = {
+          'cyber-amber-bridge-chromium.zip': 'application/zip',
+          'cyber-amber-bridge-firefox.zip': 'application/zip',
+          'cyber-amber-bridge.user.js': 'text/javascript; charset=utf-8',
+        }
+        const ct = allowedReleases[file]
+        if (!ct) {
+          response = json({ error: '安装包不存在。', code: 'NOT_FOUND' }, 404)
+        } else {
+          const obj = await env.PUBLIC_BUCKET.get(`releases/${file}`)
+          if (!obj) {
+            response = json({ error: '安装包尚未上传。', code: 'NOT_FOUND' }, 404)
+          } else {
+            const headers = new Headers({
+              'Content-Type': ct,
+              'Content-Length': String(obj.size),
+              'Cache-Control': 'public, max-age=3600',
+              'Content-Disposition':
+                file.endsWith('.zip') ? `attachment; filename="${file}"` : 'inline',
+            })
+            if (obj.httpEtag) headers.set('ETag', obj.httpEtag)
+            response = new Response(request.method === 'HEAD' ? null : obj.body, {
+              status: 200,
+              headers,
+            })
           }
         }
       } else if (

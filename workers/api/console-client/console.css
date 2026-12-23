@@ -232,10 +232,34 @@ select {
   display: grid;
   gap: 12px;
 }
+.side-prefs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px;
+}
 .palette-dots {
   display: flex;
-  gap: 8px;
-  padding: 0 8px;
+  gap: 7px;
+}
+.lang-switch {
+  display: inline-flex;
+  gap: 2px;
+}
+.lang-switch button {
+  border: none;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.lang-switch button.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-weight: 600;
 }
 .palette-dots button {
   width: 16px;

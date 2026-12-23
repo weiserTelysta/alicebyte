@@ -82,8 +82,196 @@ function fmtBytes(b) {
   return b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.round((b || 0) / 1024)} KB`
 }
 
+const CONSOLE_I18N = {
+  zh: {
+    loginLead: '登录后管理你的赛博琥珀与头像；管理员同步解锁审核与治理权限。',
+    email: '邮箱',
+    password: '密码',
+    loginBtn: '登录控制台',
+    backLink: '← 返回赛博琥珀',
+    backShort: '← 返回工具',
+    logout: '退出',
+    groupPersonal: '我的空间',
+    groupMod: '内容治理',
+    groupSystem: '系统管理',
+    navMine: '我的琥珀',
+    navProfile: '账号与头像',
+    navPending: '待审队列',
+    navAmbers: '琥珀管理',
+    navComments: '评论管理',
+    navReports: '版权举报',
+    navBugs: 'Bug 反馈',
+    navUsers: '用户权限',
+    navOverview: '概览与备份',
+    roles: { superadmin: '超级管理员', admin: '管理员', trusted: '普通用户', user: '普通用户' },
+    status: { pending: '审核中', approved: '已陈列', rejected: '已驳回', hidden: '已隐藏', removed: '已下架' },
+    tabs: {
+      mine: ['我的琥珀', '查看你投稿的所有赛博琥珀审核进度与陈列状态'],
+      profile: ['账号与头像', '自定义你的头像与公开展示昵称'],
+      pending: ['待审队列', '新投稿统一存放在私有暂存桶，核验通过后进入公共陈列'],
+      ambers: ['琥珀管理', '管理已上架、精选加权、隐藏或下架的赛博琥珀'],
+      comments: ['评论管理', '查看与清理作品下的最新评论'],
+      reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
+      bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
+      users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
+      overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
+    },
+    all: '全部',
+    searchPh: '搜索标题或 BV 号…',
+    view: '查看',
+    del: '删除',
+    loading: '加载中…',
+    changeAvatar: '更换头像',
+    saveName: '保存昵称',
+    approve: '通过发布',
+    reject: '驳回并删文件',
+    featured: '已精选',
+    setFeatured: '设为精选',
+    hide: '隐藏',
+    restore: '恢复公开',
+    takedown: '物理下架',
+    exportBackup: '导出脱敏元数据备份 JSON',
+  },
+  en: {
+    loginLead: 'Sign in to manage your Cyber Ambers & avatar; admins unlock moderation tools.',
+    email: 'Email',
+    password: 'Password',
+    loginBtn: 'Sign in',
+    backLink: '← Back to Cyber Amber',
+    backShort: '← Back to tool',
+    logout: 'Sign out',
+    groupPersonal: 'Personal',
+    groupMod: 'Moderation',
+    groupSystem: 'System',
+    navMine: 'My Ambers',
+    navProfile: 'Account & Avatar',
+    navPending: 'Review Queue',
+    navAmbers: 'All Ambers',
+    navComments: 'Comments',
+    navReports: 'Reports',
+    navBugs: 'Bug Feedback',
+    navUsers: 'Users & Roles',
+    navOverview: 'Overview & Backup',
+    roles: { superadmin: 'Super Admin', admin: 'Admin', trusted: 'Member', user: 'Member' },
+    status: { pending: 'Pending', approved: 'Live', rejected: 'Rejected', hidden: 'Hidden', removed: 'Removed' },
+    tabs: {
+      mine: ['My Ambers', 'Track moderation status and manage your submissions'],
+      profile: ['Account & Avatar', 'Update your avatar and public display name'],
+      pending: ['Review Queue', 'All new uploads stay in private staging until approved'],
+      ambers: ['All Ambers', 'Feature, hide, restore, or physically take down submissions'],
+      comments: ['Comments', 'Review and moderate recent comments'],
+      reports: ['Reports', 'Handle copyright and content takedown reports'],
+      bugs: ['Bug Feedback', 'Reports and ideas submitted from the floating island'],
+      users: ['Users & Roles', 'Manage accounts; Super Admin can appoint or revoke Admins'],
+      overview: ['Overview & Backup', 'Live metrics, audit log, and sanitized metadata backup'],
+    },
+    all: 'All',
+    searchPh: 'Search title or BV…',
+    view: 'View',
+    del: 'Delete',
+    loading: 'Loading…',
+    changeAvatar: 'Change avatar',
+    saveName: 'Save name',
+    approve: 'Approve',
+    reject: 'Reject & delete',
+    featured: 'Featured',
+    setFeatured: 'Feature',
+    hide: 'Hide',
+    restore: 'Restore',
+    takedown: 'Takedown',
+    exportBackup: 'Download sanitized metadata backup JSON',
+  },
+  ja: {
+    loginLead: 'ログインしてマイアンバーとアイコンを管理。管理者は審査機能も利用できます。',
+    email: 'メールアドレス',
+    password: 'パスワード',
+    loginBtn: 'ログイン',
+    backLink: '← サイバーアンバーへ戻る',
+    backShort: '← ツールへ戻る',
+    logout: 'ログアウト',
+    groupPersonal: 'マイスペース',
+    groupMod: 'モデレーション',
+    groupSystem: 'システム',
+    navMine: 'マイアンバー',
+    navProfile: 'アカウント・アイコン',
+    navPending: '審査待ち',
+    navAmbers: '作品管理',
+    navComments: 'コメント管理',
+    navReports: '著作権・報告',
+    navBugs: '不具合報告',
+    navUsers: 'ユーザー権限',
+    navOverview: '概要・バックアップ',
+    roles: { superadmin: '特権管理者', admin: '管理者', trusted: '一般ユーザー', user: '一般ユーザー' },
+    status: { pending: '審査中', approved: '公開中', rejected: '却下', hidden: '非公開', removed: '削除済' },
+    tabs: {
+      mine: ['マイアンバー', '投稿した作品の審査状況と管理'],
+      profile: ['アカウント・アイコン', 'アイコン画像と表示名を変更'],
+      pending: ['審査待ち', '新規投稿は非公開ストレージに一時保存され、承認後に公開されます'],
+      ambers: ['作品管理', '厳選・非表示・復元・物理削除を管理'],
+      comments: ['コメント管理', '最新コメントの確認と削除'],
+      reports: ['著作権・報告', '著作権や違反報告への対応'],
+      bugs: ['不具合報告', 'フローティング島から届いた報告と提案'],
+      users: ['ユーザー権限', 'アカウント管理（特権管理者は管理者の任免が可能）'],
+      overview: ['概要・バックアップ', '統計・監査ログ・安全なメタデータバックアップ'],
+    },
+    all: 'すべて',
+    searchPh: 'タイトルまたは BV を検索…',
+    view: '見る',
+    del: '削除',
+    loading: '読み込み中…',
+    changeAvatar: 'アイコン変更',
+    saveName: '名前を保存',
+    approve: '承認して公開',
+    reject: '却下して削除',
+    featured: '厳選中',
+    setFeatured: '厳選にする',
+    hide: '非表示',
+    restore: '再公開',
+    takedown: '物理削除',
+    exportBackup: '安全なメタデータバックアップ JSON を取得',
+  },
+}
+
+let lang = 'zh'
+function detectLang() {
+  const q = new URLSearchParams(location.search).get('lang')
+  if (q === 'en' || q === 'ja' || q === 'zh') return q
+  try {
+    const saved = localStorage.getItem('alicebyte-console-lang')
+    if (saved === 'en' || saved === 'ja' || saved === 'zh') return saved
+  } catch {}
+  return 'zh'
+}
+function t() {
+  return CONSOLE_I18N[lang] || CONSOLE_I18N.zh
+}
+function applyLang(next, rerender = false) {
+  lang = next === 'en' || next === 'ja' ? next : 'zh'
+  document.documentElement.lang = lang === 'en' ? 'en' : lang === 'ja' ? 'ja' : 'zh-CN'
+  try {
+    localStorage.setItem('alicebyte-console-lang', lang)
+  } catch {}
+  const dict = t()
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const val = dict[el.dataset.i18n]
+    if (typeof val === 'string') el.textContent = val
+  })
+  const toolHref = lang === 'zh' ? '/products/cyber-amber' : `/${lang}/products/cyber-amber`
+  document.getElementById('side-back-link')?.setAttribute('href', toolHref)
+  document.getElementById('login-back-link')?.setAttribute('href', toolHref)
+  document.querySelectorAll('.lang-switch button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.lang === lang)
+  })
+  if (rerender && currentUser) boot(true)
+}
+applyLang(detectLang(), false)
+document.querySelectorAll('.lang-switch button').forEach((b) => {
+  b.addEventListener('click', () => applyLang(b.dataset.lang, true))
+})
+
 function statusPill(status) {
-  const [label, cls] = STATUS_MAP[status] || [status, 'status-hidden']
+  const label = t().status[status] || status
+  const cls = STATUS_MAP[status]?.[1] || 'status-hidden'
   return `<span class="status-dot ${cls}">${esc(label)}</span>`
 }
 
@@ -507,10 +695,11 @@ async function renderOverview() {
 }
 
 async function renderCurrentTab() {
-  const [title, sub] = TAB_META[currentTab] || ['控制台', '']
+  const dict = t()
+  const [title, sub] = dict.tabs[currentTab] || ['Console', '']
   stageTitle.textContent = title
   stageSub.textContent = sub
-  tabBody.innerHTML = '<div class="card"><p class="muted">加载中…</p></div>'
+  tabBody.innerHTML = `<div class="card"><p class="muted">${esc(dict.loading)}</p></div>`
   try {
     if (currentTab === 'pending') await renderPending()
     else if (currentTab === 'ambers') await renderAmbers()
@@ -637,7 +826,14 @@ loginForm.addEventListener('submit', async (e) => {
 })
 
 async function boot(keepTab = false) {
-  const { user } = await req('/api/auth/session').catch(() => ({ user: null }))
+  let { user, hasRefresh } = await req('/api/auth/session').catch(() => ({
+    user: null,
+    hasRefresh: false,
+  }))
+  if (!user && hasRefresh) {
+    const ref = await req('/api/auth/refresh', { method: 'POST' }).catch(() => ({ user: null }))
+    user = ref.user || null
+  }
   currentUser = user
   if (!user) {
     loginPanel.hidden = false
@@ -669,6 +865,7 @@ async function boot(keepTab = false) {
     t.classList.toggle('active', t.dataset.tab === currentTab)
   })
 
+  const dict = t()
   const initial = esc((user.displayName || 'A').slice(0, 1).toUpperCase())
   sideUser.innerHTML = `
     <div class="side-avatar">
@@ -676,7 +873,7 @@ async function boot(keepTab = false) {
     </div>
     <div class="side-user-info">
       <strong>${esc(user.displayName)}</strong>
-      <small>#${esc(user.publicUid)} · ${esc(ROLE_LABELS[user.role] || '普通用户')}</small>
+      <small>#${esc(user.publicUid)} · ${esc(dict.roles[user.role] || dict.roles.user)}</small>
     </div>`
 
   loginPanel.hidden = true

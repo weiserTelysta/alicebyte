@@ -220,10 +220,33 @@ export function CyberAmberApp({ locale }) {
 
       const dashVideo = pickBestAvcVideoStream(playInfo?.dash?.video)
       if (dashVideo && dashVideo.segmentBase?.initialization && dashVideo.segmentBase?.indexRange) {
-        const mediaUrl = dashVideo.baseUrl || dashVideo.base_url
+        const candidateUrls = [
+          dashVideo.baseUrl || dashVideo.base_url,
+          ...(Array.isArray(dashVideo.backupUrls) ? dashVideo.backupUrls : []),
+        ].filter(Boolean)
+        let mediaUrl = candidateUrls[0]
         const mediaToken = playInfo.mediaToken
         const initRange = parseByteRange(dashVideo.segmentBase.initialization)
         const idxRange = parseByteRange(dashVideo.segmentBase.indexRange)
+
+        const fetchRangeWithFallback = async (start, end) => {
+          let lastErr
+          const ordered = [mediaUrl, ...candidateUrls.filter((u) => u !== mediaUrl)]
+          for (const url of ordered) {
+            try {
+              const bytes = await fetchMediaRange(
+                { url, start, end, mediaToken },
+                { signal: controller.signal }
+              )
+              mediaUrl = url
+              return bytes
+            } catch (err) {
+              if (err?.name === 'AbortError') throw err
+              lastErr = err
+            }
+          }
+          throw lastErr
+        }
 
         setStageText(copy.stageIndex)
         setProgress(10)
@@ -231,23 +254,14 @@ export function CyberAmberApp({ locale }) {
         let initBytes
         let idxBytes
         if (idxRange.start === initRange.end + 1) {
-          const headBytes = await fetchMediaRange(
-            { url: mediaUrl, start: initRange.start, end: idxRange.end, mediaToken },
-            { signal: controller.signal }
-          )
+          const headBytes = await fetchRangeWithFallback(initRange.start, idxRange.end)
           const initLen = initRange.end - initRange.start + 1
           initBytes = headBytes.subarray(0, initLen)
           idxBytes = headBytes.subarray(initLen)
         } else {
           ;[initBytes, idxBytes] = await Promise.all([
-            fetchMediaRange(
-              { url: mediaUrl, start: initRange.start, end: initRange.end, mediaToken },
-              { signal: controller.signal }
-            ),
-            fetchMediaRange(
-              { url: mediaUrl, start: idxRange.start, end: idxRange.end, mediaToken },
-              { signal: controller.signal }
-            ),
+            fetchRangeWithFallback(initRange.start, initRange.end),
+            fetchRangeWithFallback(idxRange.start, idxRange.end),
           ])
         }
 
@@ -257,10 +271,7 @@ export function CyberAmberApp({ locale }) {
         setStageText(copy.stageRange)
         setProgress(14)
 
-        const segmentBytes = await fetchMediaRange(
-          { url: mediaUrl, start: slice.byteStart, end: slice.byteEnd, mediaToken },
-          { signal: controller.signal }
-        )
+        const segmentBytes = await fetchRangeWithFallback(slice.byteStart, slice.byteEnd)
 
         mergedBytes = new Uint8Array(initBytes.byteLength + segmentBytes.byteLength)
         mergedBytes.set(initBytes, 0)
@@ -632,6 +643,7 @@ export function CyberAmberApp({ locale }) {
         />
 
         <CommunityGallery
+          locale={locale}
           copy={copy}
           uploadTriggerResult={uploadTriggerResult}
           onClearUploadTrigger={() => setUploadTriggerResult(null)}
@@ -654,6 +666,7 @@ export function CyberAmberApp({ locale }) {
       </main>
 
       <PluginGuideModal
+        locale={locale}
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         onRecheck={checkBridge}

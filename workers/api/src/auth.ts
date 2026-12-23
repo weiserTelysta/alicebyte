@@ -20,7 +20,7 @@ import type { ApiEnv, UserRecord } from './types'
 export const SESSION_COOKIE = '__Host-ab-session'
 export const REFRESH_COOKIE = '__Host-ab-refresh'
 
-const ACCESS_SECONDS = 15 * 60
+const ACCESS_SECONDS = 2 * 60 * 60
 const PERSISTENT_SECONDS = 30 * 24 * 60 * 60
 const EPHEMERAL_SECONDS = 12 * 60 * 60
 const REFRESH_OVERLAP_SECONDS = 10
@@ -268,10 +268,14 @@ export async function handleAuthRoutes(
 ): Promise<Response> {
   if (pathname === '/api/auth/session' && request.method === 'GET') {
     const session = await getAuthenticatedSession(request, env)
-    return json({ user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE) })
+    const secure = isSecureRequest(request, env)
+    const cookies = parseCookies(request.headers.get('Cookie'))
+    const hasRefresh = Boolean(!session && cookies[cookieName(REFRESH_COOKIE, secure)])
+    return json({ user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE), hasRefresh })
   }
 
   if (pathname === '/api/auth/profile' && request.method === 'PATCH') {
+    await checkRateLimit(request, env, 'auth')
     const session = await getAuthenticatedSession(request, env)
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
     const body = await readJson(request)
@@ -290,6 +294,11 @@ export async function handleAuthRoutes(
   }
 
   if (pathname === '/api/auth/avatar' && request.method === 'POST') {
+    await checkRateLimit(request, env, 'auth')
+    const cl = Number(request.headers.get('content-length'))
+    if (Number.isFinite(cl) && cl > 1024 * 1024) {
+      throw new HttpError(413, '头像文件过大。', 'AVATAR_TOO_LARGE')
+    }
     const session = await getAuthenticatedSession(request, env)
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
     const form = await request.formData()
@@ -483,14 +492,30 @@ export async function handleAuthRoutes(
     const password = validatePassword(body.password, false)
     if (!email) throw new HttpError(401, '邮箱或密码错误。', 'INVALID_CREDENTIALS')
 
+    const now = nowSeconds()
+    const failKey = `loginfail:${email}:${Math.floor(now / 900)}`
+    const failRow = await env.DB.prepare('SELECT count FROM rate_buckets WHERE key = ?1')
+      .bind(failKey)
+      .first<{ count: number }>()
+    if ((failRow?.count ?? 0) >= 10) {
+      throw new HttpError(429, '密码错误次数过多，请 15 分钟后再试或找回密码。', 'LOGIN_LOCKED')
+    }
+
     const user = await env.DB.prepare('SELECT * FROM users WHERE email = ?1')
       .bind(email)
       .first<UserRecord>()
 
     const ok = await verifyPassword(password, user?.password_hash ?? null, env.AUTH_PEPPER)
     if (!ok || !user || user.status !== 'active') {
+      await env.DB.prepare(
+        `INSERT INTO rate_buckets(key, count, expires_at) VALUES(?1, 1, ?2)
+         ON CONFLICT(key) DO UPDATE SET count = count + 1`
+      )
+        .bind(failKey, now + 900)
+        .run()
       throw new HttpError(401, '邮箱或密码错误。', 'INVALID_CREDENTIALS')
     }
+    await env.DB.prepare('DELETE FROM rate_buckets WHERE key = ?1').bind(failKey).run()
     const effectiveRole =
       user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : user.role
     return issueSessionResponse(request, env, { ...user, role: effectiveRole }, body.remember !== false)

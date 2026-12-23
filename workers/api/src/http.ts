@@ -73,9 +73,39 @@ export function json(data: unknown, status = 200, extraHeaders?: Record<string, 
 }
 
 export async function readJson(request: Request, maxBytes = 64 * 1024): Promise<Record<string, unknown>> {
-  const text = await request.text()
-  if (encoder.encode(text).byteLength > maxBytes) {
+  const cl = Number(request.headers.get('content-length'))
+  if (Number.isFinite(cl) && cl > maxBytes) {
     throw new HttpError(413, '请求体过大。', 'BODY_TOO_LARGE')
+  }
+  let text = ''
+  if (request.body) {
+    const reader = request.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {})
+          throw new HttpError(413, '请求体过大。', 'BODY_TOO_LARGE')
+        }
+        chunks.push(value)
+      }
+    }
+    const merged = new Uint8Array(total)
+    let offset = 0
+    for (const c of chunks) {
+      merged.set(c, offset)
+      offset += c.byteLength
+    }
+    text = new TextDecoder().decode(merged)
+  } else {
+    text = await request.text()
+    if (encoder.encode(text).byteLength > maxBytes) {
+      throw new HttpError(413, '请求体过大。', 'BODY_TOO_LARGE')
+    }
   }
   if (!text.trim()) return {}
   try {
