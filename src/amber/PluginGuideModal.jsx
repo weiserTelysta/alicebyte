@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { copyText } from '../shared/clipboard'
 import { amberUi } from './amberI18n'
-import { BRIDGE_LINKS } from './links'
+import { BRIDGE_LINKS, BRIDGE_VERSION } from './links'
 
 export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy }) {
   const ui = amberUi[locale] || amberUi.zh
@@ -47,6 +47,8 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
           </button>
         </div>
 
+        <p className="dialog-lead">{copy.installLead}</p>
+
         <div className="install-grid">
           {copy.installChannels.map((ch) => (
             <a
@@ -54,9 +56,12 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
               href={BRIDGE_LINKS[ch.id]}
               target="_blank"
               rel="noopener noreferrer"
-              className="install-card"
+              className={ch.id === 'chromium' ? 'install-card install-card-primary' : 'install-card'}
             >
-              <span className="install-badge">{ch.badge}</span>
+              <span className="install-card-meta">
+                <span className="install-badge">{ch.badge}</span>
+                <span className="install-version">v{BRIDGE_VERSION}</span>
+              </span>
               <strong>{ch.name}</strong>
               <p>{ch.desc}</p>
               <span className="install-cta">
@@ -69,8 +74,8 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
           ))}
         </div>
 
-        <div className="offline-steps">
-          <strong>{ui.offlineTitle}</strong>
+        <details className="offline-steps">
+          <summary>{ui.offlineTitle}</summary>
           <ol>
             <li>{ui.offlineStep1}</li>
             <li>
@@ -93,6 +98,21 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
             </li>
             <li>{ui.offlineStep3}</li>
           </ol>
+          <p className="offline-firefox-note">{ui.offlineFirefox}</p>
+        </details>
+
+        <div className="install-foot">
+          <a
+            className="install-source"
+            href={BRIDGE_LINKS.github}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {copy.installSource}
+            <svg className="icon" aria-hidden="true">
+              <use href="#diagonal" />
+            </svg>
+          </a>
         </div>
 
         <div className="dialog-actions">

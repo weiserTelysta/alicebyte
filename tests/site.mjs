@@ -4,6 +4,7 @@ import { chromium, webkit } from 'playwright'
 import { palettes } from '../src/palette/colors.js'
 import { formatValue } from '../src/palette/values.js'
 import { getRoles, serializeRoles } from '../src/palette/roles.js'
+import { BRIDGE_LINKS } from '../src/amber/links.js'
 import { startStaticServer } from './server.mjs'
 
 const external = process.env.SITE_URL
@@ -347,6 +348,20 @@ try {
   assert.equal(await page.locator('#nav').count(), 0)
   assert.ok((await page.locator('.output-dock').boundingBox()).height >= 340)
   await fits(page)
+
+  await page.getByRole('button', { name: '安装插件' }).click()
+  await page.waitForSelector('dialog[open]')
+  const installChannelLinks = page.locator('dialog[open] .install-card')
+  assert.equal(await installChannelLinks.count(), 3)
+  assert.deepEqual(
+    await installChannelLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+    [BRIDGE_LINKS.chromium, BRIDGE_LINKS.firefox, BRIDGE_LINKS.userscript]
+  )
+  assert.equal(await page.locator('dialog[open] details').evaluate((details) => details.open), false)
+  const dialogBox = await page.locator('dialog[open]').boundingBox()
+  assert.ok(dialogBox.height <= 768 && dialogBox.width <= 720)
+  await page.locator('dialog[open] .dialog-close').click()
+  await page.waitForSelector('dialog[open]', { state: 'detached' })
 
   await page.goto('/en#about')
   await page.waitForURL('**/en/about')

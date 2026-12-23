@@ -1,14 +1,17 @@
-// Centralized bridge distribution links (official AliceByte direct mirror + GitHub Releases).
-// Update edge/chrome URLs once store listings pass review.
+// Centralized bridge distribution links. The Edge and Chrome listings are not
+// public yet (Partner Center still shows "In review"), so every install button
+// resolves to a self-hosted package. The version query busts the one-hour cache
+// of an older release without changing the release file name.
 export const BRIDGE_REPO = 'https://github.com/weiserTelysta/cyber-amber-bridge'
+export const BRIDGE_VERSION = '1.0.3'
+
+const release = (file) => `/api/releases/${file}?v=${encodeURIComponent(BRIDGE_VERSION)}`
 
 export const BRIDGE_LINKS = {
-  edge: '/api/releases/cyber-amber-bridge-chromium.zip', // Replace with Edge Add-ons URL once published
-  chrome: '/api/releases/cyber-amber-bridge-chromium.zip', // Replace with Chrome Web Store URL once published
+  chromium: release('cyber-amber-bridge-chromium.zip'),
+  firefox: release('cyber-amber-bridge-firefox.zip'),
   github: `${BRIDGE_REPO}/releases`,
-  userscript: '/api/releases/cyber-amber-bridge.user.js',
-  chromiumZip: '/api/releases/cyber-amber-bridge-chromium.zip',
-  firefoxZip: '/api/releases/cyber-amber-bridge-firefox.zip',
+  userscript: release('cyber-amber-bridge.user.js'),
 }
 
 export const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ''
