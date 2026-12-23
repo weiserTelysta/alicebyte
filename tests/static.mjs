@@ -97,7 +97,7 @@ assert.ok(headers.includes('/_next/static/*'))
 assert.ok(headers.includes('immutable'))
 assert.ok(headers.includes('/products\n  Cross-Origin-Opener-Policy: same-origin'))
 assert.ok(headers.includes('/products/cyber-amber\n  Cross-Origin-Opener-Policy: same-origin'))
-assert.ok(headers.includes('Cross-Origin-Embedder-Policy: credentialless'))
+assert.ok(headers.includes('Cross-Origin-Embedder-Policy: require-corp'))
 
 // Verify same-origin ffmpeg JS worker/core assets exist in out/vendor/ffmpeg and no >25MB .wasm leaked into out/
 await access('out/vendor/ffmpeg/worker.js')
@@ -129,7 +129,7 @@ try {
       assert.match(response.headers.get('content-type'), /^text\/html/)
       if (route.key === 'products' || route.key === 'cyberAmber') {
         assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin')
-        assert.equal(response.headers.get('cross-origin-embedder-policy'), 'credentialless')
+        assert.equal(response.headers.get('cross-origin-embedder-policy'), 'require-corp')
       }
       const body = await response.text()
       assert.ok(body.includes('alicebyte-themes'))

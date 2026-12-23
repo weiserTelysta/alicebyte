@@ -2,8 +2,18 @@ import { handleAmberRoutes, handleFeedbackRoute } from './amber'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
 import { HttpError, json } from './http'
+import { handleNotificationRoutes } from './notifications'
 import { cleanupOrphansAndOldData, recomputeRollingScores } from './ranking'
 import type { ApiEnv } from './types'
+
+function escapeXml(str: string): string {
+  return String(str || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
 
 const SAFE_METHODS = new Set(['GET', 'HEAD'])
 const CONSOLE_PREFIX = '/alicebyte-console'
@@ -79,6 +89,69 @@ export default {
         response = await handleAuthRoutes(request, env, pathname)
       } else if (pathname.startsWith('/api/amber')) {
         response = await handleAmberRoutes(request, env, pathname, url)
+      } else if (pathname === '/api/notifications' || pathname === '/api/notifications/read') {
+        response = await handleNotificationRoutes(request, env, pathname)
+      } else if (pathname === '/api/sitemap-ambers.xml' && SAFE_METHODS.has(request.method)) {
+        const cache =
+          typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+        const cacheKey = new Request(url.origin + pathname, { method: 'GET' })
+        const cached = cache ? await cache.match(cacheKey) : undefined
+        if (cached) {
+          response = request.method === 'HEAD' ? new Response(null, cached) : cached
+        } else {
+          const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
+          const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
+          const rows = await env.DB.prepare(
+            `SELECT id, title, public_poster_key, updated_at, approved_at
+               FROM ambers
+              WHERE status = 'approved' AND public_poster_key IS NOT NULL
+              ORDER BY approved_at DESC
+              LIMIT 1000`
+          ).all<{
+            id: string
+            title: string
+            public_poster_key: string
+            updated_at: number
+            approved_at: number
+          }>()
+          const urls = rows.results
+            .map((r) => {
+              const lastmod = new Date((r.updated_at || r.approved_at || 0) * 1000).toISOString()
+              const loc = `${siteOrigin}/products/cyber-amber?amber=${encodeURIComponent(r.id)}`
+              const img = `${mediaBase}/${r.public_poster_key}`
+              return [
+                '  <url>',
+                `    <loc>${escapeXml(loc)}</loc>`,
+                `    <lastmod>${escapeXml(lastmod)}</lastmod>`,
+                '    <changefreq>weekly</changefreq>',
+                '    <priority>0.6</priority>',
+                '    <image:image>',
+                `      <image:loc>${escapeXml(img)}</image:loc>`,
+                `      <image:title>${escapeXml(r.title)}</image:title>`,
+                '    </image:image>',
+                '  </url>',
+              ].join('\n')
+            })
+            .join('\n')
+          const xml = [
+            '<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+            urls,
+            '</urlset>',
+          ].join('\n')
+          response = new Response(request.method === 'HEAD' ? null : xml, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/xml; charset=utf-8',
+              'Cache-Control': 'public, max-age=600',
+            },
+          })
+          if (cache && request.method === 'GET') {
+            const putPromise = cache.put(cacheKey, response.clone())
+            if (ctx?.waitUntil) ctx.waitUntil(putPromise)
+            else await putPromise
+          }
+        }
       } else if (pathname === '/api/feedback') {
         response = await handleFeedbackRoute(request, env)
       } else if (pathname === '/api/health') {
@@ -105,7 +178,7 @@ export default {
               'Cache-Control': 'public, max-age=31536000, immutable',
               'Cross-Origin-Resource-Policy': 'same-origin',
               'Cross-Origin-Opener-Policy': 'same-origin',
-              'Cross-Origin-Embedder-Policy': 'credentialless',
+              'Cross-Origin-Embedder-Policy': 'require-corp',
             })
             if (obj.httpEtag) headers.set('ETag', obj.httpEtag)
             response = new Response(request.method === 'HEAD' ? null : obj.body, {

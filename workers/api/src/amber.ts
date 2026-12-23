@@ -12,6 +12,7 @@ import {
   readJson,
   verifyHmacHex,
 } from './http'
+import { pushNotification } from './notifications'
 import { computeHotScore } from './ranking'
 import { verifyTurnstile } from './turnstile'
 import type { ApiEnv } from './types'
@@ -171,6 +172,10 @@ export async function handleAmberRoutes(
       .trim()
       .replace(/^#/, '')
       .slice(0, 24)
+    const q = String(url.searchParams.get('q') || '')
+      .trim()
+      .replace(/[%_\\]/g, '')
+      .slice(0, 60)
     const pageSize = Math.max(1, Math.min(36, Number(url.searchParams.get('limit')) || 12))
     const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
     const offset = (page - 1) * pageSize
@@ -199,6 +204,11 @@ export async function handleAmberRoutes(
     if (hashtag) {
       whereBinds.push(hashtag)
       whereParts.push(`EXISTS (SELECT 1 FROM json_each(a.tags_json) WHERE value = ?${whereBinds.length})`)
+    }
+    if (q) {
+      whereBinds.push(`%${q}%`)
+      const p = `?${whereBinds.length}`
+      whereParts.push(`(a.title LIKE ${p} OR a.caption LIKE ${p} OR a.bvid LIKE ${p} OR a.tags_json LIKE ${p})`)
     }
     const whereSql = whereParts.join(' AND ')
 
@@ -232,7 +242,7 @@ export async function handleAmberRoutes(
     let rows = listRes.results
 
     // On page 1 of 7-day rolling hot board, interleave 1–2 Fresh Exploration slots
-    if (sort === 'hot' && period === '7d' && page === 1 && !hashtag && rows.length >= 3) {
+    if (sort === 'hot' && period === '7d' && page === 1 && !hashtag && !q && rows.length >= 3) {
       const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
       const freshSql = category
         ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
@@ -293,6 +303,7 @@ export async function handleAmberRoutes(
       period,
       category: category || null,
       hashtag: hashtag || null,
+      q: q || null,
       tag: category || null,
       page,
       pageSize,
@@ -688,10 +699,11 @@ export async function handleAmberRoutes(
     return res
   }
 
-  // 5b. Comments per Cyber Amber: GET/POST /api/amber/:id/comments & DELETE /api/amber/:id/comments/:commentId
+  // 5b. Threaded comments per Cyber Amber (2-level nesting, hot/time sort, likes, owner/staff pin)
   const commentsMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/comments$/.exec(pathname)
   if (commentsMatch && request.method === 'GET') {
     const amberId = commentsMatch[1]
+    const sort = url.searchParams.get('sort') === 'time' ? 'time' : 'hot'
     const page = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get('page')) || 1)))
     const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('limit')) || 20)))
     const offset = (page - 1) * limit
@@ -704,16 +716,64 @@ export async function handleAmberRoutes(
 
     const session = await getAuthenticatedSession(request, env)
     const isStaff = session?.user.role === 'admin' || session?.user.role === 'superadmin'
+    const canPinAny = Boolean(session && (session.user.id === amber.author_id || isStaff))
     const base = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
 
-    const [countRow, listRes] = await Promise.all([
+    const topOrder =
+      sort === 'hot'
+        ? 'c.is_pinned DESC, c.like_count DESC, c.created_at DESC'
+        : 'c.is_pinned DESC, c.created_at DESC'
+
+    type CommentRow = {
+      id: string
+      body: string
+      root_id: string | null
+      reply_to_id: string | null
+      like_count: number
+      is_pinned: number
+      created_at: number
+      author_id: string
+      author_name: string
+      author_uid: number
+      author_avatar_key: string | null
+      author_role: string
+      reply_to_name: string | null
+    }
+
+    const [totalRow, topCountRow, topRes] = await Promise.all([
       env.DB.prepare(
         `SELECT count(*) AS n FROM amber_comments WHERE amber_id = ?1 AND status = 'visible'`
       )
         .bind(amberId)
         .first<{ n: number }>(),
       env.DB.prepare(
-        `SELECT c.id, c.body, c.reply_to_id, c.created_at, c.author_id,
+        `SELECT count(*) AS n FROM amber_comments WHERE amber_id = ?1 AND status = 'visible' AND root_id IS NULL`
+      )
+        .bind(amberId)
+        .first<{ n: number }>(),
+      env.DB.prepare(
+        `SELECT c.id, c.body, c.root_id, c.reply_to_id, c.like_count, c.is_pinned, c.created_at, c.author_id,
+                u.display_name AS author_name, u.public_uid AS author_uid,
+                u.avatar_key AS author_avatar_key, u.role AS author_role,
+                NULL AS reply_to_name
+           FROM amber_comments c
+           JOIN users u ON u.id = c.author_id
+          WHERE c.amber_id = ?1 AND c.status = 'visible' AND c.root_id IS NULL
+          ORDER BY ${topOrder}
+          LIMIT ?2 OFFSET ?3`
+      )
+        .bind(amberId, limit, offset)
+        .all<CommentRow>(),
+    ])
+
+    const topRows = topRes.results
+    const topIds = topRows.map((r) => r.id)
+
+    let replyRows: CommentRow[] = []
+    if (topIds.length > 0) {
+      const placeholders = topIds.map((_, i) => `?${i + 2}`).join(', ')
+      const rRes = await env.DB.prepare(
+        `SELECT c.id, c.body, c.root_id, c.reply_to_id, c.like_count, c.is_pinned, c.created_at, c.author_id,
                 u.display_name AS author_name, u.public_uid AS author_uid,
                 u.avatar_key AS author_avatar_key, u.role AS author_role,
                 ru.display_name AS reply_to_name
@@ -721,30 +781,66 @@ export async function handleAmberRoutes(
            JOIN users u ON u.id = c.author_id
            LEFT JOIN amber_comments rc ON rc.id = c.reply_to_id
            LEFT JOIN users ru ON ru.id = rc.author_id
-          WHERE c.amber_id = ?1 AND c.status = 'visible'
-          ORDER BY c.created_at DESC
-          LIMIT ?2 OFFSET ?3`
+          WHERE c.amber_id = ?1 AND c.status = 'visible' AND c.root_id IN (${placeholders})
+          ORDER BY c.created_at ASC`
       )
-        .bind(amberId, limit, offset)
-        .all<{
-          id: string
-          body: string
-          reply_to_id: string | null
-          created_at: number
-          author_id: string
-          author_name: string
-          author_uid: number
-          author_avatar_key: string | null
-          author_role: string
-          reply_to_name: string | null
-        }>(),
-    ])
-    const total = countRow?.n ?? 0
-    const items = listRes.results.map((r) => ({
+        .bind(amberId, ...topIds)
+        .all<CommentRow>()
+      replyRows = rRes.results
+    }
+
+    const likedSet = new Set<string>()
+    const allIds = [...topIds, ...replyRows.map((r) => r.id)]
+    if (session && allIds.length > 0) {
+      const ph = allIds.map((_, i) => `?${i + 2}`).join(', ')
+      const lRes = await env.DB.prepare(
+        `SELECT comment_id FROM comment_likes WHERE user_id = ?1 AND comment_id IN (${ph})`
+      )
+        .bind(session.user.id, ...allIds)
+        .all<{ comment_id: string }>()
+      for (const row of lRes.results) likedSet.add(row.comment_id)
+    }
+
+    const repliesByRoot = new Map<string, Array<Record<string, unknown>>>()
+    for (const r of replyRows) {
+      const key = r.root_id || ''
+      const list = repliesByRoot.get(key) || []
+      list.push({
+        id: r.id,
+        body: r.body,
+        rootId: r.root_id,
+        replyToId: r.reply_to_id,
+        replyToName: r.reply_to_name,
+        likeCount: r.like_count ?? 0,
+        liked: likedSet.has(r.id),
+        isPinned: false,
+        canPin: false,
+        createdAt: r.created_at,
+        authorId: r.author_id,
+        authorName: r.author_name,
+        authorUid: r.author_uid,
+        authorAvatarUrl: r.author_avatar_key ? `${base}/${r.author_avatar_key}` : null,
+        authorRole: r.author_role,
+        isAmberAuthor: r.author_id === amber.author_id,
+        canDelete: Boolean(
+          session && (session.user.id === r.author_id || session.user.id === amber.author_id || isStaff)
+        ),
+      })
+      repliesByRoot.set(key, list)
+    }
+
+    const total = totalRow?.n ?? 0
+    const topTotal = topCountRow?.n ?? 0
+    const items = topRows.map((r) => ({
       id: r.id,
       body: r.body,
-      replyToId: r.reply_to_id,
-      replyToName: r.reply_to_name,
+      rootId: null,
+      replyToId: null,
+      replyToName: null,
+      likeCount: r.like_count ?? 0,
+      liked: likedSet.has(r.id),
+      isPinned: Boolean(r.is_pinned),
+      canPin: canPinAny,
       createdAt: r.created_at,
       authorId: r.author_id,
       authorName: r.author_name,
@@ -755,8 +851,9 @@ export async function handleAmberRoutes(
       canDelete: Boolean(
         session && (session.user.id === r.author_id || session.user.id === amber.author_id || isStaff)
       ),
+      replies: repliesByRoot.get(r.id) || [],
     }))
-    return json({ items, total, page, hasMore: offset + items.length < total })
+    return json({ items, total, topTotal, sort, page, hasMore: offset + topRows.length < topTotal })
   }
 
   if (commentsMatch && request.method === 'POST') {
@@ -783,42 +880,73 @@ export async function handleAmberRoutes(
       throw new HttpError(400, '评论内容需为 1–300 个字符。', 'COMMENT_INVALID')
     }
 
+    let rootId: string | null = null
     let replyToId: string | null = null
     let replyToName: string | null = null
+    let parentAuthorId: string | null = null
     if (typeof reqBody.replyToId === 'string' && reqBody.replyToId.trim()) {
       const parent = await env.DB.prepare(
-        `SELECT c.id, u.display_name AS author_name
+        `SELECT c.id, c.root_id, c.author_id, u.display_name AS author_name
            FROM amber_comments c JOIN users u ON u.id = c.author_id
           WHERE c.id = ?1 AND c.amber_id = ?2 AND c.status = 'visible'`
       )
         .bind(reqBody.replyToId.trim(), amberId)
-        .first<{ id: string; author_name: string }>()
+        .first<{ id: string; root_id: string | null; author_id: string; author_name: string }>()
       if (parent) {
+        rootId = parent.root_id || parent.id
         replyToId = parent.id
         replyToName = parent.author_name
+        parentAuthorId = parent.author_id
       }
     }
 
     const commentId = crypto.randomUUID()
     const now = nowSeconds()
+    const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
     await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO amber_comments(id, amber_id, author_id, reply_to_id, body, status, created_at)
-         VALUES(?1,?2,?3,?4,?5,'visible',?6)`
-      ).bind(commentId, amberId, session.user.id, replyToId, text, now),
+        `INSERT INTO amber_comments(id, amber_id, author_id, root_id, reply_to_id, body, status, created_at)
+         VALUES(?1,?2,?3,?4,?5,?6,'visible',?7)`
+      ).bind(commentId, amberId, session.user.id, rootId, replyToId, text, now),
       env.DB.prepare('UPDATE ambers SET comment_count = comment_count + 1 WHERE id = ?1').bind(
         amberId
       ),
     ])
     await recordAudit(env, session.user.id, 'comment.create', 'comment', commentId, { amberId })
+    if (parentAuthorId) {
+      await pushNotification(env, {
+        userId: parentAuthorId,
+        actorId: session.user.id,
+        type: 'reply',
+        amberId,
+        commentId,
+        preview: text,
+      })
+    }
+    if (amber.author_id !== session.user.id && amber.author_id !== parentAuthorId) {
+      await pushNotification(env, {
+        userId: amber.author_id,
+        actorId: session.user.id,
+        type: 'comment',
+        amberId,
+        commentId,
+        preview: text,
+      })
+    }
+
     const base = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
     return json(
       {
         comment: {
           id: commentId,
           body: text,
+          rootId,
           replyToId,
           replyToName,
+          likeCount: 0,
+          liked: false,
+          isPinned: false,
+          canPin: Boolean(!rootId && (session.user.id === amber.author_id || isStaff)),
           createdAt: now,
           authorId: session.user.id,
           authorName: session.user.display_name,
@@ -827,10 +955,121 @@ export async function handleAmberRoutes(
           authorRole: session.user.role,
           isAmberAuthor: session.user.id === amber.author_id,
           canDelete: true,
+          replies: rootId ? undefined : [],
         },
       },
       201
     )
+  }
+
+  // 5c. POST /api/amber/:id/comments/:commentId/like (Toggle comment like)
+  const commentLikeMatch =
+    /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/comments\/([a-zA-Z0-9-]+)\/like$/.exec(pathname)
+  if (commentLikeMatch && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录后再点赞评论。', 'SESSION_REQUIRED')
+    if (env.VOTE_LIMITER) {
+      const rl = await env.VOTE_LIMITER.limit({ key: `clike:${session.user.id}` })
+      if (!rl.success) throw new HttpError(429, '操作太快，请稍后再试。', 'RATE_LIMITED')
+    }
+    const [, amberId, commentId] = commentLikeMatch
+    const target = await env.DB.prepare(
+      `SELECT id, like_count FROM amber_comments WHERE id = ?1 AND amber_id = ?2 AND status = 'visible'`
+    )
+      .bind(commentId, amberId)
+      .first<{ id: string; like_count: number }>()
+    if (!target) throw new HttpError(404, '评论不存在。', 'NOT_FOUND')
+
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS hit FROM comment_likes WHERE comment_id = ?1 AND user_id = ?2'
+    )
+      .bind(commentId, session.user.id)
+      .first<{ hit: number }>()
+
+    let liked: boolean
+    if (existing) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM comment_likes WHERE comment_id = ?1 AND user_id = ?2').bind(
+          commentId,
+          session.user.id
+        ),
+        env.DB.prepare(
+          'UPDATE amber_comments SET like_count = max(0, like_count - 1) WHERE id = ?1'
+        ).bind(commentId),
+      ])
+      liked = false
+    } else {
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT OR IGNORE INTO comment_likes(comment_id, user_id, created_at) VALUES(?1,?2,?3)'
+        ).bind(commentId, session.user.id, nowSeconds()),
+        env.DB.prepare(
+          'UPDATE amber_comments SET like_count = (SELECT count(*) FROM comment_likes WHERE comment_id = ?1) WHERE id = ?1'
+        ).bind(commentId),
+      ])
+      liked = true
+    }
+    const updated = await env.DB.prepare('SELECT like_count FROM amber_comments WHERE id = ?1')
+      .bind(commentId)
+      .first<{ like_count: number }>()
+    return json({ id: commentId, liked, likeCount: updated?.like_count ?? 0 })
+  }
+
+  // 5d. POST /api/amber/:id/comments/:commentId/pin (Amber owner or staff pins/unpins a top-level comment)
+  const commentPinMatch =
+    /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/comments\/([a-zA-Z0-9-]+)\/pin$/.exec(pathname)
+  if (commentPinMatch && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const [, amberId, commentId] = commentPinMatch
+    const row = await env.DB.prepare(
+      `SELECT c.id, c.author_id, c.root_id, c.is_pinned, c.body, a.author_id AS amber_author_id
+         FROM amber_comments c JOIN ambers a ON a.id = c.amber_id
+        WHERE c.id = ?1 AND c.amber_id = ?2 AND c.status = 'visible'`
+    )
+      .bind(commentId, amberId)
+      .first<{
+        id: string
+        author_id: string
+        root_id: string | null
+        is_pinned: number
+        body: string
+        amber_author_id: string
+      }>()
+    if (!row) throw new HttpError(404, '评论不存在。', 'NOT_FOUND')
+    const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
+    if (session.user.id !== row.amber_author_id && !isStaff) {
+      throw new HttpError(403, '仅作品作者或管理员可置顶评论。', 'FORBIDDEN')
+    }
+    if (row.root_id) {
+      throw new HttpError(400, '仅支持置顶主评论。', 'PIN_TOP_ONLY')
+    }
+
+    const nextPinned = row.is_pinned ? 0 : 1
+    if (nextPinned === 1) {
+      await env.DB.batch([
+        env.DB.prepare('UPDATE amber_comments SET is_pinned = 0 WHERE amber_id = ?1 AND is_pinned = 1').bind(
+          amberId
+        ),
+        env.DB.prepare('UPDATE amber_comments SET is_pinned = 1 WHERE id = ?1').bind(commentId),
+      ])
+      await pushNotification(env, {
+        userId: row.author_id,
+        actorId: session.user.id,
+        type: 'pin',
+        amberId,
+        commentId,
+        preview: row.body,
+      })
+    } else {
+      await env.DB.prepare('UPDATE amber_comments SET is_pinned = 0 WHERE id = ?1')
+        .bind(commentId)
+        .run()
+    }
+    await recordAudit(env, session.user.id, nextPinned ? 'comment.pin' : 'comment.unpin', 'comment', commentId, {
+      amberId,
+    })
+    return json({ id: commentId, isPinned: Boolean(nextPinned) })
   }
 
   const delCommentMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/comments\/([a-zA-Z0-9-]+)$/.exec(
@@ -841,25 +1080,163 @@ export async function handleAmberRoutes(
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
     const [, amberId, commentId] = delCommentMatch
     const row = await env.DB.prepare(
-      `SELECT c.id, c.author_id, c.status, a.author_id AS amber_author_id
+      `SELECT c.id, c.author_id, c.root_id, c.status, a.author_id AS amber_author_id
          FROM amber_comments c JOIN ambers a ON a.id = c.amber_id
         WHERE c.id = ?1 AND c.amber_id = ?2`
     )
       .bind(commentId, amberId)
-      .first<{ id: string; author_id: string; status: string; amber_author_id: string }>()
+      .first<{
+        id: string
+        author_id: string
+        root_id: string | null
+        status: string
+        amber_author_id: string
+      }>()
     if (!row || row.status !== 'visible') throw new HttpError(404, '评论不存在。', 'NOT_FOUND')
     const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
     if (session.user.id !== row.author_id && session.user.id !== row.amber_author_id && !isStaff) {
       throw new HttpError(403, '无权删除他人评论。', 'FORBIDDEN')
     }
+    const childCountRow = !row.root_id
+      ? await env.DB.prepare(
+          `SELECT count(*) AS n FROM amber_comments WHERE root_id = ?1 AND status = 'visible'`
+        )
+          .bind(commentId)
+          .first<{ n: number }>()
+      : null
+    const removedTotal = 1 + (childCountRow?.n ?? 0)
     await env.DB.batch([
-      env.DB.prepare(`UPDATE amber_comments SET status = 'removed' WHERE id = ?1`).bind(commentId),
       env.DB.prepare(
-        'UPDATE ambers SET comment_count = max(0, comment_count - 1) WHERE id = ?1'
-      ).bind(amberId),
+        `UPDATE amber_comments SET status = 'removed', is_pinned = 0 WHERE id = ?1 OR root_id = ?1`
+      ).bind(commentId),
+      env.DB.prepare(
+        'UPDATE ambers SET comment_count = max(0, comment_count - ?1) WHERE id = ?2'
+      ).bind(removedTotal, amberId),
     ])
     await recordAudit(env, session.user.id, 'comment.delete', 'comment', commentId, { amberId })
-    return json({ ok: true })
+    return json({ ok: true, removedCount: removedTotal })
+  }
+
+  // 5e. Community #Tag Voting per Cyber Amber (GET/POST /api/amber/:id/tag-votes)
+  const tagVotesMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/tag-votes$/.exec(pathname)
+  if (tagVotesMatch && request.method === 'GET') {
+    const amberId = tagVotesMatch[1]
+    const amber = await env.DB.prepare(
+      `SELECT id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
+    )
+      .bind(amberId)
+      .first<{ id: string; tags_json: string }>()
+    if (!amber) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
+    let activeTags: string[] = []
+    try {
+      const parsed = JSON.parse(amber.tags_json)
+      if (Array.isArray(parsed)) activeTags = parsed
+    } catch {}
+    const session = await getAuthenticatedSession(request, env)
+    const [voteRows, myRows] = await Promise.all([
+      env.DB.prepare(
+        `SELECT tag, count(*) AS votes FROM amber_tag_votes WHERE amber_id = ?1 GROUP BY tag ORDER BY votes DESC, tag ASC LIMIT 30`
+      )
+        .bind(amberId)
+        .all<{ tag: string; votes: number }>(),
+      session
+        ? env.DB.prepare('SELECT tag FROM amber_tag_votes WHERE amber_id = ?1 AND user_id = ?2')
+            .bind(amberId, session.user.id)
+            .all<{ tag: string }>()
+        : Promise.resolve({ results: [] as Array<{ tag: string }> }),
+    ])
+    const mySet = new Set(myRows.results.map((r) => r.tag))
+    const activeSet = new Set(activeTags)
+    const items = voteRows.results.map((r) => ({
+      tag: r.tag,
+      votes: r.votes,
+      voted: mySet.has(r.tag),
+      promoted: activeSet.has(r.tag),
+    }))
+    return json({ activeTags, items, threshold: 3, maxTags: 8 })
+  }
+
+  if (tagVotesMatch && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录后再为标签投票。', 'SESSION_REQUIRED')
+    if (env.VOTE_LIMITER) {
+      const rl = await env.VOTE_LIMITER.limit({ key: `tagvote:${session.user.id}` })
+      if (!rl.success) throw new HttpError(429, '投票太频繁了，请稍后再试。', 'RATE_LIMITED')
+    }
+    const amberId = tagVotesMatch[1]
+    const amber = await env.DB.prepare(
+      `SELECT id, author_id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
+    )
+      .bind(amberId)
+      .first<{ id: string; author_id: string; tags_json: string }>()
+    if (!amber) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
+
+    const body = await readJson(request, 4 * 1024)
+    const tag = String(body.tag || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/[\s\u0000-\u001f\u007f]/g, '')
+    const tagLen = [...tag].length
+    if (tagLen < 1 || tagLen > 16) {
+      throw new HttpError(400, '标签需为 1–16 个字符（不含空格）。', 'TAG_INVALID')
+    }
+
+    let activeTags: string[] = []
+    try {
+      const parsed = JSON.parse(amber.tags_json)
+      if (Array.isArray(parsed)) activeTags = parsed
+    } catch {}
+
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS hit FROM amber_tag_votes WHERE amber_id = ?1 AND tag = ?2 AND user_id = ?3'
+    )
+      .bind(amberId, tag, session.user.id)
+      .first<{ hit: number }>()
+
+    let voted: boolean
+    if (existing) {
+      await env.DB.prepare(
+        'DELETE FROM amber_tag_votes WHERE amber_id = ?1 AND tag = ?2 AND user_id = ?3'
+      )
+        .bind(amberId, tag, session.user.id)
+        .run()
+      voted = false
+    } else {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO amber_tag_votes(amber_id, tag, user_id, created_at) VALUES(?1,?2,?3,?4)'
+      )
+        .bind(amberId, tag, session.user.id, nowSeconds())
+        .run()
+      voted = true
+    }
+
+    const countRow = await env.DB.prepare(
+      'SELECT count(*) AS n FROM amber_tag_votes WHERE amber_id = ?1 AND tag = ?2'
+    )
+      .bind(amberId, tag)
+      .first<{ n: number }>()
+    const votes = countRow?.n ?? 0
+
+    const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
+    const isOwnerOrStaff = session.user.id === amber.author_id || isStaff
+    let promoted = activeTags.includes(tag)
+    if (!promoted && voted && activeTags.length < 8 && (votes >= 3 || isOwnerOrStaff)) {
+      activeTags = [...activeTags, tag]
+      await env.DB.prepare('UPDATE ambers SET tags_json = ?1, updated_at = ?2 WHERE id = ?3')
+        .bind(JSON.stringify(activeTags), nowSeconds(), amberId)
+        .run()
+      promoted = true
+      await pushNotification(env, {
+        userId: amber.author_id,
+        actorId: session.user.id,
+        type: 'tag_approved',
+        amberId,
+        preview: `#${tag}`,
+      })
+      await recordAudit(env, session.user.id, 'amber.tag_promote', 'amber', amberId, { tag, votes })
+    }
+
+    return json({ ok: true, tag, votes, voted, promoted, activeTags })
   }
 
   // 6. POST /api/amber/:id/report (Copyright / violation report)

@@ -812,16 +812,31 @@ document.getElementById('logout-btn')?.addEventListener('click', async () => {
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault()
   loginError.textContent = ''
+  const submitBtn = loginForm.querySelector('button[type="submit"]')
+  const prevText = submitBtn?.textContent || ''
+  if (submitBtn) {
+    submitBtn.disabled = true
+    submitBtn.textContent = t().loading
+  }
   const fd = new FormData(loginForm)
   try {
     await req('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: fd.get('email'), password: fd.get('password'), remember: true }),
+      body: JSON.stringify({
+        email: String(fd.get('email') || '').trim(),
+        password: String(fd.get('password') || ''),
+        remember: true,
+      }),
     })
     await boot()
   } catch (err) {
     loginError.textContent = err.message
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false
+      submitBtn.textContent = prevText
+    }
   }
 })
 

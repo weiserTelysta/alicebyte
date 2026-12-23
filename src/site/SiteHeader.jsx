@@ -270,9 +270,14 @@ export function SiteHeader({ locale }) {
         {symbols}
         <header ref={header} className="masthead immersive-head">
           <div className="wrap navbar-immersive">
-            <a className="brand" href={localizedPath('home', locale)} aria-label="AliceByte">
+            <Link
+              className="brand"
+              href={localizedPath(targetKey, locale)}
+              aria-label="AliceByte"
+              prefetch={false}
+            >
               <BrandArtwork />
-            </a>
+            </Link>
             <div className="immersive-utilities">
               {themeSwitcher}
               <div id="immersive-account-slot" className="immersive-account-slot" />

@@ -78,6 +78,8 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   const [tag, setTag] = useState('')
   const [activeHashtag, setActiveHashtag] = useState('')
   const [hotHashtags, setHotHashtags] = useState([])
+  const [searchInput, setSearchInput] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
@@ -87,9 +89,11 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   const [hoveredId, setHoveredId] = useState(null)
   const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
   const [detailItem, setDetailItem] = useState(null)
+  const [detailTab, setDetailTab] = useState('comments')
   const [copiedLink, setCopiedLink] = useState(false)
   const [comments, setComments] = useState([])
   const [commentsTotal, setCommentsTotal] = useState(0)
+  const [commentsSort, setCommentsSort] = useState('hot')
   const [commentsPage, setCommentsPage] = useState(1)
   const [commentsHasMore, setCommentsHasMore] = useState(false)
   const [commentsLoading, setCommentsLoading] = useState(false)
@@ -97,10 +101,21 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   const [replyTarget, setReplyTarget] = useState(null)
   const [commentBusy, setCommentBusy] = useState(false)
   const [commentMsg, setCommentMsg] = useState('')
+  const [tagVotes, setTagVotes] = useState([])
+  const [tagVoteThreshold, setTagVoteThreshold] = useState(3)
+  const [tagVoteLoading, setTagVoteLoading] = useState(false)
+  const [proposeTagText, setProposeTagText] = useState('')
+  const [proposeTagBusy, setProposeTagBusy] = useState(false)
+  const [proposeTagMsg, setProposeTagMsg] = useState('')
   const [user, setUser] = useState(null)
   const [accountSlot, setAccountSlot] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
+  const [notifs, setNotifs] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const menuWrapRef = useRef(null)
+  const notifWrapRef = useRef(null)
+  const commentInputRef = useRef(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authTab, setAuthTab] = useState('login')
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -161,6 +176,17 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     } catch {}
   }, [])
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const cleaned = searchInput.trim()
+      setSearchQuery((prev) => {
+        if (prev !== cleaned) setPage(1)
+        return cleaned
+      })
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
   const loadFeed = useCallback(async () => {
     setLoading(true)
     setOffline(false)
@@ -169,6 +195,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       if (sort === 'hot') params.set('period', period)
       if (tag) params.set('category', tag)
       if (activeHashtag) params.set('hashtag', activeHashtag)
+      if (searchQuery) params.set('q', searchQuery)
       const res = await fetch(`/api/amber/feed?${params.toString()}`, {
         credentials: 'same-origin',
       })
@@ -187,7 +214,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     } finally {
       setLoading(false)
     }
-  }, [sort, period, tag, activeHashtag, page])
+  }, [sort, period, tag, activeHashtag, searchQuery, page])
 
   const loadHotTags = useCallback(async () => {
     try {
@@ -197,6 +224,25 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       setHotHashtags(Array.isArray(data.items) ? data.items : [])
     } catch {}
   }, [])
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await fetch('/api/notifications', { credentials: 'same-origin' })
+      if (!res.ok) return
+      const data = await res.json()
+      setNotifs(Array.isArray(data.items) ? data.items : [])
+      setUnreadCount(Number(data.unreadCount) || 0)
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    if (user) {
+      loadNotifications()
+    } else {
+      setNotifs([])
+      setUnreadCount(0)
+    }
+  }, [user, loadNotifications])
 
   useEffect(() => {
     loadSession()
@@ -214,11 +260,11 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     }
   }, [loadSession])
 
-  const loadComments = useCallback(async (amberId, targetPage = 1, append = false) => {
+  const loadComments = useCallback(async (amberId, targetPage = 1, append = false, sortMode = 'hot') => {
     setCommentsLoading(true)
     try {
       const res = await fetch(
-        `/api/amber/${encodeURIComponent(amberId)}/comments?page=${targetPage}&limit=20`,
+        `/api/amber/${encodeURIComponent(amberId)}/comments?page=${targetPage}&limit=20&sort=${sortMode}`,
         { credentials: 'same-origin' }
       )
       if (!res.ok) return
@@ -233,6 +279,27 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     }
   }, [])
 
+  const loadTagVotes = useCallback(async (amberId) => {
+    setTagVoteLoading(true)
+    try {
+      const res = await fetch(`/api/amber/${encodeURIComponent(amberId)}/tag-votes`, {
+        credentials: 'same-origin',
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      setTagVotes(Array.isArray(data.items) ? data.items : [])
+      if (data.threshold) setTagVoteThreshold(Number(data.threshold))
+      if (Array.isArray(data.activeTags)) {
+        setDetailItem((cur) => (cur && cur.id === amberId ? { ...cur, tags: data.activeTags } : cur))
+        setItems((prev) =>
+          prev.map((item) => (item.id === amberId ? { ...item, tags: data.activeTags } : item))
+        )
+      }
+    } finally {
+      setTagVoteLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     if (!detailItem?.id) return
     setComments([])
@@ -242,8 +309,11 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     setReplyTarget(null)
     setCommentText('')
     setCommentMsg('')
-    loadComments(detailItem.id, 1, false)
-  }, [detailItem?.id, loadComments])
+    setProposeTagText('')
+    setProposeTagMsg('')
+    loadComments(detailItem.id, 1, false, commentsSort)
+    loadTagVotes(detailItem.id)
+  }, [detailItem?.id, commentsSort, loadComments, loadTagVotes])
 
   async function handleCommentSubmit(e) {
     e.preventDefault()
@@ -262,7 +332,20 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '发表失败')
-      setComments((prev) => [data.comment, ...prev])
+      const created = data.comment
+      if (created.rootId) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === created.rootId ? { ...c, replies: [...(c.replies || []), created] } : c
+          )
+        )
+      } else {
+        setComments((prev) => {
+          const pinned = prev.filter((c) => c.isPinned)
+          const rest = prev.filter((c) => !c.isPinned)
+          return [...pinned, created, ...rest]
+        })
+      }
       setCommentsTotal((n) => n + 1)
       setCommentText('')
       setReplyTarget(null)
@@ -273,20 +356,154 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     }
   }
 
-  async function handleDeleteComment(commentId) {
+  async function handleToggleCommentLike(commentId, rootId = null) {
+    if (!detailItem?.id) return
+    if (!user) {
+      setAuthTab('login')
+      setAuthOpen(true)
+      return
+    }
+    const res = await fetch(
+      `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}/like`,
+      { method: 'POST', credentials: 'same-origin' }
+    )
+    if (!res.ok) return
+    const data = await res.json()
+    setComments((prev) =>
+      prev.map((c) => {
+        if (!rootId && c.id === commentId) {
+          return { ...c, liked: Boolean(data.liked), likeCount: data.likeCount }
+        }
+        if (rootId && c.id === rootId) {
+          return {
+            ...c,
+            replies: (c.replies || []).map((r) =>
+              r.id === commentId ? { ...r, liked: Boolean(data.liked), likeCount: data.likeCount } : r
+            ),
+          }
+        }
+        return c
+      })
+    )
+  }
+
+  async function handleToggleCommentPin(commentId) {
+    if (!detailItem?.id) return
+    const res = await fetch(
+      `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}/pin`,
+      { method: 'POST', credentials: 'same-origin' }
+    )
+    if (res.ok) {
+      loadComments(detailItem.id, 1, false, commentsSort)
+    }
+  }
+
+  async function handleDeleteComment(commentId, rootId = null) {
     if (!detailItem?.id) return
     const res = await fetch(
       `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}`,
       { method: 'DELETE', credentials: 'same-origin' }
     )
     if (res.ok) {
-      setComments((prev) => prev.filter((c) => c.id !== commentId))
-      setCommentsTotal((n) => Math.max(0, n - 1))
+      const data = await res.json().catch(() => ({}))
+      const removed = Number(data.removedCount) || 1
+      if (rootId) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === rootId
+              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== commentId) }
+              : c
+          )
+        )
+      } else {
+        setComments((prev) => prev.filter((c) => c.id !== commentId))
+      }
+      setCommentsTotal((n) => Math.max(0, n - removed))
     }
   }
 
-  function openDetail(item) {
+  async function handleVoteTag(rawTag) {
+    if (!detailItem?.id) return
+    if (!user) {
+      setAuthTab('login')
+      setAuthOpen(true)
+      return
+    }
+    const cleaned = String(rawTag || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/\s+/g, '')
+      .slice(0, 16)
+    if (!cleaned) return
+    setProposeTagBusy(true)
+    setProposeTagMsg('')
+    try {
+      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ tag: cleaned }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '投票失败')
+      setProposeTagText('')
+      await loadTagVotes(detailItem.id)
+      if (data.promoted) loadHotTags()
+    } catch (err) {
+      setProposeTagMsg(err.message)
+    } finally {
+      setProposeTagBusy(false)
+    }
+  }
+
+  async function handleNotifClick(n) {
+    setNotifOpen(false)
+    if (!n.isRead) {
+      fetch('/api/notifications/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ id: n.id }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          setNotifs((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)))
+          if (d && typeof d.unreadCount === 'number') setUnreadCount(d.unreadCount)
+        })
+        .catch(() => {})
+    }
+    if (n.amberId) {
+      const existing = items.find((i) => i.id === n.amberId)
+      if (existing) {
+        openDetail(existing)
+      } else {
+        const res = await fetch(`/api/amber/${encodeURIComponent(n.amberId)}`, {
+          credentials: 'same-origin',
+        }).catch(() => null)
+        if (res?.ok) {
+          const data = await res.json().catch(() => ({}))
+          if (data?.item) openDetail(data.item)
+        }
+      }
+    }
+  }
+
+  async function handleMarkAllRead() {
+    const res = await fetch('/api/notifications/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({}),
+    }).catch(() => null)
+    if (res?.ok) {
+      setNotifs((prev) => prev.map((x) => ({ ...x, isRead: true })))
+      setUnreadCount(0)
+    }
+  }
+
+  function openDetail(item, initialTab = 'comments') {
     setCopiedLink(false)
+    setDetailTab(initialTab)
     setDetailItem(item)
     const u = new URL(window.location.href)
     u.searchParams.set('amber', item.id)
@@ -320,15 +537,17 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   }, [detailItem, items])
 
   useEffect(() => {
-    if (!menuOpen && !periodMenuOpen && !moreCatOpen) return
+    if (!menuOpen && !notifOpen && !periodMenuOpen && !moreCatOpen) return
     const onDocClick = (e) => {
       if (!menuWrapRef.current?.contains(e.target)) setMenuOpen(false)
+      if (!notifWrapRef.current?.contains(e.target)) setNotifOpen(false)
       if (!periodWrapRef.current?.contains(e.target)) setPeriodMenuOpen(false)
       if (!moreCatWrapRef.current?.contains(e.target)) setMoreCatOpen(false)
     }
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setMenuOpen(false)
+        setNotifOpen(false)
         setPeriodMenuOpen(false)
         setMoreCatOpen(false)
       }
@@ -339,7 +558,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       document.removeEventListener('click', onDocClick)
       document.removeEventListener('keydown', onKey)
     }
-  }, [menuOpen, periodMenuOpen, moreCatOpen])
+  }, [menuOpen, notifOpen, periodMenuOpen, moreCatOpen])
 
   useEffect(() => {
     loadFeed()
@@ -612,65 +831,143 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   }
 
   const topRightAccount = (
-    <div ref={menuWrapRef} style={{ position: 'relative' }}>
-      {user ? (
-        <>
+    <div className="top-account-cluster">
+      {user && (
+        <div className="notif-wrap" ref={notifWrapRef}>
           <button
             type="button"
-            className="avatar-trigger"
-            aria-expanded={menuOpen}
+            className="notif-trigger"
+            aria-label={ui.notifTitle}
+            aria-expanded={notifOpen}
             aria-haspopup="menu"
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={() => {
+              const next = !notifOpen
+              setNotifOpen(next)
+              setMenuOpen(false)
+              if (next) loadNotifications()
+            }}
           >
-            <span className="avatar-circle">
-              {user.avatarUrl ? (
-                <img src={user.avatarUrl} alt={user.displayName} />
-              ) : (
-                (user.displayName || 'A').slice(0, 1).toUpperCase()
-              )}
-            </span>
-            <span className="avatar-name">{user.displayName}</span>
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            {unreadCount > 0 && <span className="notif-dot" aria-label={`${unreadCount}`} />}
           </button>
-          {menuOpen && (
-            <div className="account-dropdown" role="menu">
-              <div className="account-dropdown-head">
-                <strong>{user.displayName}</strong>
-                <small>
-                  #{user.publicUid} · {ui.roles[user.role] || ui.roles.user}
-                </small>
+          {notifOpen && (
+            <div className="notif-dropdown" role="menu">
+              <div className="notif-head">
+                <strong>{ui.notifTitle}</strong>
+                {unreadCount > 0 && (
+                  <button type="button" onClick={handleMarkAllRead}>
+                    {ui.notifMarkAll}
+                  </button>
+                )}
               </div>
-              <a href={`/alicebyte-console/?tab=mine&lang=${locale}`} role="menuitem">
-                <span>{ui.myAmbers}</span>
-                <span>↗</span>
-              </a>
-              <a href={`/alicebyte-console/?tab=profile&lang=${locale}`} role="menuitem">
-                <span>{ui.accountProfile}</span>
-                <span>↗</span>
-              </a>
-              {(user.role === 'admin' || user.role === 'superadmin') && (
-                <a href={`/alicebyte-console/?tab=pending&lang=${locale}`} role="menuitem">
-                  <span>{ui.consoleLink}</span>
-                  <span>↗</span>
-                </a>
+              {!notifs.length ? (
+                <p className="notif-empty">{ui.notifEmpty}</p>
+              ) : (
+                <div className="notif-list">
+                  {notifs.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      role="menuitem"
+                      className={'notif-item' + (!n.isRead ? ' unread' : '')}
+                      onClick={() => handleNotifClick(n)}
+                    >
+                      <div className="notif-item-top">
+                        <span>
+                          {n.actorName && <strong>{n.actorName} </strong>}
+                          {ui.notifTypes?.[n.type] || n.type}
+                        </span>
+                        <time>{formatCommentTime(n.createdAt, ui)}</time>
+                      </div>
+                      {(n.preview || n.amberTitle) && (
+                        <span className="notif-item-preview">
+                          {n.preview || n.amberTitle}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
               )}
-              <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
-                <span>{copy.logout}</span>
-              </button>
             </div>
           )}
-        </>
-      ) : (
-        <button
-          type="button"
-          className="top-login-btn"
-          onClick={() => {
-            setAuthTab('login')
-            setAuthOpen(true)
-          }}
-        >
-          {copy.accountTrigger}
-        </button>
+        </div>
       )}
+      <div ref={menuWrapRef} style={{ position: 'relative' }}>
+        {user ? (
+          <>
+            <button
+              type="button"
+              className="avatar-trigger"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                setMenuOpen((v) => !v)
+                setNotifOpen(false)
+              }}
+            >
+              <span className="avatar-circle">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.displayName} />
+                ) : (
+                  (user.displayName || 'A').slice(0, 1).toUpperCase()
+                )}
+              </span>
+              <span className="avatar-name">{user.displayName}</span>
+            </button>
+            {menuOpen && (
+              <div className="account-dropdown" role="menu">
+                <div className="account-dropdown-head">
+                  <strong>{user.displayName}</strong>
+                  <small>
+                    #{user.publicUid} · {ui.roles[user.role] || ui.roles.user}
+                  </small>
+                </div>
+                <a href={`/alicebyte-console/?tab=mine&lang=${locale}`} role="menuitem">
+                  <span>{ui.myAmbers}</span>
+                  <span>↗</span>
+                </a>
+                <a href={`/alicebyte-console/?tab=profile&lang=${locale}`} role="menuitem">
+                  <span>{ui.accountProfile}</span>
+                  <span>↗</span>
+                </a>
+                {(user.role === 'admin' || user.role === 'superadmin') && (
+                  <a href={`/alicebyte-console/?tab=pending&lang=${locale}`} role="menuitem">
+                    <span>{ui.consoleLink}</span>
+                    <span>↗</span>
+                  </a>
+                )}
+                <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
+                  <span>{copy.logout}</span>
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            className="top-login-btn"
+            onClick={() => {
+              setAuthTab('login')
+              setAuthOpen(true)
+            }}
+          >
+            {copy.accountTrigger}
+          </button>
+        )}
+      </div>
     </div>
   )
 
@@ -680,6 +977,43 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
 
       <div className="community-head">
         <h2 id="community-heading">{copy.communityTitle}</h2>
+        <div className="gallery-search-box">
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={ui.searchPlaceholder}
+            aria-label={ui.searchPlaceholder}
+          />
+          {searchInput && (
+            <button
+              type="button"
+              className="gallery-search-clear"
+              aria-label={ui.clearSearch}
+              onClick={() => {
+                setSearchInput('')
+                setSearchQuery('')
+                setPage(1)
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="community-bar">
@@ -743,7 +1077,6 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
           {[
             ['latest', copy.sortLatest],
             ['featured', copy.sortAllTime],
-            ['all', copy.sortAll || copy.allTags],
           ].map(([key, label]) => (
             <button
               key={key}
@@ -847,21 +1180,39 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         </div>
       </div>
 
-      {activeHashtag && (
-        <div className="active-hashtag-bar">
-          <span className="active-hashtag-pill">
-            #{activeHashtag}
-            <button
-              type="button"
-              aria-label={ui.clearTag}
-              onClick={() => {
-                setActiveHashtag('')
-                setPage(1)
-              }}
-            >
-              ×
-            </button>
-          </span>
+      {(hotHashtags.length > 0 || activeHashtag) && (
+        <div className="trending-tags-bar">
+          {activeHashtag && (
+            <span className="active-hashtag-pill">
+              #{activeHashtag}
+              <button
+                type="button"
+                aria-label={ui.clearTag}
+                onClick={() => {
+                  setActiveHashtag('')
+                  setPage(1)
+                }}
+              >
+                ×
+              </button>
+            </span>
+          )}
+          {hotHashtags
+            .filter((h) => h.tag !== activeHashtag)
+            .slice(0, 10)
+            .map((h) => (
+              <button
+                key={h.tag}
+                type="button"
+                className="trending-tag-chip"
+                onClick={() => {
+                  setActiveHashtag(h.tag)
+                  setPage(1)
+                }}
+              >
+                #{h.tag}
+              </button>
+            ))}
         </div>
       )}
 
@@ -1206,7 +1557,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
               </label>
               <div>
                 <span className="field-label">{ui.fieldCategory}</span>
-                <div className="tag-chips" style={{ marginTop: 8 }}>
+                <div className="upload-cat-chips">
                   {copy.tags.map((item) => (
                     <button
                       key={item.id}
@@ -1295,241 +1646,484 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         </div>
       )}
 
-      {detailItem && (
-        <div
-          className="modal-backdrop detail-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="detail-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeDetail()
-          }}
-        >
-          <div className="modal-card glass detail-modal-card">
-            <div className="dialog-head">
-              <h2 id="detail-modal-title">{detailItem.title}</h2>
-              <button type="button" className="dialog-close" onClick={closeDetail}>
-                ×
-              </button>
-            </div>
-
-            <div className="detail-media-stage">
-              <img src={detailItem.gifUrl} alt={detailItem.title} />
-            </div>
-
-            {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
-
-            <div className="detail-meta-row">
-              <div className="detail-author">
-                {detailItem.authorAvatarUrl ? (
-                  <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
-                ) : (
-                  <span className="detail-avatar-fallback">
-                    {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <span>
-                  {detailItem.authorName} <small>#{detailItem.authorUid}</small>
-                </span>
-              </div>
-              <div className="detail-specs">
-                <span>
-                  {detailItem.width}×{detailItem.height}
-                </span>
-                <span>{formatBytes(detailItem.gifBytes)}</span>
-                <a
-                  href={`https://www.bilibili.com/video/${detailItem.bvid}?p=${detailItem.biliPage || 1}&t=${Math.floor(detailItem.startSec || 0)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
-                </a>
-              </div>
-            </div>
-
-            {Array.isArray(detailItem.tags) && detailItem.tags.length > 0 && (
-              <div className="detail-tags">
-                {detailItem.tags.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      closeDetail()
-                      setActiveHashtag(t)
-                      setPage(1)
-                    }}
-                  >
-                    #{t}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="detail-actions">
-              <a
-                href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
-                download={`${detailItem.bvid}-${detailItem.id}.gif`}
-                className="button primary"
-              >
-                {copy.dockDownload} GIF
-              </a>
-              <button
-                type="button"
-                className={'button secondary' + (detailItem.liked ? ' liked-pill' : '')}
-                onClick={() => toggleLike(detailItem.id)}
-              >
-                ♥ {detailItem.likeCount}
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}${window.location.pathname}?amber=${encodeURIComponent(detailItem.id)}`
-                  navigator.clipboard?.writeText(shareUrl).catch(() => {})
-                  setCopiedLink(true)
-                  setTimeout(() => setCopiedLink(false), 1600)
-                }}
-              >
-                {copiedLink ? ui.linkCopied : ui.shareLink}
-              </button>
-              <button
-                type="button"
-                className="detail-report-link"
-                onClick={() => {
-                  const target = detailItem
-                  closeDetail()
-                  setReportTarget(target)
-                }}
-              >
-                <svg
-                  viewBox="0 0 16 16"
-                  width="13"
-                  height="13"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3 2.5v11M3 3.5h8.5l-1.8 3 1.8 3H3" />
-                </svg>
-                <span>{copy.reportAction}</span>
-              </button>
-            </div>
-
-            <div className="detail-comments">
-              <div className="detail-comments-head">
-                <h3>
-                  {ui.commentsTitle} {commentsTotal > 0 ? `(${commentsTotal})` : ''}
-                </h3>
+      {detailItem && (() => {
+        const catMeta = copy.tags.find((x) => x.id === detailItem.category)
+        return (
+          <div
+            className="modal-backdrop detail-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detail-modal-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeDetail()
+            }}
+          >
+            <div className="modal-card glass detail-split-card">
+              <div className="detail-top-bar">
+                <h2 id="detail-modal-title">{detailItem.title}</h2>
+                <button type="button" className="dialog-close" onClick={closeDetail}>
+                  ×
+                </button>
               </div>
 
-              {user ? (
-                <form className="comment-form" onSubmit={handleCommentSubmit}>
-                  {replyTarget && (
-                    <div className="reply-chip">
-                      <span>{ui.replyTo(replyTarget.authorName)}</span>
-                      <button type="button" onClick={() => setReplyTarget(null)}>
-                        ×
-                      </button>
+              <div className="detail-split-body">
+                <div className="detail-left">
+                  <div className="detail-media-stage">
+                    <img src={detailItem.gifUrl} alt={detailItem.title} />
+                  </div>
+
+                  {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
+
+                  <div className="detail-meta-row">
+                    <div className="detail-author">
+                      {detailItem.authorAvatarUrl ? (
+                        <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
+                      ) : (
+                        <span className="detail-avatar-fallback">
+                          {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span>
+                        {detailItem.authorName} <small>#{detailItem.authorUid}</small>
+                      </span>
                     </div>
-                  )}
-                  <div className="comment-input-row">
-                    <input
-                      type="text"
-                      maxLength={300}
-                      required
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder={
-                        replyTarget ? ui.replyPlaceholder(replyTarget.authorName) : ui.commentPlaceholder
-                      }
-                    />
+                    <div className="detail-specs">
+                      <span>
+                        {detailItem.width}×{detailItem.height}
+                      </span>
+                      <span>{formatBytes(detailItem.gifBytes)}</span>
+                      <a
+                        href={`https://www.bilibili.com/video/${detailItem.bvid}?p=${detailItem.biliPage || 1}&t=${Math.floor(detailItem.startSec || 0)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="detail-tags">
+                    {catMeta && (
+                      <button
+                        type="button"
+                        className="detail-cat-badge"
+                        onClick={() => {
+                          closeDetail()
+                          setTag(catMeta.id)
+                          setPage(1)
+                        }}
+                      >
+                        {catMeta.label}
+                      </button>
+                    )}
+                    {Array.isArray(detailItem.tags) &&
+                      detailItem.tags.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => {
+                            closeDetail()
+                            setActiveHashtag(t)
+                            setPage(1)
+                          }}
+                        >
+                          #{t}
+                        </button>
+                      ))}
                     <button
-                      type="submit"
-                      className="button primary"
-                      disabled={commentBusy || !commentText.trim()}
+                      type="button"
+                      className="detail-tag-add"
+                      title={ui.addTagBtn}
+                      onClick={() => setDetailTab('tags')}
                     >
-                      {commentBusy ? '…' : ui.send}
+                      + {ui.tabTags}
                     </button>
                   </div>
-                  {commentMsg && <p className="form-msg">{commentMsg}</p>}
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  className="comment-login-hint"
-                  onClick={() => {
-                    setAuthTab('login')
-                    setAuthOpen(true)
-                  }}
-                >
-                  {ui.loginToComment}
-                </button>
-              )}
 
-              {commentsLoading && !comments.length ? (
-                <p className="dialog-lead">{ui.loadingComments}</p>
-              ) : !comments.length ? (
-                <p className="comment-empty">{ui.noComments}</p>
-              ) : (
-                <ul className="comment-list">
-                  {comments.map((c) => (
-                    <li key={c.id} className="comment-item">
-                      <div className="comment-avatar">
-                        {c.authorAvatarUrl ? (
-                          <img src={c.authorAvatarUrl} alt="" />
+                  <div className="detail-actions">
+                    <a
+                      href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
+                      download={`${detailItem.bvid}-${detailItem.id}.gif`}
+                      className="button primary"
+                    >
+                      {copy.dockDownload} GIF
+                    </a>
+                    <button
+                      type="button"
+                      className={'button secondary' + (detailItem.liked ? ' liked-pill' : '')}
+                      onClick={() => toggleLike(detailItem.id)}
+                    >
+                      ♥ {detailItem.likeCount}
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      onClick={() => {
+                        const shareUrl = `${window.location.origin}${window.location.pathname}?amber=${encodeURIComponent(detailItem.id)}`
+                        navigator.clipboard?.writeText(shareUrl).catch(() => {})
+                        setCopiedLink(true)
+                        setTimeout(() => setCopiedLink(false), 1600)
+                      }}
+                    >
+                      {copiedLink ? ui.linkCopied : ui.shareLink}
+                    </button>
+                    <button
+                      type="button"
+                      className="detail-report-link"
+                      onClick={() => {
+                        const target = detailItem
+                        closeDetail()
+                        setReportTarget(target)
+                      }}
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        width="13"
+                        height="13"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 2.5v11M3 3.5h8.5l-1.8 3 1.8 3H3" />
+                      </svg>
+                      <span>{copy.reportAction}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="detail-right">
+                  <div className="detail-right-head">
+                    <div className="detail-panel-tabs" role="tablist">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={detailTab === 'comments'}
+                        className={detailTab === 'comments' ? 'active' : ''}
+                        onClick={() => setDetailTab('comments')}
+                      >
+                        {ui.tabComments}
+                        {commentsTotal > 0 ? ` (${commentsTotal})` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={detailTab === 'tags'}
+                        className={detailTab === 'tags' ? 'active' : ''}
+                        onClick={() => setDetailTab('tags')}
+                      >
+                        {ui.tabTags}
+                        {tagVotes.length > 0 ? ` (${tagVotes.length})` : ''}
+                      </button>
+                    </div>
+                    {detailTab === 'comments' && (
+                      <div className="comment-sort-switch">
+                        <button
+                          type="button"
+                          className={commentsSort === 'hot' ? 'active' : ''}
+                          onClick={() => setCommentsSort('hot')}
+                        >
+                          {ui.sortHot}
+                        </button>
+                        <button
+                          type="button"
+                          className={commentsSort === 'time' ? 'active' : ''}
+                          onClick={() => setCommentsSort('time')}
+                        >
+                          {ui.sortTime}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {detailTab === 'comments' ? (
+                    <>
+                      <div className="detail-panel-body">
+                        {commentsLoading && !comments.length ? (
+                          <p className="dialog-lead">{ui.loadingComments}</p>
+                        ) : !comments.length ? (
+                          <p className="comment-empty">{ui.noComments}</p>
                         ) : (
-                          (c.authorName || 'A').slice(0, 1).toUpperCase()
+                          <ul className="comment-list">
+                            {comments.map((c) => (
+                              <li key={c.id} className="comment-thread">
+                                <div className="comment-item">
+                                  <div className="comment-avatar">
+                                    {c.authorAvatarUrl ? (
+                                      <img src={c.authorAvatarUrl} alt="" />
+                                    ) : (
+                                      (c.authorName || 'A').slice(0, 1).toUpperCase()
+                                    )}
+                                  </div>
+                                  <div className="comment-main">
+                                    <div className="comment-meta">
+                                      <strong>{c.authorName}</strong>
+                                      {c.isAmberAuthor && (
+                                        <span className="comment-badge">{ui.authorBadge}</span>
+                                      )}
+                                      {c.isPinned && (
+                                        <span className="comment-pin-badge">{ui.pinnedBadge}</span>
+                                      )}
+                                      <time>{formatCommentTime(c.createdAt, ui)}</time>
+                                    </div>
+                                    <p className="comment-body">{c.body}</p>
+                                    <div className="comment-action-bar">
+                                      <button
+                                        type="button"
+                                        className={'comment-like-btn' + (c.liked ? ' liked' : '')}
+                                        onClick={() => handleToggleCommentLike(c.id)}
+                                      >
+                                        ♥ {c.likeCount || 0}
+                                      </button>
+                                      {user && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setReplyTarget(c)
+                                            commentInputRef.current?.focus()
+                                          }}
+                                        >
+                                          {ui.reply}
+                                        </button>
+                                      )}
+                                      {c.canPin && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleCommentPin(c.id)}
+                                        >
+                                          {c.isPinned ? ui.unpin : ui.pin}
+                                        </button>
+                                      )}
+                                      {c.canDelete && (
+                                        <button
+                                          type="button"
+                                          className="danger"
+                                          onClick={() => handleDeleteComment(c.id)}
+                                        >
+                                          {ui.del}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {Array.isArray(c.replies) && c.replies.length > 0 && (
+                                  <ul className="comment-replies">
+                                    {c.replies.map((r) => (
+                                      <li key={r.id} className="comment-item comment-reply-item">
+                                        <div className="comment-avatar comment-avatar-sm">
+                                          {r.authorAvatarUrl ? (
+                                            <img src={r.authorAvatarUrl} alt="" />
+                                          ) : (
+                                            (r.authorName || 'A').slice(0, 1).toUpperCase()
+                                          )}
+                                        </div>
+                                        <div className="comment-main">
+                                          <div className="comment-meta">
+                                            <strong>{r.authorName}</strong>
+                                            {r.isAmberAuthor && (
+                                              <span className="comment-badge">{ui.authorBadge}</span>
+                                            )}
+                                            <time>{formatCommentTime(r.createdAt, ui)}</time>
+                                          </div>
+                                          <p className="comment-body">
+                                            {r.replyToName && r.replyToId !== c.id && (
+                                              <span className="comment-reply-ref">
+                                                @{r.replyToName}{' '}
+                                              </span>
+                                            )}
+                                            {r.body}
+                                          </p>
+                                          <div className="comment-action-bar">
+                                            <button
+                                              type="button"
+                                              className={
+                                                'comment-like-btn' + (r.liked ? ' liked' : '')
+                                              }
+                                              onClick={() => handleToggleCommentLike(r.id, c.id)}
+                                            >
+                                              ♥ {r.likeCount || 0}
+                                            </button>
+                                            {user && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setReplyTarget(r)
+                                                  commentInputRef.current?.focus()
+                                                }}
+                                              >
+                                                {ui.reply}
+                                              </button>
+                                            )}
+                                            {r.canDelete && (
+                                              <button
+                                                type="button"
+                                                className="danger"
+                                                onClick={() => handleDeleteComment(r.id, c.id)}
+                                              >
+                                                {ui.del}
+                                              </button>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {commentsHasMore && (
+                          <button
+                            type="button"
+                            className="comment-more-btn"
+                            disabled={commentsLoading}
+                            onClick={() =>
+                              loadComments(detailItem.id, commentsPage + 1, true, commentsSort)
+                            }
+                          >
+                            {commentsLoading ? ui.loading : ui.loadMoreComments}
+                          </button>
                         )}
                       </div>
-                      <div className="comment-main">
-                        <div className="comment-meta">
-                          <strong>{c.authorName}</strong>
-                          {c.isAmberAuthor && <span className="comment-badge">{ui.authorBadge}</span>}
-                          <time>{formatCommentTime(c.createdAt, ui)}</time>
-                          <div className="comment-ops">
-                            {user && (
-                              <button type="button" onClick={() => setReplyTarget(c)}>
-                                {ui.reply}
-                              </button>
-                            )}
-                            {c.canDelete && (
-                              <button
-                                type="button"
-                                className="danger"
-                                onClick={() => handleDeleteComment(c.id)}
-                              >
-                                {ui.del}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <p className="comment-body">
-                          {c.replyToName && <span className="comment-reply-ref">@{c.replyToName} </span>}
-                          {c.body}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
 
-              {commentsHasMore && (
-                <button
-                  type="button"
-                  className="comment-more-btn"
-                  disabled={commentsLoading}
-                  onClick={() => loadComments(detailItem.id, commentsPage + 1, true)}
-                >
-                  {commentsLoading ? ui.loading : ui.loadMoreComments}
-                </button>
-              )}
+                      <div className="detail-panel-foot">
+                        {user ? (
+                          <form className="comment-form" onSubmit={handleCommentSubmit}>
+                            {replyTarget && (
+                              <div className="reply-chip">
+                                <span>{ui.replyTo(replyTarget.authorName)}</span>
+                                <button type="button" onClick={() => setReplyTarget(null)}>
+                                  ×
+                                </button>
+                              </div>
+                            )}
+                            <div className="comment-input-row">
+                              <input
+                                ref={commentInputRef}
+                                type="text"
+                                maxLength={300}
+                                required
+                                value={commentText}
+                                onChange={(e) => setCommentText(e.target.value)}
+                                placeholder={
+                                  replyTarget
+                                    ? ui.replyPlaceholder(replyTarget.authorName)
+                                    : ui.commentPlaceholder
+                                }
+                              />
+                              <button
+                                type="submit"
+                                className="button primary"
+                                disabled={commentBusy || !commentText.trim()}
+                              >
+                                {commentBusy ? '…' : ui.send}
+                              </button>
+                            </div>
+                            {commentMsg && <p className="form-msg">{commentMsg}</p>}
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="comment-login-hint"
+                            onClick={() => {
+                              setAuthTab('login')
+                              setAuthOpen(true)
+                            }}
+                          >
+                            {ui.loginToComment}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="detail-panel-body">
+                        <p className="tag-vote-hint">{ui.tagThresholdHint(tagVoteThreshold)}</p>
+                        {tagVoteLoading && !tagVotes.length ? (
+                          <p className="dialog-lead">{ui.loading}</p>
+                        ) : !tagVotes.length ? (
+                          <p className="comment-empty">{ui.noTagVotes}</p>
+                        ) : (
+                          <ul className="tag-vote-list">
+                            {tagVotes.map((tv) => (
+                              <li key={tv.tag} className="tag-vote-row">
+                                <div className="tag-vote-info">
+                                  <strong>#{tv.tag}</strong>
+                                  {tv.promoted ? (
+                                    <span className="tag-promoted-badge">{ui.tagPromoted}</span>
+                                  ) : (
+                                    <span className="tag-vote-progress">
+                                      {tv.votes} / {tagVoteThreshold}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={proposeTagBusy}
+                                  className={'tag-vote-btn' + (tv.voted ? ' voted' : '')}
+                                  onClick={() => handleVoteTag(tv.tag)}
+                                >
+                                  {tv.voted ? `✓ ${tv.votes}` : `+1 · ${tv.votes}`}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="detail-panel-foot">
+                        {user ? (
+                          <form
+                            className="comment-form"
+                            onSubmit={(e) => {
+                              e.preventDefault()
+                              handleVoteTag(proposeTagText)
+                            }}
+                          >
+                            <div className="comment-input-row">
+                              <input
+                                type="text"
+                                maxLength={16}
+                                value={proposeTagText}
+                                onChange={(e) => setProposeTagText(e.target.value)}
+                                placeholder={ui.proposeTagPlaceholder}
+                              />
+                              <button
+                                type="submit"
+                                className="button primary"
+                                disabled={proposeTagBusy || !proposeTagText.trim()}
+                              >
+                                {proposeTagBusy ? '…' : ui.proposeTagBtn}
+                              </button>
+                            </div>
+                            {proposeTagMsg && <p className="form-msg">{proposeTagMsg}</p>}
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            className="comment-login-hint"
+                            onClick={() => {
+                              setAuthTab('login')
+                              setAuthOpen(true)
+                            }}
+                          >
+                            {ui.loginToVoteTag}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {reportTarget && (
         <div

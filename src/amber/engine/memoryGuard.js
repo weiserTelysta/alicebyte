@@ -11,7 +11,10 @@ export const LONG_CLIP_HINT_SECONDS = 10
 export function isMobileOrSafariEnv() {
   if (typeof navigator === 'undefined') return false
   const ua = navigator.userAgent || ''
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua)
+  // iPadOS 13+ requests desktop sites with a macOS user agent and no "Mobile"
+  // token, so touch support is the only reliable way to spot an iPad.
+  const isIPadOS = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isIPadOS
   const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua)
   return isMobile || isSafari
 }

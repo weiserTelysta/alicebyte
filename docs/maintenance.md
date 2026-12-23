@@ -50,6 +50,11 @@
 - 改着色器后运行 `npm run posters` 生成四张回退静帧并检查透明度。源码在 `src/sculpture/shaders.js`，同时供 Next 和海报用的 Vite 渲染页读取。
 - 主题或色板调整后运行颜色、角色、静态样式、浏览器和回退测试。首页主题图在选中时换源，首屏主图保持高优先级。
 
+## 赛博琥珀
+
+- 产品页和赛博琥珀页的 `Cross-Origin-Embedder-Policy` 必须是 `require-corp`，同时发送 `Cross-Origin-Opener-Policy: same-origin`；`public/_headers`、`tests/server.mjs` 与 API 的 wasm 响应要同步。不要改回 `credentialless`：Safari 不支持它，`crossOriginIsolated` 会变成 `false`，`SharedArrayBuffer` 不可用，ffmpeg.wasm 只能跑单线程。
+- 赛博琥珀页左上角的品牌 Logo 是当前语言下本页面的链接（例如 `/en/products/cyber-amber`），不要再指回首页。社区区的多级 CSS Grid 都需要用 `minmax(0, 1fr)` / `min-width: 0` 封锁 `min-width: auto` 的 min-content 传播：否则窄屏筛选栏、以及任一张长标题卡片都会把整列撑宽，并在标题右端硬切（Chrome 与 Safari 都会复现）。
+
 ## 字体、图标和图片
 
 字体全部自托管在 `public/fonts/`，CSS 声明在 `src/fonts/`，由 `npm run fonts` 生成。脚本从 `content.js`、`routes.js` 与 `palette/colors.js` 收集当前语言实际会出现的汉字，分别生成中英文 `Noto Sans SC` 字集；还保留英文页会渲染的中文颜色名和品牌字样。新增或修改中文文案后必须重新运行 `npm run fonts`，否则新字会回退到系统字体。运行后检查 `src/fonts/` 中 CSS 引用到的 WOFF2 文件都存在并提交；授权文本在 `public/fonts/licenses/`。不要改回 Google Fonts 的异步样式表，也不要换成会改变字体名或回退度量的加载方式。

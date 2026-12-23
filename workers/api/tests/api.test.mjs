@@ -104,6 +104,7 @@ before(async () => {
   const sql5 = await readFile('migrations/0005_user_avatar.sql', 'utf8')
   const sql6 = await readFile('migrations/0006_amber_comments.sql', 'utf8')
   const sql7 = await readFile('migrations/0007_full_bili_categories.sql', 'utf8')
+  const sql8 = await readFile('migrations/0008_threads_tags_notifications.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -111,6 +112,7 @@ before(async () => {
   await db.exec(stripComments(sql5))
   await db.exec(stripComments(sql6))
   await db.exec(stripComments(sql7))
+  await db.exec(stripComments(sql8))
 })
 
 after(async () => {
@@ -407,15 +409,30 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(row.raw_impressions, 1)
   assert.ok(row.hot_score > 0)
 
-  // Community #tags hot aggregation & hashtag filtering
+  // Community #tags hot aggregation, hashtag filtering & gallery search (?q=)
   const tagsRes = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/tags')).json()
   assert.ok(tagsRes.items.some((t) => t.tag === '街霸6' && t.count === 1))
   const byHash = await (
     await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?hashtag=' + encodeURIComponent('街霸6'))
   ).json()
   assert.equal(byHash.items.length, 1)
+  const byQuery = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?q=' + encodeURIComponent('回眸'))
+  ).json()
+  assert.equal(byQuery.items.length, 1)
+  const byMiss = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?q=' + encodeURIComponent('不存在的词'))
+  ).json()
+  assert.equal(byMiss.items.length, 0)
 
-  // Per-amber comment create, reply, list, and delete
+  // Dynamic XML sitemap includes approved amber & image tag
+  const sitemapRes = await mf.dispatchFetch('http://127.0.0.1/api/sitemap-ambers.xml')
+  assert.equal(sitemapRes.status, 200)
+  const sitemapXml = await sitemapRes.text()
+  assert.ok(sitemapXml.includes(`?amber=${amberId}`))
+  assert.ok(sitemapXml.includes('<image:image>'))
+
+  // Nested 2-level comments, comment likes, pin, hot/time sort & notifications
   const c1Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
     method: 'POST',
     headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
@@ -424,6 +441,7 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(c1Res.status, 201)
   const { comment: c1 } = await c1Res.json()
   assert.equal(c1.isAmberAuthor, true)
+  assert.equal(c1.rootId, null)
 
   const c2Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
     method: 'POST',
@@ -433,14 +451,71 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(c2Res.status, 201)
   const { comment: c2 } = await c2Res.json()
   assert.equal(c2.replyToName, '星辰')
+  assert.equal(c2.rootId, c1.id)
+
+  // Like c1 and pin c1 as amber author
+  const cLike = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments/${c1.id}/like`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(cLike.status, 200)
+  assert.equal((await cLike.json()).likeCount, 1)
+
+  const cPin = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments/${c1.id}/pin`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(cPin.status, 200)
+  assert.equal((await cPin.json()).isPinned, true)
 
   const cList = await (
-    await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {
+    await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments?sort=hot`, {
       headers: { Cookie: adminCookie },
     })
   ).json()
   assert.equal(cList.total, 2)
-  assert.equal(cList.items.length, 2)
+  assert.equal(cList.items.length, 1)
+  assert.equal(cList.items[0].isPinned, true)
+  assert.equal(cList.items[0].likeCount, 1)
+  assert.equal(cList.items[0].liked, true)
+  assert.equal(cList.items[0].replies.length, 1)
+  assert.equal(cList.items[0].replies[0].id, c2.id)
+
+  // Author (userCookie) received approval + reply notifications and can mark read
+  const notifBefore = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/notifications', {
+      headers: { Cookie: userCookie },
+    })
+  ).json()
+  assert.ok(notifBefore.unreadCount >= 2)
+  assert.ok(notifBefore.items.some((n) => n.type === 'reply'))
+  assert.ok(notifBefore.items.some((n) => n.type === 'amber_approved'))
+
+  const markRead = await mf.dispatchFetch('http://127.0.0.1/api/notifications/read', {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  assert.equal(markRead.status, 200)
+  assert.equal((await markRead.json()).unreadCount, 0)
+
+  // Community #Tag voting & owner/staff instant promotion into ambers.tags_json
+  const tvPost = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag: '格斗神操作' }),
+  })
+  assert.equal(tvPost.status, 200)
+  const tvData = await tvPost.json()
+  assert.equal(tvData.promoted, true)
+  assert.ok(tvData.activeTags.includes('格斗神操作'))
+
+  const tvList = await (
+    await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes`, {
+      headers: { Cookie: userCookie },
+    })
+  ).json()
+  assert.ok(tvList.items.some((x) => x.tag === '格斗神操作' && x.promoted === true))
 
   const delC = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments/${c2.id}`, {
     method: 'DELETE',

@@ -340,6 +340,10 @@ try {
   assert.equal(await page.evaluate(() => document.body.dataset.page), 'cyber-amber')
   assert.equal(await page.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await page.locator('.masthead.immersive-head .brand').count(), 1)
+  assert.equal(
+    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    '/products/cyber-amber'
+  )
   assert.equal(await page.locator('#nav').count(), 0)
   assert.ok((await page.locator('.output-dock').boundingBox()).height >= 340)
   await fits(page)
@@ -375,6 +379,77 @@ try {
   }
   assert.deepEqual(repeated, [])
   await direct.close()
+
+  // A long nowrap title must not widen its own CSS-grid column (the bug was
+  // visible in every browser, not only WebKit).
+  const galleryItem = (id, title, likeCount) => ({
+    id,
+    title,
+    category: 'game',
+    caption: '经典名场面',
+    tags: ['game', '街霸6'],
+    bvid: 'BV1xx411c7mD',
+    biliPage: 1,
+    startSec: 6,
+    endSec: 11,
+    gifUrl: '/og/cyber-amber.png',
+    posterUrl: '/og/cyber-amber.png',
+    gifBytes: 180000,
+    width: 640,
+    height: 360,
+    likeCount,
+    commentCount: 0,
+    approvedAt: 1766500000,
+    authorName: 'weiser',
+    authorUid: 1,
+    authorAvatarUrl: null,
+    isFresh: false,
+    liked: false,
+    impToken: '',
+  })
+  const gallery = await browser.newPage({ baseURL, viewport: { width: 1279, height: 900 } })
+  await gallery.route('**/api/amber/feed**', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [
+          galleryItem('layout-1', '24下晃拆-草薙真吾', 1),
+          galleryItem('layout-2', '梅原大吾 Evo Moment 37 背水一战【AI修复+4k】', 0),
+          galleryItem('layout-3', '紧张哥绿冲捡手柄', 0),
+        ],
+        total: 3,
+        totalPages: 1,
+      }),
+    })
+  )
+  await gallery.goto('/products/cyber-amber')
+  await gallery.waitForSelector('.amber-card')
+  await gallery.locator('.community-section').scrollIntoViewIfNeeded()
+  await gallery.waitForTimeout(400)
+  const cards = await gallery.evaluate(() =>
+    [...document.querySelectorAll('.amber-card')].map((card) => {
+      const title = card.querySelector('.amber-title-row h3')
+      const media = card.querySelector('.amber-media')
+      return {
+        width: card.getBoundingClientRect().width,
+        mediaWidth: media.getBoundingClientRect().width,
+        titleRight: title.getBoundingClientRect().right,
+        cardRight: card.getBoundingClientRect().right,
+        titleClientWidth: title.clientWidth,
+        titleScrollWidth: title.scrollWidth,
+        textOverflow: getComputedStyle(title).textOverflow,
+      }
+    })
+  )
+  assert.equal(cards.length, 3)
+  assert.ok(
+    Math.max(...cards.map((card) => card.width)) - Math.min(...cards.map((card) => card.width)) < 1
+  )
+  assert.ok(cards.every((card) => card.mediaWidth <= card.width + 0.5))
+  assert.ok(cards.every((card) => card.titleRight <= card.cardRight + 0.5))
+  assert.ok(cards[1].titleScrollWidth > cards[1].titleClientWidth)
+  assert.equal(cards[1].textOverflow, 'ellipsis')
+  await gallery.close()
 
   assert.deepEqual(errors, [])
   console.log('Chromium desktop interactions passed')
@@ -422,6 +497,17 @@ try {
   assert.equal(lost.status(), 404)
   await page.getByText('ページが見つかりません').waitFor()
   assert.equal(await page.locator('main a').getAttribute('href'), '/ja')
+
+  // The 360px class of Android phones must not get a horizontal scrollbar from
+  // the Cyber Amber filter bar, and the logo must stay on the locale's page.
+  await page.setViewportSize({ width: 360, height: 844 })
+  await page.goto('/en/products/cyber-amber')
+  await page.waitForSelector('h1')
+  await fits(page)
+  assert.equal(
+    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    '/en/products/cyber-amber'
+  )
   console.log('WebKit mobile navigation passed')
 } finally {
   await mobileBrowser.close()

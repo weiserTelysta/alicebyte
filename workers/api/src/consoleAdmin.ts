@@ -1,5 +1,6 @@
 import { getAuthenticatedSession, recordAudit } from './auth'
 import { HttpError, json, nowSeconds, readJson } from './http'
+import { pushNotification } from './notifications'
 import { computeHotScore, recomputeRollingScores } from './ranking'
 import type { ApiEnv, UserRecord } from './types'
 
@@ -107,13 +108,14 @@ export async function handleConsoleApi(
     const promoteTrusted = body.promoteTrusted === true
 
     const row = await env.DB.prepare(
-      `SELECT id, author_id, storage_rev, staging_gif_key, staging_poster_key, status
+      `SELECT id, author_id, title, storage_rev, staging_gif_key, staging_poster_key, status
          FROM ambers WHERE id = ?1`
     )
       .bind(amberId)
       .first<{
         id: string
         author_id: string
+        title: string
         storage_rev: number
         staging_gif_key: string | null
         staging_poster_key: string | null
@@ -181,6 +183,13 @@ export async function handleConsoleApi(
       env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {}),
     ])
     await recordAudit(env, admin.id, 'amber.approve', 'amber', amberId, { promoteTrusted })
+    await pushNotification(env, {
+      userId: row.author_id,
+      actorId: admin.id,
+      type: 'amber_approved',
+      amberId,
+      preview: row.title,
+    })
     return json({ ok: true, id: amberId, approvedAt: now })
   }
 
@@ -191,10 +200,16 @@ export async function handleConsoleApi(
     const body = await readJson(request)
     const reason = String(body.reason || '不符合社区内容规范').trim().slice(0, 200)
     const row = await env.DB.prepare(
-      'SELECT staging_gif_key, staging_poster_key, status FROM ambers WHERE id = ?1'
+      'SELECT author_id, title, staging_gif_key, staging_poster_key, status FROM ambers WHERE id = ?1'
     )
       .bind(amberId)
-      .first<{ staging_gif_key: string | null; staging_poster_key: string | null; status: string }>()
+      .first<{
+        author_id: string
+        title: string
+        staging_gif_key: string | null
+        staging_poster_key: string | null
+        status: string
+      }>()
     if (!row || row.status !== 'pending') {
       throw new HttpError(404, '待审作品不存在。', 'NOT_FOUND')
     }
@@ -209,6 +224,13 @@ export async function handleConsoleApi(
       .bind(reason, admin.id, nowSeconds(), amberId)
       .run()
     await recordAudit(env, admin.id, 'amber.reject', 'amber', amberId, { reason })
+    await pushNotification(env, {
+      userId: row.author_id,
+      actorId: admin.id,
+      type: 'amber_rejected',
+      amberId,
+      preview: `${row.title}: ${reason}`,
+    })
     return json({ ok: true, id: amberId })
   }
 

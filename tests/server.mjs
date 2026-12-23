@@ -55,6 +55,11 @@ export async function startStaticServer() {
       response.end('{"items":[]}')
       return
     }
+    if (pathname === '/api/notifications') {
+      response.writeHead(200, { 'content-type': types['.json'] })
+      response.end('{"items":[],"unreadCount":0}')
+      return
+    }
     if (pathname === '/api/amber/impressions') {
       response.writeHead(204)
       response.end()
@@ -79,7 +84,9 @@ export async function startStaticServer() {
       }
       if (isolatedPaths.has(pathname) || pathname.startsWith('/vendor/ffmpeg/')) {
         headers['cross-origin-opener-policy'] = 'same-origin'
-        headers['cross-origin-embedder-policy'] = 'credentialless'
+        // Safari (WebKit) ignores `credentialless`, so use the strict policy
+        // WebKit does support to enable crossOriginIsolated + SharedArrayBuffer.
+        headers['cross-origin-embedder-policy'] = 'require-corp'
         headers['cross-origin-resource-policy'] = 'cross-origin'
       }
       response.writeHead(200, headers)
