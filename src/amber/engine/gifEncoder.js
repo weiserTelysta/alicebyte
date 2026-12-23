@@ -6,7 +6,7 @@
 
 import { FFmpeg } from '@ffmpeg/ffmpeg'
 
-const DEFAULT_WASM_CDN = 'https://media.alicebyte.com/vendor/ffmpeg'
+const DEFAULT_WASM_CDN = '/api/vendor/ffmpeg'
 
 let activeInstance = null
 let activeMode = null
@@ -18,6 +18,8 @@ function resolveWasmBase() {
     if (host === '127.0.0.1' || host === 'localhost') {
       return `${window.location.origin}/vendor/ffmpeg`
     }
+    const configured = process.env.NEXT_PUBLIC_FFMPEG_WASM_BASE || DEFAULT_WASM_CDN
+    return configured.startsWith('/') ? `${window.location.origin}${configured}` : configured
   }
   return process.env.NEXT_PUBLIC_FFMPEG_WASM_BASE || DEFAULT_WASM_CDN
 }

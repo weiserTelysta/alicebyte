@@ -77,6 +77,48 @@ export default {
         response = await handleAmberRoutes(request, env, pathname, url)
       } else if (pathname === '/api/health') {
         response = json({ ok: true, service: 'alicebyte-api' })
+      } else if (
+        (pathname === '/api/vendor/ffmpeg/mt/ffmpeg-core.wasm' ||
+          pathname === '/api/vendor/ffmpeg/st/ffmpeg-core.wasm') &&
+        SAFE_METHODS.has(request.method)
+      ) {
+        const key = pathname.slice('/api/'.length)
+        const obj = await env.PUBLIC_BUCKET.get(key)
+        if (!obj) {
+          response = json({ error: 'WASM 资源缺失。', code: 'NOT_FOUND' }, 404)
+        } else {
+          response = new Response(request.method === 'HEAD' ? null : obj.body, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/wasm',
+              'Content-Length': String(obj.size),
+              'Cache-Control': 'public, max-age=31536000, immutable',
+              'Cross-Origin-Resource-Policy': 'same-origin',
+              'Cross-Origin-Opener-Policy': 'same-origin',
+              'Cross-Origin-Embedder-Policy': 'credentialless',
+            },
+          })
+        }
+      } else if (pathname.startsWith('/api/media/amber/') && SAFE_METHODS.has(request.method)) {
+        const key = pathname.slice('/api/media/'.length)
+        if (!/^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key)) {
+          response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
+        } else {
+          const obj = await env.PUBLIC_BUCKET.get(key)
+          if (!obj) {
+            response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
+          } else {
+            response = new Response(request.method === 'HEAD' ? null : obj.body, {
+              status: 200,
+              headers: {
+                'Content-Type': key.endsWith('.gif') ? 'image/gif' : 'image/webp',
+                'Content-Length': String(obj.size),
+                'Cache-Control': 'public, max-age=31536000, immutable',
+                'Cross-Origin-Resource-Policy': 'same-origin',
+              },
+            })
+          }
+        }
       } else {
         response = json({ error: '接口不存在。', code: 'NOT_FOUND' }, 404)
       }
