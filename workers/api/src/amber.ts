@@ -125,39 +125,80 @@ export async function handleAmberRoutes(
   pathname: string,
   url: URL
 ): Promise<Response> {
-  // 1. GET /api/amber/feed (Rolling 7d Top / Latest / Hall of Fame + Fresh Exploration Slots)
+  // 1. GET /api/amber/feed (D1-backed paginated gallery: sort=hot|latest|featured|all, period=7d|30d|365d|all)
   if (pathname === '/api/amber/feed' && request.method === 'GET') {
-    const sortParam = url.searchParams.get('sort')
-    const sort = sortParam === 'latest' || sortParam === 'all_time' ? sortParam : 'rolling'
+    const sortParam = url.searchParams.get('sort') || 'hot'
+    const sort =
+      sortParam === 'latest' || sortParam === 'featured' || sortParam === 'all'
+        ? sortParam
+        : sortParam === 'all_time'
+          ? 'featured'
+          : 'hot'
+    const periodParam = url.searchParams.get('period') || '7d'
+    const period =
+      periodParam === '30d' || periodParam === '365d' || periodParam === 'all'
+        ? periodParam
+        : '7d'
     const tagParam = url.searchParams.get('tag') || ''
     const tag = VALID_TAGS.has(tagParam) ? tagParam : ''
-    const limit = Math.max(1, Math.min(40, Number(url.searchParams.get('limit')) || 24))
+    const pageSize = Math.max(1, Math.min(36, Number(url.searchParams.get('limit')) || 12))
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
+    const offset = (page - 1) * pageSize
     const now = nowSeconds()
-    const sevenDaysAgo = now - 7 * 24 * 3600
 
-    let rows: FeedRow[] = []
-    if (sort === 'rolling') {
-      const sql = tag
-        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved' AND a.approved_at >= ?1 AND a.tags_json LIKE ?2
-            ORDER BY a.hot_score DESC, a.approved_at DESC LIMIT ?3`
-        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved' AND a.approved_at >= ?1
-            ORDER BY a.hot_score DESC, a.approved_at DESC LIMIT ?2`
-      const res = tag
-        ? await env.DB.prepare(sql).bind(sevenDaysAgo, `%"${tag}"%`, limit).all<FeedRow>()
-        : await env.DB.prepare(sql).bind(sevenDaysAgo, limit).all<FeedRow>()
-      rows = res.results
+    const periodSeconds =
+      period === '7d'
+        ? 7 * 86400
+        : period === '30d'
+          ? 30 * 86400
+          : period === '365d'
+            ? 365 * 86400
+            : null
+    const minApprovedAt = sort === 'hot' && periodSeconds ? now - periodSeconds : 0
 
-      // Interleave 1–2 Fresh Exploration slots (< 6h or < 50 raw impressions) at slots #3 & #7
+    const whereParts = ["a.status = 'approved'"]
+    const whereBinds: Array<string | number> = []
+    if (minApprovedAt > 0) {
+      whereBinds.push(minApprovedAt)
+      whereParts.push(`a.approved_at >= ?${whereBinds.length}`)
+    }
+    if (tag) {
+      whereBinds.push(`%"${tag}"%`)
+      whereParts.push(`a.tags_json LIKE ?${whereBinds.length}`)
+    }
+    const whereSql = whereParts.join(' AND ')
+
+    const countRow = await env.DB.prepare(`SELECT count(*) AS n FROM ambers a WHERE ${whereSql}`)
+      .bind(...whereBinds)
+      .first<{ n: number }>()
+    const total = countRow?.n ?? 0
+    const totalPages = Math.max(1, Math.ceil(total / pageSize))
+
+    const orderSql =
+      sort === 'hot'
+        ? period === '7d'
+          ? 'a.hot_score DESC, a.like_count DESC, a.approved_at DESC'
+          : 'a.like_count DESC, a.hot_score DESC, a.approved_at DESC'
+        : sort === 'featured'
+          ? 'a.boost_factor DESC, a.like_count DESC, a.approved_at DESC'
+          : 'a.approved_at DESC'
+
+    const listBinds = [...whereBinds, pageSize, offset]
+    const listRes = await env.DB.prepare(
+      `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+              a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+              a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+              u.display_name AS author_name, u.public_uid AS author_uid
+         FROM ambers a JOIN users u ON u.id = a.author_id
+        WHERE ${whereSql}
+        ORDER BY ${orderSql} LIMIT ?${whereBinds.length + 1} OFFSET ?${whereBinds.length + 2}`
+    )
+      .bind(...listBinds)
+      .all<FeedRow>()
+    let rows = listRes.results
+
+    // On page 1 of 7-day rolling hot board, interleave 1–2 Fresh Exploration slots
+    if (sort === 'hot' && period === '7d' && page === 1 && rows.length >= 3) {
       const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
       const freshSql = tag
         ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
@@ -185,31 +226,7 @@ export async function handleAmberRoutes(
         rows = rows.filter((r) => r.id !== candidate.id)
         rows.splice(Math.min(targetPos, rows.length), 0, candidate)
       }
-      rows = rows.slice(0, limit)
-    } else {
-      const orderClause =
-        sort === 'latest'
-          ? 'a.approved_at DESC'
-          : 'a.like_count DESC, a.approved_at DESC'
-      const sql = tag
-        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved' AND a.tags_json LIKE ?1
-            ORDER BY ${orderClause} LIMIT ?2`
-        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved'
-            ORDER BY ${orderClause} LIMIT ?1`
-      const res = tag
-        ? await env.DB.prepare(sql).bind(`%"${tag}"%`, limit).all<FeedRow>()
-        : await env.DB.prepare(sql).bind(limit).all<FeedRow>()
-      rows = res.results
+      rows = rows.slice(0, pageSize)
     }
 
     const session = await getAuthenticatedSession(request, env)
@@ -219,7 +236,7 @@ export async function handleAmberRoutes(
       rows.map(async (row, idx) => {
         const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
         const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
-        card.impToken = await signImpToken(env, row.id, idx, now)
+        card.impToken = await signImpToken(env, row.id, offset + idx, now)
         const vHash = await computeVoterHash(
           request,
           env,
@@ -237,7 +254,17 @@ export async function handleAmberRoutes(
       })
     )
 
-    const res = json({ sort, tag: tag || null, items })
+    const res = json({
+      sort,
+      period,
+      tag: tag || null,
+      page,
+      pageSize,
+      total,
+      totalPages,
+      hasMore: page < totalPages,
+      items,
+    })
     if (voter.isNew) {
       const secure = new URL(request.url).protocol === 'https:'
       res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))

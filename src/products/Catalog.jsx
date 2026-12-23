@@ -9,23 +9,21 @@ import { categories, productHref } from './catalog'
 
 function CyberAmberMark() {
   return (
-    <svg className="product-glyph" viewBox="0 0 120 88" aria-hidden="true">
+    <svg className="product-glyph" viewBox="0 0 36 36" aria-hidden="true">
       <defs>
         <linearGradient id="amberFacet" x1="15%" y1="10%" x2="85%" y2="90%">
-          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.88" />
-          <stop offset="65%" stopColor="#eab676" stopOpacity="0.78" />
-          <stop offset="100%" stopColor="var(--link)" stopOpacity="0.72" />
+          <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.92" />
+          <stop offset="100%" stopColor="#eab676" stopOpacity="0.86" />
         </linearGradient>
       </defs>
       <polygon
-        points="60,12 88,30 78,72 42,72 32,30"
+        points="18,4 31,13 26,31 10,31 5,13"
         fill="url(#amberFacet)"
-        fillOpacity="0.18"
+        fillOpacity="0.16"
         stroke="url(#amberFacet)"
         strokeWidth="1.5"
       />
-      <polygon points="60,24 76,35 70,62 50,62 44,35" fill="url(#amberFacet)" fillOpacity="0.28" />
-      <polygon points="56,38 56,54 70,46" fill="currentColor" fillOpacity="0.82" />
+      <polygon points="15,13 15,23 24,18" fill="currentColor" fillOpacity="0.85" />
     </svg>
   )
 }
@@ -70,18 +68,13 @@ export function Catalog({ locale }) {
               const cardBody = (
                 <>
                   <span className="grain" aria-hidden="true"></span>
-                  <div className="product-visual" aria-hidden="true">
+                  <div className="product-head">
                     <CyberAmberMark />
-                  </div>
-                  <div className="product-meta">
-                    <div>
-                      <h3>{product[locale]}</h3>
-                      {product.note?.[locale] && <p>{product.note[locale]}</p>}
-                    </div>
                     <svg className="icon product-arrow" aria-hidden="true">
                       <use href="#diagonal" />
                     </svg>
                   </div>
+                  <h3>{product[locale]}</h3>
                 </>
               )
 

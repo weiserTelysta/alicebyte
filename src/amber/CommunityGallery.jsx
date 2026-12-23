@@ -55,8 +55,13 @@ function useTurnstile(containerRef, active, action) {
 }
 
 export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigger }) {
-  const [sort, setSort] = useState('rolling')
+  const PERIODS = ['7d', '30d', '365d', 'all']
+  const [sort, setSort] = useState('hot')
+  const [period, setPeriod] = useState('7d')
   const [tag, setTag] = useState('')
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [total, setTotal] = useState(0)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
@@ -111,7 +116,8 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
     setLoading(true)
     setOffline(false)
     try {
-      const params = new URLSearchParams({ sort })
+      const params = new URLSearchParams({ sort, page: String(page), limit: '12' })
+      if (sort === 'hot') params.set('period', period)
       if (tag) params.set('tag', tag)
       const res = await fetch(`/api/amber/feed?${params.toString()}`, {
         credentials: 'same-origin',
@@ -123,13 +129,15 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       }
       const data = await res.json()
       setItems(Array.isArray(data.items) ? data.items : [])
+      setTotal(Number(data.total) || 0)
+      setTotalPages(Math.max(1, Number(data.totalPages) || 1))
     } catch {
       setOffline(true)
       setItems([])
     } finally {
       setLoading(false)
     }
-  }, [sort, tag])
+  }, [sort, period, tag, page])
 
   useEffect(() => {
     loadSession()
@@ -423,10 +431,27 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
 
       <div className="community-bar">
         <div className="sort-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sort === 'hot'}
+            className={'period-cycle' + (sort === 'hot' ? ' active' : '')}
+            onClick={() => {
+              if (sort === 'hot') {
+                setPeriod((cur) => PERIODS[(PERIODS.indexOf(cur) + 1) % PERIODS.length])
+              } else {
+                setSort('hot')
+              }
+              setPage(1)
+            }}
+            title="点击切换：本周 / 本月 / 本年 / 全部"
+          >
+            {copy.periodLabels?.[period] || copy.sortRolling} ↻
+          </button>
           {[
-            ['rolling', copy.sortRolling],
             ['latest', copy.sortLatest],
-            ['all_time', copy.sortAllTime],
+            ['featured', copy.sortAllTime],
+            ['all', copy.sortAll || copy.allTags],
           ].map(([key, label]) => (
             <button
               key={key}
@@ -434,14 +459,24 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               role="tab"
               aria-selected={sort === key}
               className={sort === key ? 'active' : ''}
-              onClick={() => setSort(key)}
+              onClick={() => {
+                setSort(key)
+                setPage(1)
+              }}
             >
               {label}
             </button>
           ))}
         </div>
         <div className="tag-chips">
-          <button type="button" className={!tag ? 'active' : ''} onClick={() => setTag('')}>
+          <button
+            type="button"
+            className={!tag ? 'active' : ''}
+            onClick={() => {
+              setTag('')
+              setPage(1)
+            }}
+          >
             {copy.allTags}
           </button>
           {copy.tags.map((item) => (
@@ -449,7 +484,10 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               key={item.id}
               type="button"
               className={tag === item.id ? 'active' : ''}
-              onClick={() => setTag(item.id)}
+              onClick={() => {
+                setTag(item.id)
+                setPage(1)
+              }}
             >
               {item.label}
             </button>
@@ -551,6 +589,25 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
             )
           })}
         </div>
+      )}
+
+      {totalPages > 1 && (
+        <nav className="gallery-pager" aria-label="Pagination">
+          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+            ←
+          </button>
+          <span>
+            {page} / {totalPages}
+            {total > 0 ? ` · ${total}` : ''}
+          </span>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            →
+          </button>
+        </nav>
       )}
 
       {authOpen && (

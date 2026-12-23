@@ -705,6 +705,84 @@
   display: none;
 }
 
+.root :global(.gallery-pager) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding-top: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.root :global(.gallery-pager) button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  color: var(--ink);
+  transition:
+    border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+.root :global(.gallery-pager) button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.root :global(.gallery-pager) button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.root :global(.offline-steps) {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  font-size: 13px;
+  color: var(--muted);
+  display: grid;
+  gap: 8px;
+}
+
+.root :global(.offline-steps) strong {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.root :global(.offline-steps) ol {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  line-height: 1.6;
+}
+
+.root :global(.offline-steps) code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.root :global(.inline-copy-btn) {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.root :global(.inline-copy-btn):hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 /* Modals */
 .root :global(.amber-dialog) {
   padding: 0;
