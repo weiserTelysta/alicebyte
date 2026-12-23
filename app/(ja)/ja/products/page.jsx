@@ -1,20 +1,37 @@
 import { Catalog } from '@/src/products/Catalog'
 import { productsCopy } from '@/src/site/content'
+import { absoluteUrl } from '@/src/site/routes'
 import { pageMetadata } from '@/src/site/seo'
 import styles from '@/src/shared/inside.module.css'
 
 export const metadata = pageMetadata('products', 'ja')
 
 export default function Page() {
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: productsCopy.ja.title,
+    url: absoluteUrl('products', 'ja'),
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'サイバーアンバー',
+          url: absoluteUrl('cyberAmber', 'ja'),
+        },
+      ],
+    },
+  }
   return (
     <main className={`${styles.root} wrap inside`}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replaceAll('<', '\\u003c') }}
+      />
       <h1>{productsCopy.ja.title}</h1>
-      <p>{productsCopy.ja.lead}</p>
-      <div className="catalog glass">
-        <span className="grain" aria-hidden="true"></span>
-        <span className="waves" aria-hidden="true"></span>
-        <Catalog locale="ja" />
-      </div>
+      <Catalog locale="ja" />
     </main>
   )
 }

@@ -60,38 +60,19 @@ export function OutputDock({
   }
 
   return (
-    <section className="output-dock glass" aria-labelledby="dock-heading">
-      <span className="grain" aria-hidden="true"></span>
-      <div className="dock-header">
-        <h2 id="dock-heading">{copy.dockHeading}</h2>
-        {result && (
-          <div className="dock-metrics">
-            <span>
-              {result.width}×{result.height}
-            </span>
-            <span>{formatBytes(result.bytes)}</span>
-            <span>{result.fps} fps</span>
-            <span>{result.multiThread ? 'MT-WASM' : 'ST-WASM'}</span>
-          </div>
-        )}
-      </div>
-
+    <section className="output-dock" aria-label={copy.dockHeading}>
       {!result ? (
         <div className="dock-empty">
-          <div className="amber-vessel" aria-hidden="true">
-            <svg viewBox="0 0 88 88">
-              <polygon
-                points="44,8 74,26 66,74 22,74 14,26"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeDasharray="4 4"
-              />
-              <polygon points="44,20 62,32 56,64 32,64 26,32" fill="currentColor" fillOpacity="0.1" />
-            </svg>
-          </div>
-          <h3>{copy.dockEmptyTitle}</h3>
-          <p>{copy.dockEmptyHint}</p>
+          <svg className="amber-vessel" viewBox="0 0 64 64" aria-hidden="true">
+            <polygon
+              points="32,8 54,22 48,54 16,54 10,22"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+              strokeDasharray="3 4"
+            />
+          </svg>
+          <span>{copy.dockEmptyTitle}</span>
         </div>
       ) : (
         <div className="dock-filled">
@@ -99,40 +80,51 @@ export function OutputDock({
             <img src={result.gifUrl} alt={result.sourceMeta?.title || copy.title} className="dock-gif" />
           </div>
 
-          <div className="dock-actions">
-            <button type="button" className="button primary" onClick={onDownload} disabled={busy}>
-              {copy.dockDownload}
-            </button>
-            {clipBuffer?.bytes && (
-              <button
-                type="button"
-                className="button secondary"
-                onClick={() => setRefineOpen((v) => !v)}
-                disabled={busy}
-              >
-                {refineOpen ? copy.dockCloseRefine : copy.dockRefine}
+          <div className="dock-bar">
+            <div className="dock-metrics">
+              <span>
+                {result.width}×{result.height}
+              </span>
+              <span>{formatBytes(result.bytes)}</span>
+              <span>{result.fps} fps</span>
+              <span>{result.multiThread ? 'MT' : 'ST'}</span>
+            </div>
+
+            <div className="dock-actions">
+              <button type="button" className="button primary" onClick={onDownload} disabled={busy}>
+                {copy.dockDownload}
               </button>
-            )}
-            {canUpload && !overUploadLimit && (
-              <button
-                type="button"
-                className="button secondary upload-btn"
-                onClick={onRequestUpload}
-                disabled={busy}
-              >
-                {copy.dockUpload}
-              </button>
-            )}
-            {canUpload && overUploadLimit && (
-              <button
-                type="button"
-                className="button secondary upload-btn"
-                onClick={onCompressForUpload}
-                disabled={busy}
-              >
-                {copy.dockCompressUpload}
-              </button>
-            )}
+              {clipBuffer?.bytes && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => setRefineOpen((v) => !v)}
+                  disabled={busy}
+                >
+                  {refineOpen ? copy.dockCloseRefine : copy.dockRefine}
+                </button>
+              )}
+              {canUpload && !overUploadLimit && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={onRequestUpload}
+                  disabled={busy}
+                >
+                  {copy.dockUpload}
+                </button>
+              )}
+              {canUpload && overUploadLimit && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={onCompressForUpload}
+                  disabled={busy}
+                >
+                  {copy.dockCompressUpload}
+                </button>
+              )}
+            </div>
           </div>
 
           {canUpload && overUploadLimit && <p className="dock-notice">{copy.dockOverLimit}</p>}
@@ -176,10 +168,9 @@ export function OutputDock({
                     />
                   </label>
                 </div>
-                <p className="refine-subhead">{copy.cropLabel}</p>
                 <div className="refine-grid-4">
                   <label>
-                    X: {cropX}%
+                    X {cropX}%
                     <input
                       type="range"
                       min="0"
@@ -193,7 +184,7 @@ export function OutputDock({
                     />
                   </label>
                   <label>
-                    Y: {cropY}%
+                    Y {cropY}%
                     <input
                       type="range"
                       min="0"
@@ -207,7 +198,7 @@ export function OutputDock({
                     />
                   </label>
                   <label>
-                    W: {cropW}%
+                    W {cropW}%
                     <input
                       type="range"
                       min="20"
@@ -217,7 +208,7 @@ export function OutputDock({
                     />
                   </label>
                   <label>
-                    H: {cropH}%
+                    H {cropH}%
                     <input
                       type="range"
                       min="20"

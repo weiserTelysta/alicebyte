@@ -1,10 +1,10 @@
 .root {
   max-width: 1200px;
-  padding-block: clamp(56px, 10vh, 145px);
+  padding-block: clamp(56px, 9vh, 128px);
   margin-block: auto;
 }
 .root h1 {
-  margin: 0 0 24px;
+  margin: 0 0 36px;
   font-size: clamp(44px, 5vw, 80px);
   line-height: 1.13;
   font-weight: 400;
@@ -18,54 +18,6 @@
   max-width: 38em;
 }
 
-.root :global(.catalog) {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: 22px;
-  min-height: clamp(245px, 31vh, 420px);
-  padding: clamp(28px, 4.2vw, 56px);
-  display: grid;
-  align-content: start;
-  gap: 32px;
-  margin-top: 28px;
-}
-
-.root :global(.catalog) {
-  --beam: radial-gradient(
-    320px circle at var(--light-x, 75%) var(--light-y, 20%),
-    var(--accent),
-    transparent
-  );
-  background:
-    radial-gradient(
-      ellipse 56% 132% at 90% -10%,
-      color-mix(in oklch, var(--accent) 16%, transparent),
-      transparent
-    ),
-    var(--glass);
-}
-.root :global(.catalog)::before,
-.root :global(.waves),
-.root :global(.waves)::before,
-.root :global(.waves)::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-.root :global(.catalog)::before {
-  background: var(--beam);
-  opacity: 0;
-  transition: opacity 0.4s;
-}
-.root :global(.catalog):is(:hover, :active, :focus-within)::before {
-  opacity: 0.1;
-}
-.root :global(.catalog):is(:hover, :active, :focus-within)::after {
-  background: var(--beam), var(--rim);
-}
 .root :global(.grain) {
   position: absolute;
   inset: 0;
@@ -74,188 +26,103 @@
   opacity: var(--grain);
   border-radius: inherit;
 }
-.root :global(.waves) {
-  mask-image: linear-gradient(90deg, transparent 14%, black 83%);
-}
-.root :global(.catalog):not(:has(:global(.upcoming))) :global(.waves) {
-  display: none;
-}
-.root :global(.waves)::before,
-.root :global(.waves)::after {
-  background: var(--accent);
-  mask: url('./ripples.svg') center/100% 100% no-repeat;
-  opacity: 0.27;
-}
-.root :global(.waves)::after {
-  background: var(--beam);
-  opacity: 0;
-  transition: opacity 0.34s;
-}
-.root :global(.catalog):is(:hover, :active, :focus-within) :global(.waves)::after {
-  opacity: 0.85;
-}
-.root :global(.catalog) p:global(.upcoming) {
-  font-size: clamp(21px, 2.2vw, 36px);
-  font-family: var(--display);
-  letter-spacing: 0.08em;
-  color: var(--ink);
-  margin: 0;
-}
 
 .root :global(.catalog-groups) {
   display: grid;
-  gap: 40px;
+  gap: 44px;
 }
 .root :global(.category) {
   display: grid;
-  gap: 20px;
+  gap: 18px;
 }
-.root :global(.category-head) h2 {
-  font-size: clamp(22px, 2.2vw, 30px);
-  letter-spacing: 0.02em;
-  color: var(--ink);
-}
-.root :global(.category-head) p {
-  margin-top: 6px;
-  font-size: 14.5px;
-  max-width: 46em;
+.root :global(.category-label) {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
 }
 .root :global(.product-grid) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-  gap: 22px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 300px));
+  gap: 20px;
 }
 .root :global(.product-card) {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(148px, 220px) 1fr;
-  gap: clamp(18px, 2.6vw, 30px);
-  align-items: center;
-  padding: clamp(22px, 3vw, 32px);
-  border-radius: 20px;
+  grid-template-rows: 136px auto;
+  border-radius: 18px;
   overflow: hidden;
   isolation: isolate;
   background:
     radial-gradient(
-      260px circle at var(--light-x, 82%) var(--light-y, 18%),
-      color-mix(in srgb, var(--accent) 18%, transparent),
+      200px circle at var(--light-x, 78%) var(--light-y, 20%),
+      color-mix(in srgb, var(--accent) 16%, transparent),
       transparent 72%
     ),
-    color-mix(in srgb, var(--raised) 76%, transparent);
+    color-mix(in srgb, var(--surface) 64%, transparent);
   transition:
-    transform 0.36s var(--curve),
-    box-shadow 0.36s var(--curve),
-    border-color 0.28s ease;
+    transform 0.34s var(--curve),
+    box-shadow 0.34s var(--curve);
 }
 .root :global(.product-card):is(:hover, :focus-visible) {
-  transform: scale(1.012);
+  transform: scale(1.018);
   box-shadow:
     inset 0 1px 0 var(--shine),
-    0 20px 44px -16px var(--shade),
-    0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+    0 18px 36px -16px var(--shade),
+    0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
 }
 .root :global(.product-visual) {
   display: grid;
   place-items: center;
-  min-height: 152px;
-  border-radius: 16px;
-  background:
-    radial-gradient(
-      circle at 30% 25%,
-      color-mix(in srgb, var(--accent) 18%, transparent),
-      transparent 65%
-    ),
-    color-mix(in srgb, var(--paper) 68%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
-  padding: 12px;
+  background: radial-gradient(
+    ellipse 85% 90% at 50% 35%,
+    color-mix(in srgb, var(--accent) 11%, transparent),
+    transparent 78%
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
   color: var(--ink);
 }
 .root :global(.product-glyph) {
-  width: 100%;
-  max-width: 180px;
+  width: 112px;
   height: auto;
-  transition: transform 0.5s var(--curve);
+  transition: transform 0.45s var(--curve);
 }
 .root :global(.product-card):is(:hover, :focus-visible) :global(.product-glyph) {
-  transform: scale(1.05);
+  transform: scale(1.06);
 }
-.root :global(.product-info) {
-  display: grid;
-  gap: 12px;
-  align-content: start;
-}
-.root :global(.product-top) {
+.root :global(.product-meta) {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
+  padding: 16px 18px 18px;
 }
-.root :global(.product-badge) {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 560;
-  letter-spacing: 0.04em;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 13%, transparent);
-}
-.root :global(.product-arrow) {
-  color: var(--muted);
-  transition:
-    color 0.24s ease,
-    transform 0.34s var(--curve);
-}
-.root :global(.product-card):is(:hover, :focus-visible) :global(.product-arrow) {
-  color: var(--accent);
-  transform: translate(3px, -3px);
-}
-.root :global(.product-info) h3 {
-  font-size: clamp(22px, 2.2vw, 28px);
+.root :global(.product-meta) h3 {
+  font-size: 20px;
   line-height: 1.25;
   color: var(--ink);
 }
-.root :global(.product-summary) {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.75;
+.root :global(.product-meta) p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--muted);
-  max-width: 48em;
 }
-.root :global(.product-tags) {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.root :global(.product-tags) li {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  padding: 3px 9px;
-  border-radius: 7px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
-}
-.root :global(.product-cta) {
-  margin-top: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  font-weight: 580;
-  color: var(--accent);
-}
-.root :global(.product-cta) .icon {
+.root :global(.product-arrow) {
   width: 17px;
   height: 17px;
-  transition: transform 0.32s var(--curve);
+  color: var(--muted);
+  flex: none;
+  transition:
+    color 0.22s ease,
+    transform 0.3s var(--curve);
 }
-.root :global(.product-card):is(:hover, :focus-visible) :global(.product-cta) .icon {
-  transform: translateX(4px);
+.root :global(.product-card):is(:hover, :focus-visible) :global(.product-arrow) {
+  color: var(--accent);
+  transform: translate(2px, -2px);
 }
 
 .root:global(.studio) {
@@ -350,11 +217,8 @@
   .root {
     padding-block: 42px;
   }
-  .root :global(.product-card) {
+  .root :global(.product-grid) {
     grid-template-columns: 1fr;
-  }
-  .root :global(.product-visual) {
-    min-height: 128px;
   }
 }
 @keyframes arrive {
@@ -364,11 +228,11 @@
   }
 }
 .root h1,
-.root :global(.catalog),
+.root :global(.catalog-groups),
 .root :global(.contact-panel) {
   animation: arrive 0.4s var(--curve) backwards;
 }
-.root :global(.catalog),
+.root :global(.catalog-groups),
 .root :global(.contact-panel) {
   animation-delay: 0.045s;
 }

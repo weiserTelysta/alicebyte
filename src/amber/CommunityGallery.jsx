@@ -390,10 +390,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   return (
     <section className="community-section" aria-labelledby="community-heading">
       <div className="community-head">
-        <div>
-          <h2 id="community-heading">{copy.communityTitle}</h2>
-          <p>{copy.communitySubtitle}</p>
-        </div>
+        <h2 id="community-heading">{copy.communityTitle}</h2>
         <div className="community-account">
           {user ? (
             <div className="user-pill">

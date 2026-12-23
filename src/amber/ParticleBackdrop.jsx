@@ -32,106 +32,186 @@ export function ParticleBackdrop({ className }) {
     const pointer = { x: -9999, y: -9999, active: false }
     let nodes = []
 
+    // Stratified jittered grid guarantees airy, balanced density with zero clumping.
     function seedNodes() {
-      const area = Math.max(1, width * height)
-      const count = Math.max(28, Math.min(72, Math.round(area / 22000)))
-      nodes = Array.from({ length: count }, (_, idx) => {
-        const angle = (idx * 2.39996) % (Math.PI * 2)
-        const speed = 0.22 + ((idx * 37) % 100) / 260
-        return {
-          x: Math.random() * width,
-          y: Math.random() * height,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          r: 1.6 + (idx % 3) * 0.75,
-          warm: idx % 4 === 0,
+      const cell = Math.max(150, Math.min(210, Math.round(Math.sqrt((width * height) / 38))))
+      const cols = Math.max(4, Math.ceil(width / cell))
+      const rows = Math.max(3, Math.ceil(height / cell))
+      const cw = width / cols
+      const ch = height / rows
+      const list = []
+      let idx = 0
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const angle = (idx * 2.3999632) % (Math.PI * 2)
+          const speed = 0.14 + ((idx * 29) % 100) / 520
+          const x = (c + 0.18 + Math.random() * 0.64) * cw
+          const y = (r + 0.18 + Math.random() * 0.64) * ch
+          list.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            r: idx % 5 === 0 ? 2.0 : 1.25 + (idx % 2) * 0.35,
+            warm: idx % 5 === 0,
+          })
+          idx++
         }
-      })
+      }
+      nodes = list
     }
 
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      dpr = Math.min(window.devicePixelRatio || 1, 3)
       width = window.innerWidth
       height = window.innerHeight
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      if (!nodes.length) seedNodes()
-      else {
-        for (const n of nodes) {
-          if (n.x > width) n.x = Math.random() * width
-          if (n.y > height) n.y = Math.random() * height
-        }
-      }
+      seedNodes()
       if (reduced) drawFrame(false)
     }
 
     function drawFrame(advance = true) {
       ctx.clearRect(0, 0, width, height)
-      const maxDist = Math.min(168, Math.max(115, width * 0.12))
+      const count = nodes.length
+      const maxDist = Math.min(200, Math.max(140, width * 0.135))
       const maxDistSq = maxDist * maxDist
-      const ptrDist = 185
-      const ptrDistSq = ptrDist * ptrDist
+      const minSep = 88
+      const minSepSq = minSep * minSep
+      const maxSpeed = 0.34
 
       if (advance) {
-        for (const n of nodes) {
-          n.x += n.vx
-          n.y += n.vy
-          if (n.x < -20) n.x = width + 20
-          else if (n.x > width + 20) n.x = -20
-          if (n.y < -20) n.y = height + 20
-          else if (n.y > height + 20) n.y = -20
-
-          if (pointer.active) {
-            const dx = pointer.x - n.x
-            const dy = pointer.y - n.y
+        // Gentle pairwise separation prevents local clusters or knots
+        for (let i = 0; i < count; i++) {
+          const a = nodes[i]
+          for (let j = i + 1; j < count; j++) {
+            const b = nodes[j]
+            const dx = a.x - b.x
+            const dy = a.y - b.y
             const d2 = dx * dx + dy * dy
-            if (d2 > 900 && d2 < ptrDistSq) {
-              const force = (1 - Math.sqrt(d2) / ptrDist) * 0.014
-              n.x += dx * force
-              n.y += dy * force
+            if (d2 > 1 && d2 < minSepSq) {
+              const d = Math.sqrt(d2)
+              const push = ((minSep - d) / minSep) * 0.012
+              const nx = (dx / d) * push
+              const ny = (dy / d) * push
+              a.vx += nx
+              a.vy += ny
+              b.vx -= nx
+              b.vy -= ny
             }
           }
+
+          // Subtle pointer ripple (pushes gently outward instead of clumping into a knot)
+          if (pointer.active) {
+            const dx = a.x - pointer.x
+            const dy = a.y - pointer.y
+            const d2 = dx * dx + dy * dy
+            const ptrR = 130
+            if (d2 > 4 && d2 < ptrR * ptrR) {
+              const d = Math.sqrt(d2)
+              const push = ((ptrR - d) / ptrR) * 0.022
+              a.vx += (dx / d) * push
+              a.vy += (dy / d) * push
+            }
+          }
+
+          // Smooth speed damping & steady gentle drift
+          const spd = Math.hypot(a.vx, a.vy)
+          if (spd > maxSpeed) {
+            a.vx = (a.vx / spd) * maxSpeed
+            a.vy = (a.vy / spd) * maxSpeed
+          } else if (spd < 0.08) {
+            a.vx *= 1.03
+            a.vy *= 1.03
+          }
+
+          a.x += a.vx
+          a.y += a.vy
+          if (a.x < -30) a.x = width + 30
+          else if (a.x > width + 30) a.x = -30
+          if (a.y < -30) a.y = height + 30
+          else if (a.y > height + 30) a.y = -30
         }
       }
 
-      // Draw dynamic connecting & disconnecting edges between nearby particles
-      ctx.lineWidth = 1
-      for (let i = 0; i < nodes.length; i++) {
+      // Limit each node to its closest 3 neighbors -> clean, refined geometric filaments
+      const maxEdgesPerNode = 3
+      const edgeCounts = new Uint8Array(count)
+      const candidates = []
+
+      for (let i = 0; i < count; i++) {
         const a = nodes[i]
-        for (let j = i + 1; j < nodes.length; j++) {
+        for (let j = i + 1; j < count; j++) {
           const b = nodes[j]
           const dx = a.x - b.x
           const dy = a.y - b.y
           const d2 = dx * dx + dy * dy
-          if (d2 >= maxDistSq) continue
-          const t = 1 - Math.sqrt(d2) / maxDist
-          ctx.globalAlpha = t * (colors.dark ? 0.28 : 0.2)
-          ctx.strokeStyle = a.warm || b.warm ? colors.accent : colors.link
-          ctx.beginPath()
-          ctx.moveTo(a.x, a.y)
-          ctx.lineTo(b.x, b.y)
-          ctx.stroke()
-        }
-        if (pointer.active) {
-          const dx = a.x - pointer.x
-          const dy = a.y - pointer.y
-          const d2 = dx * dx + dy * dy
-          if (d2 < ptrDistSq) {
-            const t = 1 - Math.sqrt(d2) / ptrDist
-            ctx.globalAlpha = t * (colors.dark ? 0.36 : 0.26)
-            ctx.strokeStyle = colors.accent
-            ctx.beginPath()
-            ctx.moveTo(a.x, a.y)
-            ctx.lineTo(pointer.x, pointer.y)
-            ctx.stroke()
+          if (d2 < maxDistSq) {
+            candidates.push([d2, i, j])
           }
         }
       }
+      candidates.sort((u, v) => u[0] - v[0])
 
-      // Draw particle nodes
-      for (const n of nodes) {
-        ctx.globalAlpha = n.warm ? (colors.dark ? 0.72 : 0.56) : colors.dark ? 0.45 : 0.34
+      ctx.lineWidth = 0.75
+      ctx.lineCap = 'round'
+      for (let k = 0; k < candidates.length; k++) {
+        const [d2, i, j] = candidates[k]
+        if (edgeCounts[i] >= maxEdgesPerNode || edgeCounts[j] >= maxEdgesPerNode) continue
+        edgeCounts[i]++
+        edgeCounts[j]++
+
+        const a = nodes[i]
+        const b = nodes[j]
+        const rawT = 1 - Math.sqrt(d2) / maxDist
+        // Smoothstep fade in/out when lines connect and disconnect
+        const smooth = rawT * rawT * (3 - 2 * rawT)
+        ctx.globalAlpha = smooth * (colors.dark ? 0.24 : 0.19)
+        ctx.strokeStyle = a.warm || b.warm ? colors.accent : colors.link
+        ctx.beginPath()
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, b.y)
+        ctx.stroke()
+      }
+
+      // Pointer fine constellation filaments (closest 3 nodes only)
+      if (pointer.active) {
+        const pMax = 175
+        const pMaxSq = pMax * pMax
+        const near = []
+        for (let i = 0; i < count; i++) {
+          const a = nodes[i]
+          const dx = a.x - pointer.x
+          const dy = a.y - pointer.y
+          const d2 = dx * dx + dy * dy
+          if (d2 < pMaxSq) near.push([d2, a])
+        }
+        near.sort((u, v) => u[0] - v[0])
+        for (let i = 0; i < Math.min(3, near.length); i++) {
+          const [d2, a] = near[i]
+          const rawT = 1 - Math.sqrt(d2) / pMax
+          const smooth = rawT * rawT * (3 - 2 * rawT)
+          ctx.globalAlpha = smooth * (colors.dark ? 0.3 : 0.22)
+          ctx.strokeStyle = colors.accent
+          ctx.beginPath()
+          ctx.moveTo(a.x, a.y)
+          ctx.lineTo(pointer.x, pointer.y)
+          ctx.stroke()
+        }
+      }
+
+      // Crisp sub-pixel nodes with delicate micro-halo on accent stars
+      for (let i = 0; i < count; i++) {
+        const n = nodes[i]
+        if (n.warm) {
+          ctx.globalAlpha = colors.dark ? 0.16 : 0.13
+          ctx.fillStyle = colors.accent
+          ctx.beginPath()
+          ctx.arc(n.x, n.y, n.r * 3.1, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.globalAlpha = n.warm ? (colors.dark ? 0.68 : 0.56) : colors.dark ? 0.38 : 0.3
         ctx.fillStyle = n.warm ? colors.accent : colors.ink
         ctx.beginPath()
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2)

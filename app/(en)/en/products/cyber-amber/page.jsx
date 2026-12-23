@@ -1,4 +1,5 @@
 import { CyberAmberApp } from '@/src/amber/CyberAmberApp'
+import { cyberAmberCopy } from '@/src/site/content'
 import { SITE_URL, absoluteUrl, localizedPath, routeByKey } from '@/src/site/routes'
 import { pageMetadata } from '@/src/site/seo'
 
@@ -31,6 +32,14 @@ export default function Page() {
             item: SITE_URL + localizedPath('cyberAmber', 'en'),
           },
         ],
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: cyberAmberCopy.en.seoItems.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: { '@type': 'Answer', text: item.a },
+        })),
       },
     ],
   }

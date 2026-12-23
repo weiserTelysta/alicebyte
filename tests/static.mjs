@@ -54,12 +54,16 @@ for (const route of routes) {
     assert.ok(!html.includes('data-en='))
     assert.ok(html.length > 5000)
 
+    if (route.key === 'products') {
+      assert.ok(html.includes('CollectionPage'), 'Products page missing CollectionPage schema')
+    }
     if (route.key === 'about') {
       assert.ok(html.includes('weiser@alicebyte.com'), 'About page missing studio email')
     }
     if (route.key === 'cyberAmber') {
       assert.ok(html.includes('SoftwareApplication'), 'Cyber Amber missing SoftwareApplication schema')
       assert.ok(html.includes('BreadcrumbList'), 'Cyber Amber missing BreadcrumbList schema')
+      assert.ok(html.includes('FAQPage'), 'Cyber Amber missing FAQPage schema')
     }
   }
 }

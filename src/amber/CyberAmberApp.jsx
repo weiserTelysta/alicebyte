@@ -23,10 +23,8 @@ const MAX_NON_DASH_BYTES = 50 * 1024 * 1024
 
 function pickBestAvcVideoStream(dashVideos) {
   if (!Array.isArray(dashVideos) || !dashVideos.length) return null
-  // Prefer AVC / H.264 (codecid === 7) for fastest, lowest-RAM ffmpeg.wasm decoding.
   const avc = dashVideos.filter((v) => Number(v.codecid) === 7)
   const pool = avc.length ? avc : dashVideos
-  // Prefer 720p–1080p (id 64 or 80) to keep byte range lean while sharp for GIF output.
   const ranked = [...pool].sort((a, b) => {
     const score = (item) => {
       const w = Number(item.width) || 0
@@ -41,7 +39,12 @@ function pickBestAvcVideoStream(dashVideos) {
 
 export function CyberAmberApp({ locale }) {
   const copy = cyberAmberCopy[locale]
-  const [bridge, setBridge] = useState({ checked: false, connected: false, kind: null, version: null })
+  const [bridge, setBridge] = useState({
+    checked: false,
+    connected: false,
+    kind: null,
+    version: null,
+  })
   const [installOpen, setInstallOpen] = useState(false)
 
   const [urlInput, setUrlInput] = useState('')
@@ -153,7 +156,7 @@ export function CyberAmberApp({ locale }) {
       return
     }
     if (parsedStart === null || parsedEnd === null || parsedEnd <= parsedStart) {
-      setErrorText('请填写正确的开始时间与结束时间（结束时间需大于开始时间）。')
+      setErrorText('请填写正确的开始与结束时间。')
       return
     }
 
@@ -213,7 +216,6 @@ export function CyberAmberApp({ locale }) {
       let sliceDurationSec = durationSec
       let segmentDurationSec = durationSec
 
-      // Strictly select video-only DASH stream (`dash.video`); never fetch audio track for GIF.
       const dashVideo = pickBestAvcVideoStream(playInfo?.dash?.video)
       if (dashVideo && dashVideo.segmentBase?.initialization && dashVideo.segmentBase?.indexRange) {
         const mediaUrl = dashVideo.baseUrl || dashVideo.base_url
@@ -224,7 +226,6 @@ export function CyberAmberApp({ locale }) {
         setStageText(copy.stageIndex)
         setProgress(10)
 
-        // Fetch ~3KB initialization + sidx index in one contiguous Range when adjacent, else two
         let initBytes
         let idxBytes
         if (idxRange.start === initRange.end + 1) {
@@ -267,14 +268,11 @@ export function CyberAmberApp({ locale }) {
         sliceDurationSec = slice.clipDurationSec
         segmentDurationSec = Math.max(slice.clipDurationSec, slice.segmentEndSec - slice.segmentStartSec)
       } else if (playInfo?.durl?.length) {
-        // Explicit bounded fallback for legacy non-DASH videos
         const durl = playInfo.durl[0]
         const size = Number(durl.size) || 0
         const isMp4 = /mp4/i.test(String(playInfo.format || durl.url || ''))
         if (!isMp4 || !size || size > MAX_NON_DASH_BYTES) {
-          throw new Error(
-            '该早期视频仅提供非 DASH 流且体积超过 50 MB（或为 FLV 格式），为保护浏览器内存暂不支持直接截取。'
-          )
+          throw new Error('该早期非 DASH 视频超过 50 MB 或为 FLV 格式，暂不支持截取。')
         }
         setStageText(copy.stageRange)
         mergedBytes = await fetchMediaRange(
@@ -285,7 +283,7 @@ export function CyberAmberApp({ locale }) {
         sliceDurationSec = durationSec
         segmentDurationSec = Math.max(parsedEnd, (Number(durl.length) || 0) / 1000)
       } else {
-        throw new Error('未能获取该视频的 DASH 视频轨（可能需要先在当前浏览器登录 B 站）。')
+        throw new Error('未获取到 DASH 视频轨，请确认当前浏览器已登录 B 站。')
       }
 
       const sourceMeta = {
@@ -408,60 +406,57 @@ export function CyberAmberApp({ locale }) {
       <ParticleBackdrop className={styles.backdrop} />
 
       <main className={`${styles.main} wrap`}>
-        <section className={`${styles.hero} glass`} style={{ viewTransitionName: 'cyber-amber-card' }}>
-          <span className="grain" aria-hidden="true"></span>
-
-          <div className={styles.heroHead}>
-            <span className={styles.kicker}>{copy.kicker}</span>
+        <section className={styles.stage} style={{ viewTransitionName: 'cyber-amber-card' }}>
+          <div className={styles.titleBlock}>
             <h1>{copy.title}</h1>
-            <p className={styles.subtitle}>{copy.subtitle}</p>
-          </div>
-
-          <div className={styles.bridgeRow}>
-            <button
-              type="button"
-              className={`${styles.bridgePill} ${bridge.connected ? styles.bridgeOk : styles.bridgeWarn}`}
-              onClick={() => (bridge.connected ? checkBridge() : setInstallOpen(true))}
-            >
-              <i aria-hidden="true" />
-              <span>
-                {bridge.connected
-                  ? bridge.kind === 'userscript'
-                    ? copy.bridgeUserscript
-                    : copy.bridgeConnected
-                  : copy.bridgeMissing}
+            <div className={styles.metaStrip}>
+              <button
+                type="button"
+                className={`${styles.bridgeText} ${bridge.connected ? styles.bridgeOk : styles.bridgeWarn}`}
+                onClick={() => (bridge.connected ? checkBridge() : setInstallOpen(true))}
+              >
+                <i aria-hidden="true" />
+                <span>
+                  {bridge.connected
+                    ? bridge.kind === 'userscript'
+                      ? copy.bridgeUserscript
+                      : copy.bridgeConnected
+                    : copy.bridgeAction}
+                </span>
+              </button>
+              <span className={styles.sep} aria-hidden="true">
+                /
               </span>
-              {!bridge.connected && <b>{copy.bridgeAction} →</b>}
-            </button>
-            <button
-              type="button"
-              className={styles.localLink}
-              onClick={() => fileInputRef.current?.click()}
-              disabled={busy}
-            >
-              {copy.localFileToggle}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/mp4,video/webm,video/quicktime"
-              hidden
-              onChange={handleLocalFileChange}
-            />
+              <button
+                type="button"
+                className={styles.localLink}
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy}
+              >
+                {copy.localFileToggle}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime"
+                hidden
+                onChange={handleLocalFileChange}
+              />
+            </div>
           </div>
 
           <form
-            className={styles.form}
+            className={styles.workbench}
             onSubmit={(e) => {
               e.preventDefault()
               executeBilibiliFlow(PRESETS[presetId] || PRESETS.amber, false)
             }}
           >
-            <div className={styles.urlField}>
-              <label htmlFor="amber-url">{copy.urlLabel}</label>
+            <div className={styles.commandRow}>
               <input
                 id="amber-url"
                 type="text"
+                aria-label={copy.urlLabel}
                 value={urlInput}
                 onChange={(e) => {
                   setUrlInput(e.target.value)
@@ -475,13 +470,54 @@ export function CyberAmberApp({ locale }) {
                 autoComplete="off"
                 spellCheck="false"
               />
+              <button type="submit" className={styles.forgeButton} disabled={busy}>
+                <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
+                {!busy && (
+                  <svg className="icon" aria-hidden="true">
+                    <use href="#arrow" />
+                  </svg>
+                )}
+              </button>
+              {busy && (
+                <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
+                  {copy.ctaCancel}
+                </button>
+              )}
             </div>
 
-            {videoMeta?.pages?.length > 1 && (
-              <div className={styles.partField}>
-                <label htmlFor="amber-part">{copy.partLabel}</label>
+            <div className={styles.controlsRow}>
+              <div className={styles.timeGroup}>
+                <label className={styles.inlineField}>
+                  <span>{copy.startLabel}</span>
+                  <input
+                    id="amber-start"
+                    type="text"
+                    value={startInput}
+                    onChange={(e) => setStartInput(e.target.value)}
+                    placeholder="00:10"
+                  />
+                </label>
+                <span className={styles.timeDash} aria-hidden="true">
+                  —
+                </span>
+                <label className={styles.inlineField}>
+                  <span>{copy.endLabel}</span>
+                  <input
+                    id="amber-end"
+                    type="text"
+                    value={endInput}
+                    onChange={(e) => setEndInput(e.target.value)}
+                    placeholder="00:15"
+                  />
+                </label>
+                {clipDuration > 0 && <span className={styles.durTag}>{clipDuration.toFixed(1)}s</span>}
+              </div>
+
+              {videoMeta?.pages?.length > 1 && (
                 <select
                   id="amber-part"
+                  aria-label={copy.partLabel}
+                  className={styles.partSelect}
                   value={selectedCid || ''}
                   onChange={(e) => setSelectedCid(Number(e.target.value))}
                 >
@@ -491,71 +527,34 @@ export function CyberAmberApp({ locale }) {
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
+              )}
 
-            <div className={styles.timeRow}>
-              <div className={styles.timeField}>
-                <label htmlFor="amber-start">{copy.startLabel}</label>
-                <input
-                  id="amber-start"
-                  type="text"
-                  value={startInput}
-                  onChange={(e) => setStartInput(e.target.value)}
-                  placeholder="00:10"
-                />
-              </div>
-              <span className={styles.timeDash} aria-hidden="true">
-                →
-              </span>
-              <div className={styles.timeField}>
-                <label htmlFor="amber-end">{copy.endLabel}</label>
-                <input
-                  id="amber-end"
-                  type="text"
-                  value={endInput}
-                  onChange={(e) => setEndInput(e.target.value)}
-                  placeholder="00:15"
-                />
-              </div>
-              <span className={styles.timeHint}>
-                {clipDuration > 0 ? `${clipDuration.toFixed(1)}s` : copy.timeHint}
-              </span>
-            </div>
-
-            {clipDuration > LONG_CLIP_HINT_SECONDS && (
-              <p className={styles.softHint}>{copy.longClipNotice}</p>
-            )}
-
-            <div className={styles.presetBlock}>
-              <span className={styles.fieldCaption}>{copy.presetLabel}</span>
-              <div className={styles.presetGrid} role="radiogroup" aria-label={copy.presetLabel}>
+              <div className={styles.presetSwitch} role="radiogroup" aria-label={copy.presetLabel}>
                 {copy.presets.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     role="radio"
                     aria-checked={presetId === p.id}
-                    className={`${styles.presetCard} ${presetId === p.id ? styles.presetActive : ''}`}
+                    className={presetId === p.id ? styles.presetActive : ''}
                     onClick={() => setPresetId(p.id)}
+                    title={p.spec}
                   >
-                    <strong>{p.name}</strong>
-                    <code>{p.spec}</code>
-                    <small>{p.desc}</small>
+                    {p.name}
                   </button>
                 ))}
               </div>
             </div>
 
+            {clipDuration > LONG_CLIP_HINT_SECONDS && (
+              <p className={styles.softHint}>{copy.longClipNotice}</p>
+            )}
+
             {memoryPrompt && (
               <div className={styles.memoryGuard} role="alert">
-                <div>
-                  <strong>{copy.memoryWarnTitle}</strong>
-                  <p>
-                    预计峰值内存约 {memoryPrompt.load.estimatedMB} MB（共 {memoryPrompt.load.totalFrames}{' '}
-                    帧）。建议降档以避免移动端或浏览器标签页崩溃。
-                  </p>
-                </div>
+                <span>
+                  {copy.memoryWarnTitle}（~{memoryPrompt.load.estimatedMB} MB）
+                </span>
                 <div className={styles.memoryActions}>
                   <button
                     type="button"
@@ -585,29 +584,13 @@ export function CyberAmberApp({ locale }) {
               </p>
             )}
 
-            <div className={styles.ctaRow}>
-              <button type="submit" className={styles.forgeButton} disabled={busy}>
-                <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
-                {!busy && (
-                  <svg className="icon" aria-hidden="true">
-                    <use href="#arrow" />
-                  </svg>
-                )}
-              </button>
-              {busy && (
-                <button type="button" className="button secondary" onClick={handleAbort}>
-                  {copy.ctaCancel}
-                </button>
-              )}
-            </div>
-
             {busy && (
               <div className={styles.progressWrap} aria-live="polite">
                 <div className={styles.progressTrack}>
                   <div className={styles.progressFill} style={{ width: `${Math.max(4, progress)}%` }} />
                 </div>
                 <span>
-                  {stageText} ({progress}%)
+                  {stageText} · {progress}%
                 </span>
               </div>
             )}
@@ -639,16 +622,15 @@ export function CyberAmberApp({ locale }) {
           onClearUploadTrigger={() => setUploadTriggerResult(null)}
         />
 
-        <section className={`${styles.seoGuide} glass`} aria-labelledby="seo-guide-heading">
-          <h2 id="seo-guide-heading">{copy.seoHeading}</h2>
-          <dl className={styles.faqList}>
+        <section className={styles.seoFooter} aria-label={copy.seoHeading}>
+          <div className={styles.faqCompact}>
             {copy.seoItems.map((item) => (
-              <div key={item.q}>
-                <dt>{item.q}</dt>
-                <dd>{item.a}</dd>
-              </div>
+              <details key={item.q}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
             ))}
-          </dl>
+          </div>
           <footer className={styles.immersiveFoot}>
             <small>{copy.footerPrivacy}</small>
             <small>© 2026 AliceByte</small>
