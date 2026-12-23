@@ -17,7 +17,16 @@ import { verifyTurnstile } from './turnstile'
 import type { ApiEnv } from './types'
 
 const VOTER_COOKIE = 'ab-vid'
-const VALID_TAGS = new Set(['anime', 'game', 'kichiku', 'film', 'pet', 'life'])
+const VALID_CATEGORIES = new Set([
+  'anime',
+  'game',
+  'kichiku',
+  'film',
+  'music',
+  'pet',
+  'life',
+  'other',
+])
 const DAILY_MAX_UPLOADS = 10
 const DAILY_MAX_BYTES = 64 * 1024 * 1024
 const IMP_TOKEN_TTL_SEC = 15 * 60
@@ -25,6 +34,8 @@ const IMP_TOKEN_TTL_SEC = 15 * 60
 interface FeedRow {
   id: string
   title: string
+  category: string
+  caption: string
   tags_json: string
   bvid: string
   bili_page: number
@@ -99,6 +110,8 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
   return {
     id: row.id,
     title: row.title,
+    category: row.category || 'other',
+    caption: row.caption || '',
     tags,
     bvid: row.bvid,
     biliPage: row.bili_page,
@@ -139,8 +152,8 @@ export async function handleAmberRoutes(
       periodParam === '30d' || periodParam === '365d' || periodParam === 'all'
         ? periodParam
         : '7d'
-    const tagParam = url.searchParams.get('tag') || ''
-    const tag = VALID_TAGS.has(tagParam) ? tagParam : ''
+    const categoryParam = url.searchParams.get('category') || url.searchParams.get('tag') || ''
+    const category = VALID_CATEGORIES.has(categoryParam) ? categoryParam : ''
     const pageSize = Math.max(1, Math.min(36, Number(url.searchParams.get('limit')) || 12))
     const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
     const offset = (page - 1) * pageSize
@@ -162,9 +175,9 @@ export async function handleAmberRoutes(
       whereBinds.push(minApprovedAt)
       whereParts.push(`a.approved_at >= ?${whereBinds.length}`)
     }
-    if (tag) {
-      whereBinds.push(`%"${tag}"%`)
-      whereParts.push(`a.tags_json LIKE ?${whereBinds.length}`)
+    if (category) {
+      whereBinds.push(category)
+      whereParts.push(`a.category = ?${whereBinds.length}`)
     }
     const whereSql = whereParts.join(' AND ')
 
@@ -185,7 +198,7 @@ export async function handleAmberRoutes(
 
     const listBinds = [...whereBinds, pageSize, offset]
     const listRes = await env.DB.prepare(
-      `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
               a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
               a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
               u.display_name AS author_name, u.public_uid AS author_uid
@@ -200,24 +213,24 @@ export async function handleAmberRoutes(
     // On page 1 of 7-day rolling hot board, interleave 1–2 Fresh Exploration slots
     if (sort === 'hot' && period === '7d' && page === 1 && rows.length >= 3) {
       const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
-      const freshSql = tag
-        ? `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+      const freshSql = category
+        ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
                   a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
                   u.display_name AS author_name, u.public_uid AS author_uid
              FROM ambers a JOIN users u ON u.id = a.author_id
             WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
-              AND a.tags_json LIKE ?2
+              AND a.category = ?2
             ORDER BY a.approved_at DESC LIMIT 4`
-        : `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+        : `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
                   a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
                   u.display_name AS author_name, u.public_uid AS author_uid
              FROM ambers a JOIN users u ON u.id = a.author_id
             WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
             ORDER BY a.approved_at DESC LIMIT 4`
-      const freshRes = tag
-        ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, `%"${tag}"%`).all<FeedRow>()
+      const freshRes = category
+        ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, category).all<FeedRow>()
         : await env.DB.prepare(freshSql).bind(now - 6 * 3600).all<FeedRow>()
 
       const freshCandidates = freshRes.results.filter((f) => !existingIds.has(f.id)).slice(0, 2)
@@ -257,7 +270,8 @@ export async function handleAmberRoutes(
     const res = json({
       sort,
       period,
-      tag: tag || null,
+      category: category || null,
+      tag: category || null,
       page,
       pageSize,
       total,
@@ -341,11 +355,30 @@ export async function handleAmberRoutes(
     const presetRaw = String(form.get('preset') || 'amber')
     const preset = ['meme', 'amber', 'hd', 'custom'].includes(presetRaw) ? presetRaw : 'amber'
 
+    const catRaw = String(form.get('category') || 'other').trim()
+    const category = VALID_CATEGORIES.has(catRaw) ? catRaw : 'other'
+
+    const caption = String(form.get('caption') || '')
+      .trim()
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .slice(0, 120)
+
     let tags: string[] = []
     try {
       const parsed = JSON.parse(String(form.get('tags') || '[]'))
       if (Array.isArray(parsed)) {
-        tags = [...new Set(parsed.filter((t) => typeof t === 'string' && VALID_TAGS.has(t)))].slice(0, 2)
+        tags = [
+          ...new Set(
+            parsed
+              .map((t) =>
+                String(t || '')
+                  .trim()
+                  .replace(/^#/, '')
+                  .replace(/[\u0000-\u001f\u007f]/g, '')
+              )
+              .filter((t) => [...t].length >= 1 && [...t].length <= 16)
+          ),
+        ].slice(0, 3)
       }
     } catch {}
 
@@ -385,7 +418,10 @@ export async function handleAmberRoutes(
     }
 
     const amberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
-    const autoApprove = session.user.role === 'trusted' || session.user.role === 'admin'
+    const autoApprove =
+      session.user.role === 'trusted' ||
+      session.user.role === 'admin' ||
+      session.user.role === 'superadmin'
 
     let stagingGifKey: string | null = null
     let stagingPosterKey: string | null = null
@@ -431,15 +467,17 @@ export async function handleAmberRoutes(
       await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO ambers(
-            id, author_id, title, tags_json, bvid, bili_page, start_sec, end_sec,
+            id, author_id, title, category, caption, tags_json, bvid, bili_page, start_sec, end_sec,
             storage_rev, staging_gif_key, staging_poster_key, public_gif_key, public_poster_key,
             gif_bytes, poster_bytes, width, height, frame_count, duration_ms, preset,
             status, created_at, approved_at, updated_at, hot_score
-          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,1,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?21,?23)`
+          ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,1,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?23,?25)`
         ).bind(
           amberId,
           session.user.id,
           title,
+          category,
+          caption,
           JSON.stringify(tags),
           bvid,
           biliPage,

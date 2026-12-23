@@ -7,6 +7,14 @@ const loginForm = document.getElementById('login-form')
 const loginError = document.getElementById('login-error')
 
 let currentTab = 'pending'
+let currentUser = null
+
+const ROLE_LABELS = {
+  superadmin: '超级管理员',
+  admin: '管理员',
+  trusted: '免审用户',
+  user: '普通用户',
+}
 
 async function req(url, options = {}) {
   const res = await fetch(url, { credentials: 'same-origin', ...options })
@@ -41,7 +49,10 @@ async function renderPending() {
       <div class="stack">
         <div>
           <strong>${esc(item.title)}</strong>
+          ${item.caption ? `<p class="muted" style="margin:6px 0">${esc(item.caption)}</p>` : ''}
           <div class="meta">
+            <span>分区：${esc(item.category || 'other')}</span>
+            <span>标签：${esc(item.tags_json)}</span>
             <span>作者：${esc(item.author_name)} #${esc(item.author_uid)} (${esc(item.author_role)})</span>
             <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
             <a href="https://www.bilibili.com/video/${esc(item.bvid)}?p=${esc(item.bili_page)}&t=${Math.floor(item.start_sec)}" target="_blank" rel="noopener noreferrer">核验原片 ${esc(item.bvid)} ↗</a>
@@ -108,6 +119,7 @@ async function renderReports() {
 
 async function renderUsers() {
   const { items } = await req(`${API}/users`)
+  const isSuper = currentUser?.role === 'superadmin'
   tabBody.innerHTML = `<div class="card"><table>
     <thead><tr><th>昵称 / UID</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${items
@@ -115,14 +127,25 @@ async function renderUsers() {
         (u) => `<tr>
         <td>${esc(u.display_name)} #${esc(u.public_uid)}</td>
         <td>${esc(u.email)}</td>
-        <td>${esc(u.role)}</td>
+        <td>${esc(ROLE_LABELS[u.role] || u.role)}</td>
         <td>${esc(u.status)}</td>
         <td class="actions">
           ${
-            u.role !== 'admin'
-              ? `<button class="btn" data-act="toggle-trust" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'trusted' ? '撤销免审' : '设为免审'}</button>
-                 <button class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
-              : '<span class="muted">超级管理员</span>'
+            u.role === 'superadmin'
+              ? '<span class="muted">超级管理员（受保护）</span>'
+              : u.role === 'admin' && !isSuper
+                ? '<span class="muted">管理员</span>'
+                : `${
+                    isSuper
+                      ? `<button class="btn primary" data-act="toggle-admin" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '撤销管理员' : '设为管理员'}</button>`
+                      : ''
+                  }
+                  ${
+                    u.role !== 'admin'
+                      ? `<button class="btn" data-act="toggle-trust" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'trusted' ? '撤销免审' : '设为免审'}</button>`
+                      : ''
+                  }
+                  <button class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
           }
         </td>
       </tr>`
@@ -132,6 +155,7 @@ async function renderUsers() {
 
 async function renderOverview() {
   const { counts, audit } = await req(`${API}/overview`)
+  const isSuper = currentUser?.role === 'superadmin'
   tabBody.innerHTML = `
     <div class="stats-grid">
       <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
@@ -140,9 +164,13 @@ async function renderOverview() {
       <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
     </div>
     <div class="card">
-      <div class="actions">
-        <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">下载安全元数据备份 JSON（不含密码与会话）</a>
-      </div>
+      ${
+        isSuper
+          ? `<div class="actions">
+              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">下载安全元数据备份 JSON（仅超管 · 不含密码与会话）</a>
+            </div>`
+          : ''
+      }
       <table>
         <thead><tr><th>动作</th><th>目标</th><th>详情</th></tr></thead>
         <tbody>${audit
@@ -200,6 +228,12 @@ tabBody.addEventListener('click', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dismiss: true }),
       })
+    } else if (act === 'toggle-admin') {
+      await req(`${API}/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: role === 'admin' ? 'user' : 'admin' }),
+      })
     } else if (act === 'toggle-trust') {
       await req(`${API}/users/${id}`, {
         method: 'PATCH',
@@ -247,7 +281,8 @@ loginForm.addEventListener('submit', async (e) => {
 
 async function boot() {
   const { user } = await req('/api/auth/session').catch(() => ({ user: null }))
-  if (!user || user.role !== 'admin') {
+  currentUser = user
+  if (!user || (user.role !== 'admin' && user.role !== 'superadmin')) {
     loginPanel.hidden = false
     workspace.hidden = true
     topActions.innerHTML = '<a class="btn" href="/products/cyber-amber">返回赛博琥珀</a>'
@@ -256,7 +291,7 @@ async function boot() {
   loginPanel.hidden = true
   workspace.hidden = false
   topActions.innerHTML = `
-    <span class="muted">${esc(user.displayName)} #${esc(user.publicUid)}</span>
+    <span class="muted">${esc(user.displayName)} #${esc(user.publicUid)} · ${esc(ROLE_LABELS[user.role] || user.role)}</span>
     <a class="btn" href="/products/cyber-amber">返回工具</a>
     <button type="button" class="btn" id="logout-btn">退出</button>`
   document.getElementById('logout-btn').addEventListener('click', async () => {

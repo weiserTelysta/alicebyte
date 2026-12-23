@@ -83,6 +83,9 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
 
   // Upload form state
   const [uploadTitle, setUploadTitle] = useState('')
+  const [uploadCategory, setUploadCategory] = useState('other')
+  const [uploadCaption, setUploadCaption] = useState('')
+  const [uploadTagInput, setUploadTagInput] = useState('')
   const [uploadTags, setUploadTags] = useState([])
   const [uploadMsg, setUploadMsg] = useState('')
   const [uploadBusy, setUploadBusy] = useState(false)
@@ -118,7 +121,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
     try {
       const params = new URLSearchParams({ sort, page: String(page), limit: '12' })
       if (sort === 'hot') params.set('period', period)
-      if (tag) params.set('tag', tag)
+      if (tag) params.set('category', tag)
       const res = await fetch(`/api/amber/feed?${params.toString()}`, {
         credentials: 'same-origin',
       })
@@ -154,6 +157,9 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       setAuthOpen(true)
     } else {
       setUploadTitle(uploadTriggerResult.sourceMeta?.title?.slice(0, 56) || '')
+      setUploadCategory('other')
+      setUploadCaption('')
+      setUploadTagInput('')
       setUploadTags([])
       setUploadMsg('')
       setUploadOpen(true)
@@ -323,15 +329,35 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
     setUser(null)
   }
 
+  function addCustomTag(raw) {
+    const cleaned = String(raw || '')
+      .replace(/^#+/, '')
+      .trim()
+      .slice(0, 16)
+    if (!cleaned) return
+    setUploadTags((prev) => {
+      if (prev.length >= 3 || prev.includes(cleaned)) return prev
+      return [...prev, cleaned]
+    })
+    setUploadTagInput('')
+  }
+
   async function handleUploadSubmit(e) {
     e.preventDefault()
     if (!uploadTriggerResult?.gifBlob) return
     setUploadBusy(true)
     setUploadMsg('')
     try {
+      const pendingTag = uploadTagInput.replace(/^#+/, '').trim().slice(0, 16)
+      const finalTags =
+        pendingTag && !uploadTags.includes(pendingTag) && uploadTags.length < 3
+          ? [...uploadTags, pendingTag]
+          : uploadTags
       const form = new FormData()
       form.append('title', uploadTitle.trim())
-      form.append('tags', JSON.stringify(uploadTags))
+      form.append('category', uploadCategory)
+      if (uploadCaption.trim()) form.append('caption', uploadCaption.trim())
+      form.append('tags', JSON.stringify(finalTags))
       form.append('bvid', uploadTriggerResult.sourceMeta.bvid)
       form.append('biliPage', String(uploadTriggerResult.sourceMeta.page || 1))
       form.append('startSec', String(uploadTriggerResult.sourceMeta.startSec || 0))
@@ -350,15 +376,13 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '上传失败')
       setUploadMsg(
-        data.status === 'approved'
-          ? '已发布至赛博琥珀广场！'
-          : '投稿已提交，等待管理员审核通过后进入滚动热榜。'
+        data.status === 'approved' ? '已发布至琥珀陈列！' : '投稿已提交，等待审核通过后进入陈列。'
       )
       setTimeout(() => {
         setUploadOpen(false)
         onClearUploadTrigger?.()
         loadFeed()
-      }, 1400)
+      }, 1200)
     } catch (err) {
       setUploadMsg(err.message)
     } finally {
@@ -405,7 +429,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               <span>
                 {user.displayName} <small>#{user.publicUid}</small>
               </span>
-              {user.role === 'admin' && (
+              {(user.role === 'admin' || user.role === 'superadmin') && (
                 <a href="/alicebyte-console/" className="console-link">
                   Console
                 </a>
@@ -541,6 +565,14 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 </div>
                 <div className="amber-card-body">
                   <h3>{item.title}</h3>
+                  {item.caption && <p className="card-caption">{item.caption}</p>}
+                  {Array.isArray(item.tags) && item.tags.length > 0 && (
+                    <div className="card-tags">
+                      {item.tags.slice(0, 3).map((t) => (
+                        <span key={t}>#{t}</span>
+                      ))}
+                    </div>
+                  )}
                   <div className="amber-meta">
                     <span>
                       {item.authorName} <small>#{item.authorUid}</small>
@@ -739,7 +771,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
         >
           <div className="modal-card glass">
             <div className="dialog-head">
-              <h2>投稿至赛博琥珀榜</h2>
+              <h2>投稿至琥珀陈列</h2>
               <button
                 type="button"
                 className="dialog-close"
@@ -752,54 +784,112 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               </button>
             </div>
             <form className="modal-form" onSubmit={handleUploadSubmit}>
+              <div className="upload-preview-row">
+                {uploadTriggerResult.gifUrl && (
+                  <img
+                    src={uploadTriggerResult.gifUrl}
+                    alt={uploadTitle || 'GIF'}
+                    className="upload-thumb"
+                  />
+                )}
+                <div className="upload-source-info">
+                  <div>
+                    {uploadTriggerResult.sourceMeta?.bvid} · P{uploadTriggerResult.sourceMeta?.page || 1}
+                  </div>
+                  <div>
+                    {formatSeconds(uploadTriggerResult.sourceMeta?.startSec || 0)} –{' '}
+                    {formatSeconds(uploadTriggerResult.sourceMeta?.endSec || 5)} ·{' '}
+                    {formatBytes(uploadTriggerResult.bytes)}
+                  </div>
+                </div>
+              </div>
               <label>
-                作品标题
+                标题
                 <input
                   type="text"
                   required
                   maxLength={60}
                   value={uploadTitle}
                   onChange={(e) => setUploadTitle(e.target.value)}
-                  placeholder="给这枚名场面起个标题"
+                  placeholder="给这段名场面起个标题"
                 />
               </label>
-              <div className="upload-source-info">
-                来源：{uploadTriggerResult.sourceMeta?.bvid} · P
-                {uploadTriggerResult.sourceMeta?.page || 1} ·{' '}
-                {formatSeconds(uploadTriggerResult.sourceMeta?.startSec || 0)} –{' '}
-                {formatSeconds(uploadTriggerResult.sourceMeta?.endSec || 5)}（
-                {formatBytes(uploadTriggerResult.bytes)}）
-              </div>
               <div>
-                <span className="field-label">分类标签（可选，最多 2 个）</span>
+                <span className="field-label">分区</span>
                 <div className="tag-chips" style={{ marginTop: 8 }}>
-                  {copy.tags.map((item) => {
-                    const selected = uploadTags.includes(item.id)
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={selected ? 'active' : ''}
-                        onClick={() => {
-                          setUploadTags((prev) =>
-                            prev.includes(item.id)
-                              ? prev.filter((x) => x !== item.id)
-                              : prev.length < 2
-                                ? [...prev, item.id]
-                                : prev
-                          )
-                        }}
-                      >
-                        {item.label}
-                      </button>
-                    )
-                  })}
+                  {copy.tags.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={uploadCategory === item.id ? 'active' : ''}
+                      onClick={() => setUploadCategory(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
                 </div>
               </div>
+              <div>
+                <span className="field-label">标签（选填，最多 3 个）</span>
+                <div className="custom-tag-row">
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={uploadTagInput}
+                    disabled={uploadTags.length >= 3}
+                    onChange={(e) => setUploadTagInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ',' || e.key === '，') {
+                        e.preventDefault()
+                        addCustomTag(uploadTagInput)
+                      }
+                    }}
+                    placeholder={uploadTags.length >= 3 ? '已达上限 3 个' : '输入标签后按回车，如 街霸6'}
+                  />
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={uploadTags.length >= 3 || !uploadTagInput.trim()}
+                    onClick={() => addCustomTag(uploadTagInput)}
+                  >
+                    添加
+                  </button>
+                </div>
+                {uploadTags.length > 0 && (
+                  <div className="custom-tag-list">
+                    {uploadTags.map((t) => (
+                      <span key={t} className="custom-tag-pill">
+                        #{t}
+                        <button
+                          type="button"
+                          aria-label={`移除 ${t}`}
+                          onClick={() => setUploadTags((prev) => prev.filter((x) => x !== t))}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <label>
+                推荐词（选填，最多 120 字）
+                <textarea
+                  rows={2}
+                  maxLength={120}
+                  value={uploadCaption}
+                  onChange={(e) => setUploadCaption(e.target.value)}
+                  placeholder="写一句安利或名场面解说…"
+                />
+              </label>
               {TURNSTILE_SITE_KEY && <div ref={uploadTsRef} />}
               {uploadMsg && <p className="form-msg">{uploadMsg}</p>}
               <button type="submit" className="button primary" disabled={uploadBusy}>
-                {uploadBusy ? '正在上传…' : '确认投稿（审后上榜）'}
+                {uploadBusy
+                  ? '正在上传…'
+                  : user?.role === 'superadmin' || user?.role === 'admin' || user?.role === 'trusted'
+                    ? '立即发布至琥珀陈列'
+                    : '确认投稿（审后陈列）'}
               </button>
             </form>
           </div>

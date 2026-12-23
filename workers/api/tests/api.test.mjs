@@ -96,8 +96,13 @@ before(async () => {
   staging = await mf.getR2Bucket('STAGING_BUCKET')
   pub = await mf.getR2Bucket('PUBLIC_BUCKET')
 
-  const sql = await readFile('migrations/0001_initial.sql', 'utf8')
-  await db.exec(sql.replace(/\n/g, ' '))
+  const stripComments = (s) => s.replace(/--[^\n]*/g, '').replace(/\n/g, ' ')
+  const sql1 = await readFile('migrations/0001_initial.sql', 'utf8')
+  const sql2 = await readFile('migrations/0002_amber_category_caption.sql', 'utf8')
+  const sql3 = await readFile('migrations/0003_role_hierarchy.sql', 'utf8')
+  await db.exec(stripComments(sql1))
+  await db.exec(stripComments(sql2))
+  await db.exec(stripComments(sql3))
 })
 
 after(async () => {
@@ -156,19 +161,60 @@ test('Auth: duplicate displayNames allowed, reserved names blocked, unique UIDs,
   assert.equal(u2.data.user.displayName, '星辰')
   assert.equal(u2.data.user.publicUid, 1002)
 
-  // Admin account binds strictly to weiser@telysta.com
+  // Superadmin account binds strictly to weiser@telysta.com
   const admin = await registerUser('weiser@telysta.com', 'Weiser', 'OwnerSecretPass_2026!')
   assert.equal(admin.res.status, 200)
-  assert.equal(admin.data.user.role, 'admin')
+  assert.equal(admin.data.user.role, 'superadmin')
+
+  // Superadmin promotes u2 to admin (moderator); admin can view overview, CANNOT promote users or download backup
+  const promoteRes = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/users/${u2.data.user.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: admin.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'admin' }),
+    }
+  )
+  assert.equal(promoteRes.status, 200)
+  assert.equal((await promoteRes.json()).role, 'admin')
+
+  // Relogin u2 since role change bumped credential_version & cleared old sessions
+  const modLogin = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'alice2@example.com', password: 'StarPass_2026!' }),
+  })
+  const modCookie = extractCookies(modLogin)
+  assert.equal((await modLogin.json()).user.role, 'admin')
+
+  const modOverview = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/overview', {
+    headers: { Cookie: modCookie },
+  })
+  assert.equal(modOverview.status, 200)
+
+  const modBackupForbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/backup', {
+    headers: { Cookie: modCookie },
+  })
+  assert.equal(modBackupForbidden.status, 403)
+
+  const modPromoteForbidden = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/users/${u1.data.user.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: modCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'admin' }),
+    }
+  )
+  assert.equal(modPromoteForbidden.status, 403)
 
   // Refresh rotation succeeds
   const refRes = await mf.dispatchFetch('http://127.0.0.1/api/auth/refresh', {
     method: 'POST',
-    headers: { Cookie: u2.cookie, Origin: 'http://127.0.0.1' },
+    headers: { Cookie: modCookie, Origin: 'http://127.0.0.1' },
   })
   assert.equal(refRes.status, 200)
-  const rotatedCookie = mergeCookies(u2.cookie, refRes)
-  assert.notEqual(rotatedCookie, u2.cookie)
+  const rotatedCookie = mergeCookies(modCookie, refRes)
+  assert.notEqual(rotatedCookie, modCookie)
 
   // Regular user cannot access /alicebyte-console/api/overview
   const forbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/overview', {
@@ -254,11 +300,13 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   // Upload valid GIF as normal user -> lands in STAGING_BUCKET only, status = pending
   const fd = new FormData()
   fd.append('title', '经典回眸名场面')
+  fd.append('category', 'game')
+  fd.append('caption', '经典格斗反杀名场面')
   fd.append('bvid', 'BV1xx411c7mD')
   fd.append('biliPage', '1')
   fd.append('startSec', '12')
   fd.append('endSec', '17')
-  fd.append('tags', '["anime"]')
+  fd.append('tags', '["街霸6","名场面"]')
   fd.append('gif', new File([VALID_GIF], 'clip.gif', { type: 'image/gif' }))
   fd.append('poster', new File([VALID_WEBP], 'poster.webp', { type: 'image/webp' }))
 
@@ -303,13 +351,21 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal((await pub.list()).objects.length, 2)
 
   // Public feed now lists the approved amber with a signed impToken & zero author email leak
-  const feedRes = await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=rolling')
+  const feedRes = await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=hot&period=7d&category=game')
   const guestCookie = extractCookies(feedRes)
   const feedAfter = await feedRes.json()
   assert.equal(feedAfter.items.length, 1)
   assert.equal(feedAfter.items[0].id, amberId)
+  assert.equal(feedAfter.items[0].category, 'game')
+  assert.equal(feedAfter.items[0].caption, '经典格斗反杀名场面')
+  assert.deepEqual(feedAfter.items[0].tags, ['街霸6', '名场面'])
   assert.equal(feedAfter.items[0].email, undefined)
   assert.ok(feedAfter.items[0].impToken)
+
+  const feedOtherCat = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=hot&period=7d&category=pet')
+  ).json()
+  assert.equal(feedOtherCat.items.length, 0)
 
   // Frictionless guest like toggle ON, then deduped impression ingestion
   const likeRes = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/like`, {

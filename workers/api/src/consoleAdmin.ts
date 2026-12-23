@@ -3,16 +3,19 @@ import { HttpError, json, nowSeconds, readJson } from './http'
 import { computeHotScore, recomputeRollingScores } from './ranking'
 import type { ApiEnv, UserRecord } from './types'
 
-async function requireAdmin(request: Request, env: ApiEnv): Promise<UserRecord> {
+function isSuperAdmin(user: UserRecord, env: ApiEnv): boolean {
+  return (
+    user.role === 'superadmin' && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
+  )
+}
+
+async function requireStaff(request: Request, env: ApiEnv): Promise<UserRecord> {
   const session = await getAuthenticatedSession(request, env)
-  if (!session) throw new HttpError(401, '请先使用站主账号登录。', 'SESSION_REQUIRED')
-  if (
-    session.user.role !== 'admin' ||
-    session.user.email.toLowerCase() !== env.ADMIN_EMAIL.toLowerCase()
-  ) {
-    throw new HttpError(403, '仅超级管理员可访问控制台。', 'ADMIN_REQUIRED')
+  if (!session) throw new HttpError(401, '请先使用管理员账号登录。', 'SESSION_REQUIRED')
+  if (isSuperAdmin(session.user, env) || session.user.role === 'admin') {
+    return session.user
   }
-  return session.user
+  throw new HttpError(403, '仅管理员或超级管理员可访问控制台。', 'ADMIN_REQUIRED')
 }
 
 async function purgeCdnUrls(env: ApiEnv, keys: Array<string | null>) {
@@ -35,7 +38,8 @@ export async function handleConsoleApi(
   env: ApiEnv,
   subPath: string
 ): Promise<Response> {
-  const admin = await requireAdmin(request, env)
+  const admin = await requireStaff(request, env)
+  const actorIsSuper = isSuperAdmin(admin, env)
 
   // 1. Overview stats & recent audit log
   if (subPath === '/api/overview' && request.method === 'GET') {
@@ -60,7 +64,7 @@ export async function handleConsoleApi(
   // 2. Pending review queue
   if (subPath === '/api/pending' && request.method === 'GET') {
     const rows = await env.DB.prepare(
-      `SELECT a.id, a.title, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
               a.gif_bytes, a.width, a.height, a.frame_count, a.duration_ms, a.preset, a.created_at,
               u.id AS author_id, u.display_name AS author_name, u.public_uid AS author_uid, u.role AS author_role
          FROM ambers a JOIN users u ON u.id = a.author_id
@@ -311,15 +315,27 @@ export async function handleConsoleApi(
   if (userPatch && request.method === 'PATCH') {
     const userId = userPatch[1]
     const body = await readJson(request)
-    const target = await env.DB.prepare('SELECT id, email, role FROM users WHERE id = ?1')
+    const target = await env.DB.prepare('SELECT id, email, role, status FROM users WHERE id = ?1')
       .bind(userId)
-      .first<{ id: string; email: string; role: string }>()
+      .first<{ id: string; email: string; role: string; status: string }>()
     if (!target) throw new HttpError(404, '用户不存在。', 'NOT_FOUND')
-    if (target.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()) {
+    if (
+      target.role === 'superadmin' ||
+      target.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
+    ) {
       throw new HttpError(403, '不可修改超级管理员状态。', 'ADMIN_PROTECTED')
     }
-    const role = body.role === 'trusted' || body.role === 'user' ? body.role : target.role
-    const status = body.status === 'suspended' || body.status === 'active' ? body.status : 'active'
+    if (target.role === 'admin' && !actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可调整管理员权限。', 'SUPERADMIN_REQUIRED')
+    }
+    if (body.role === 'admin' && !actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可任命管理员。', 'SUPERADMIN_REQUIRED')
+    }
+    const allowedRoles = actorIsSuper ? ['user', 'trusted', 'admin'] : ['user', 'trusted']
+    const role =
+      typeof body.role === 'string' && allowedRoles.includes(body.role) ? body.role : target.role
+    const status =
+      body.status === 'suspended' || body.status === 'active' ? body.status : target.status
     const now = nowSeconds()
     await env.DB.batch([
       env.DB.prepare(
@@ -331,8 +347,11 @@ export async function handleConsoleApi(
     return json({ ok: true, id: userId, role, status })
   }
 
-  // 11. Safe metadata backup export (strictly excludes password_hash, sessions, email_codes, secrets)
+  // 11. Safe metadata backup export (superadmin only; strictly excludes password_hash, sessions, email_codes, secrets)
   if (subPath === '/api/backup' && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可导出数据库备份。', 'SUPERADMIN_REQUIRED')
+    }
     const [users, ambers, reports, audit] = await Promise.all([
       env.DB.prepare(
         'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC'

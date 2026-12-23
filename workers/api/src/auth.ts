@@ -133,7 +133,7 @@ export async function getAuthenticatedSession(request: Request, env: ApiEnv) {
 
   if (!row) return null
   const effectiveRole =
-    row.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'admin' : row.role
+    row.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : row.role
   return {
     sessionId: row.session_id,
     user: { ...row, role: effectiveRole } as UserRecord,
@@ -360,7 +360,7 @@ export async function handleAuthRoutes(
     const passwordHash = await hashPassword(password, env.AUTH_PEPPER)
     const now = nowSeconds()
     const userId = crypto.randomUUID()
-    const role = isAdminEmail ? 'admin' : 'user'
+    const role = isAdminEmail ? 'superadmin' : 'user'
 
     const seqRow = await env.DB.prepare(
       `UPDATE sequences SET next_val = next_val + 1 WHERE name = 'user_public_uid' RETURNING next_val - 1 AS uid`
@@ -408,7 +408,7 @@ export async function handleAuthRoutes(
       throw new HttpError(401, '邮箱或密码错误。', 'INVALID_CREDENTIALS')
     }
     const effectiveRole =
-      user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'admin' : user.role
+      user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : user.role
     return issueSessionResponse(request, env, { ...user, role: effectiveRole }, body.remember !== false)
   }
 

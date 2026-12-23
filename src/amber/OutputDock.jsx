@@ -107,7 +107,7 @@ export function OutputDock({
               {canUpload && !overUploadLimit && (
                 <button
                   type="button"
-                  className="button secondary"
+                  className="button upload-cta"
                   onClick={onRequestUpload}
                   disabled={busy}
                 >
