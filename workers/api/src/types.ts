@@ -33,6 +33,7 @@ export interface UserRecord {
   public_uid: number
   email: string
   display_name: string
+  avatar_key?: string | null
   role: 'user' | 'trusted' | 'admin' | 'superadmin'
   status: 'active' | 'suspended' | 'deleted'
   password_hash?: string

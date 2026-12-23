@@ -115,26 +115,40 @@ export default {
             }
           }
         }
-      } else if (pathname.startsWith('/api/media/amber/') && SAFE_METHODS.has(request.method)) {
+      } else if (
+        (pathname.startsWith('/api/media/amber/') || pathname.startsWith('/api/media/avatar/')) &&
+        SAFE_METHODS.has(request.method)
+      ) {
         const key = pathname.slice('/api/media/'.length)
-        if (!/^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key)) {
+        const isValidMedia =
+          /^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key) ||
+          /^avatar\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key)
+        if (!isValidMedia) {
           response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
         } else {
           const wantDownload = url.searchParams.get('dl') === '1'
           const rawName = (url.searchParams.get('name') || key.split('/').pop() || 'cyber-amber.gif')
             .replace(/[^a-zA-Z0-9._-]/g, '_')
             .slice(0, 80)
-          const cache = typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+          const cache =
+            typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
           const cacheKey = new Request(url.origin + pathname, { method: 'GET' })
           let baseRes = cache ? await cache.match(cacheKey) : undefined
 
           if (!baseRes) {
             const obj = await env.PUBLIC_BUCKET.get(key)
             if (!obj) {
-              response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
+              response = json({ error: '资源不存在。', code: 'NOT_FOUND' }, 404)
             } else {
+              const contentType = key.endsWith('.gif')
+                ? 'image/gif'
+                : key.endsWith('.png')
+                  ? 'image/png'
+                  : key.endsWith('.jpg')
+                    ? 'image/jpeg'
+                    : 'image/webp'
               const headers = new Headers({
-                'Content-Type': key.endsWith('.gif') ? 'image/gif' : 'image/webp',
+                'Content-Type': contentType,
                 'Content-Length': String(obj.size),
                 'Cache-Control': 'public, max-age=31536000, immutable',
                 'Cross-Origin-Resource-Policy': 'same-origin',
@@ -165,7 +179,7 @@ export default {
               })
             }
           } else {
-            response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
+            response = json({ error: '资源不存在。', code: 'NOT_FOUND' }, 404)
           }
         }
       } else {

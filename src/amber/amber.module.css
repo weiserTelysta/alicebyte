@@ -496,6 +496,7 @@
   display: grid;
   gap: 18px;
   padding-top: 12px;
+  min-width: 0;
 }
 
 .root :global(.community-head) {
@@ -708,6 +709,14 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.root :global(.card-author-avatar) {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
 }
 
 .root :global(.meta-dot) {
@@ -1144,6 +1153,267 @@
   color: var(--accent);
 }
 
+.root :global(.profile-modal-card) {
+  width: min(480px, 100%);
+}
+
+.root :global(.profile-header) {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.root :global(.profile-avatar-lg) {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent), var(--link));
+}
+
+.root :global(.profile-avatar-lg) img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.root :global(.profile-meta) {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.root :global(.profile-meta) strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.root :global(.profile-meta) small {
+  font-family: var(--mono);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.root :global(.profile-meta) span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.root :global(.avatar-upload-btn) {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  cursor: pointer;
+}
+
+.root :global(.avatar-upload-btn):hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.root :global(.profile-name-row) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.root :global(.profile-name-row) input {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--rule) 85%, transparent);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.root :global(.mine-section) {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+}
+
+.root :global(.mine-section) h3 {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.root :global(.mine-list) {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.root :global(.mine-item) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--paper) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+}
+
+.root :global(.mine-item-info) {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.root :global(.mine-item-info) strong {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root :global(.mine-item-info) small {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.root :global(.mine-del-btn) {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.root :global(.mine-del-btn):hover {
+  color: var(--danger, #c43d4b);
+  background: color-mix(in srgb, var(--danger, #c43d4b) 10%, transparent);
+}
+
+.root :global(.detail-modal-card) {
+  width: min(640px, 100%);
+  gap: 14px;
+}
+
+.root :global(.detail-media-stage) {
+  border-radius: 14px;
+  overflow: hidden;
+  background: #0a0f1c;
+  display: grid;
+  place-items: center;
+  max-height: 54svh;
+}
+
+.root :global(.detail-media-stage) img {
+  max-width: 100%;
+  max-height: 54svh;
+  object-fit: contain;
+  display: block;
+}
+
+.root :global(.detail-caption) {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.root :global(.detail-meta-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.root :global(.detail-author) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+
+.root :global(.detail-author) small {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.root :global(.detail-avatar-fallback) {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent), var(--link));
+}
+
+.root :global(.detail-specs) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.root :global(.detail-specs) a {
+  color: var(--link);
+}
+
+.root :global(.detail-tags) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.root :global(.detail-tags) span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.root :global(.detail-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+.root :global(.detail-actions) :global(.button) {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 13.5px;
+}
+
+.root :global(.detail-actions) :global(.liked-pill) {
+  color: #e04664;
+  border-color: color-mix(in srgb, #e04664 45%, transparent);
+}
+
+.root :global(.detail-report-link) {
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.root :global(.detail-report-link):hover {
+  color: var(--ink);
+}
+
 /* Whisper-quiet collapsible SEO FAQ + minimal footer */
 .seoFooter {
   margin-top: 12px;
@@ -1240,6 +1510,26 @@
 @media (max-width: 720px) {
   .main {
     padding-bottom: 84px;
+  }
+  .root :global(.community-bar) {
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+  }
+  .root :global(.tag-chips) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    min-width: 0;
+    width: 100%;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .root :global(.tag-chips)::-webkit-scrollbar {
+    display: none;
+  }
+  .root :global(.tag-chips) button {
+    flex: none;
   }
   .commandRow {
     grid-template-columns: 1fr;

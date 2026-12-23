@@ -175,10 +175,159 @@ a {
   height: var(--nav);
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
-.navbar-immersive .brand {
+.navbar-immersive .brand,
+.immersive-utilities,
+.immersive-account-slot {
   pointer-events: auto;
+}
+.immersive-utilities {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.immersive-utilities #theme {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-right: 0;
+}
+.immersive-utilities #theme .icon {
+  width: 18px;
+  height: 18px;
+}
+.immersive-account-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.top-login-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  background: color-mix(in srgb, var(--raised) 62%, transparent);
+  backdrop-filter: blur(12px);
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+.top-login-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.avatar-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+  background: color-mix(in srgb, var(--raised) 64%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--ink);
+  font-size: 13px;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+.avatar-trigger:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.avatar-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent), var(--link));
+}
+.avatar-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.avatar-name {
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  width: min(232px, 78vw);
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  box-shadow:
+    0 16px 46px -12px var(--shade),
+    inset 0 1px 0 var(--shine);
+  display: grid;
+  gap: 2px;
+  animation: arrive 0.2s var(--curve);
+  z-index: 50;
+}
+.account-dropdown-head {
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  margin-bottom: 4px;
+  display: grid;
+  gap: 2px;
+}
+.account-dropdown-head strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.account-dropdown-head small {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.account-dropdown button,
+.account-dropdown a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--ink);
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+.account-dropdown button:hover,
+.account-dropdown a:hover {
+  background: var(--surface);
+  color: var(--accent);
+}
+.account-dropdown button.danger:hover {
+  color: var(--danger, #c43d4b);
+}
+@media (max-width: 600px) {
+  .avatar-trigger {
+    padding: 2px;
+  }
+  .avatar-name {
+    display: none;
+  }
 }
 
 .brand {

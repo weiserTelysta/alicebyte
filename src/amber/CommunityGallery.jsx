@@ -1,8 +1,39 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
+
+const ROLE_TEXT = {
+  superadmin: '超级管理员',
+  admin: '管理员',
+  user: '普通用户',
+  trusted: '普通用户',
+}
+
+async function cropAvatarToWebp(file) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    await new Promise((resolve, reject) => {
+      img.onload = resolve
+      img.onerror = reject
+      img.src = url
+    })
+    const size = 256
+    const side = Math.min(img.naturalWidth || size, img.naturalHeight || size)
+    const sx = Math.max(0, ((img.naturalWidth || side) - side) / 2)
+    const sy = Math.max(0, ((img.naturalHeight || side) - side) / 2)
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, size, size)
+    return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/webp', 0.88))
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
 
 function useTurnstile(containerRef, active, action) {
   const [token, setToken] = useState('')
@@ -67,7 +98,18 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   const [offline, setOffline] = useState(false)
   const [hoveredId, setHoveredId] = useState(null)
   const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
+  const [detailItem, setDetailItem] = useState(null)
+  const [copiedLink, setCopiedLink] = useState(false)
   const [user, setUser] = useState(null)
+  const [accountSlot, setAccountSlot] = useState(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [myAmbers, setMyAmbers] = useState([])
+  const [myLoading, setMyLoading] = useState(false)
+  const [profileName, setProfileName] = useState('')
+  const [profileMsg, setProfileMsg] = useState('')
+  const [profileBusy, setProfileBusy] = useState(false)
+  const menuWrapRef = useRef(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authTab, setAuthTab] = useState('login')
   const [uploadOpen, setUploadOpen] = useState(false)
@@ -145,7 +187,151 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
 
   useEffect(() => {
     loadSession()
+    setAccountSlot(document.getElementById('immersive-account-slot'))
+    const params = new URLSearchParams(window.location.search)
+    const sharedId = params.get('amber')
+    if (sharedId && /^[a-zA-Z0-9_-]{8,32}$/.test(sharedId)) {
+      fetch(`/api/amber/${encodeURIComponent(sharedId)}`, { credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data?.item) setDetailItem(data.item)
+        })
+        .catch(() => {})
+    }
   }, [loadSession])
+
+  function openDetail(item) {
+    setCopiedLink(false)
+    setDetailItem(item)
+    const u = new URL(window.location.href)
+    u.searchParams.set('amber', item.id)
+    window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+  }
+
+  function closeDetail() {
+    setDetailItem(null)
+    const u = new URL(window.location.href)
+    if (u.searchParams.has('amber')) {
+      u.searchParams.delete('amber')
+      window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash)
+    }
+  }
+
+  useEffect(() => {
+    if (!detailItem) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        closeDetail()
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const idx = items.findIndex((i) => i.id === detailItem.id)
+        if (idx < 0 || items.length <= 1) return
+        const nextIdx =
+          e.key === 'ArrowRight' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length
+        openDetail(items[nextIdx])
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [detailItem, items])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDocClick = (e) => {
+      if (!menuWrapRef.current?.contains(e.target)) setMenuOpen(false)
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('click', onDocClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('click', onDocClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
+
+  const loadMyAmbers = useCallback(async () => {
+    setMyLoading(true)
+    try {
+      const res = await fetch('/api/amber/mine', { credentials: 'same-origin' })
+      if (!res.ok) return
+      const data = await res.json()
+      setMyAmbers(Array.isArray(data.items) ? data.items : [])
+    } finally {
+      setMyLoading(false)
+    }
+  }, [])
+
+  function openProfileModal() {
+    setMenuOpen(false)
+    setProfileName(user?.displayName || '')
+    setProfileMsg('')
+    setProfileOpen(true)
+    loadMyAmbers()
+  }
+
+  async function handleAvatarChange(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setProfileBusy(true)
+    setProfileMsg('正在上传头像…')
+    try {
+      const blob = (await cropAvatarToWebp(file)) || file
+      const fd = new FormData()
+      fd.append('avatar', blob, 'avatar.webp')
+      const res = await fetch('/api/auth/avatar', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '头像上传失败')
+      setUser(data.user)
+      setProfileMsg('头像已更新')
+      loadFeed()
+    } catch (err) {
+      setProfileMsg(err.message)
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  async function handleProfileNameSave(e) {
+    e.preventDefault()
+    if (!profileName.trim()) return
+    setProfileBusy(true)
+    setProfileMsg('')
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ displayName: profileName.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '修改失败')
+      setUser(data.user)
+      setProfileMsg('昵称已更新')
+      loadFeed()
+    } catch (err) {
+      setProfileMsg(err.message)
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  async function handleDeleteMyAmber(id) {
+    if (!window.confirm('确认永久删除该赛博琥珀？')) return
+    const res = await fetch(`/api/amber/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    })
+    if (res.ok) {
+      setMyAmbers((prev) => prev.filter((item) => item.id !== id))
+      loadFeed()
+    }
+  }
 
   useEffect(() => {
     loadFeed()
@@ -231,17 +417,16 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   }, [items, flushImpressions])
 
   async function toggleLike(amberId) {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === amberId
-          ? {
-              ...item,
-              liked: !item.liked,
-              likeCount: Math.max(0, item.likeCount + (item.liked ? -1 : 1)),
-            }
-          : item
-      )
-    )
+    const flip = (item) =>
+      item.id === amberId
+        ? {
+            ...item,
+            liked: !item.liked,
+            likeCount: Math.max(0, item.likeCount + (item.liked ? -1 : 1)),
+          }
+        : item
+    setItems((prev) => prev.map(flip))
+    setDetailItem((cur) => (cur ? flip(cur) : cur))
     try {
       const res = await fetch(`/api/amber/${encodeURIComponent(amberId)}/like`, {
         method: 'POST',
@@ -249,11 +434,10 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
       })
       if (!res.ok) throw new Error('like failed')
       const data = await res.json()
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === amberId ? { ...item, liked: Boolean(data.liked), likeCount: data.likeCount } : item
-        )
-      )
+      const sync = (item) =>
+        item.id === amberId ? { ...item, liked: Boolean(data.liked), likeCount: data.likeCount } : item
+      setItems((prev) => prev.map(sync))
+      setDetailItem((cur) => (cur ? sync(cur) : cur))
     } catch {
       loadFeed()
     }
@@ -326,6 +510,8 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   }
 
   async function handleLogout() {
+    setMenuOpen(false)
+    setProfileOpen(false)
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {})
     setUser(null)
   }
@@ -420,38 +606,70 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
     }
   }
 
-  return (
-    <section className="community-section" aria-labelledby="community-heading">
-      <div className="community-head">
-        <h2 id="community-heading">{copy.communityTitle}</h2>
-        <div className="community-account">
-          {user ? (
-            <div className="user-pill">
-              <span>
-                {user.displayName} <small>#{user.publicUid}</small>
-              </span>
+  const topRightAccount = (
+    <div ref={menuWrapRef} style={{ position: 'relative' }}>
+      {user ? (
+        <>
+          <button
+            type="button"
+            className="avatar-trigger"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <span className="avatar-circle">
+              {user.avatarUrl ? (
+                <img src={user.avatarUrl} alt={user.displayName} />
+              ) : (
+                (user.displayName || 'A').slice(0, 1).toUpperCase()
+              )}
+            </span>
+            <span className="avatar-name">{user.displayName}</span>
+          </button>
+          {menuOpen && (
+            <div className="account-dropdown" role="menu">
+              <div className="account-dropdown-head">
+                <strong>{user.displayName}</strong>
+                <small>
+                  #{user.publicUid} · {ROLE_TEXT[user.role] || '普通用户'}
+                </small>
+              </div>
+              <button type="button" role="menuitem" onClick={openProfileModal}>
+                <span>个人中心 · 我的琥珀</span>
+              </button>
               {(user.role === 'admin' || user.role === 'superadmin') && (
-                <a href="/alicebyte-console/" className="console-link">
-                  Console
+                <a href="/alicebyte-console/" role="menuitem">
+                  <span>审核控制台 Console</span>
+                  <span>↗</span>
                 </a>
               )}
-              <button type="button" onClick={handleLogout}>
-                {copy.logout}
+              <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
+                <span>{copy.logout}</span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              className="account-btn"
-              onClick={() => {
-                setAuthTab('login')
-                setAuthOpen(true)
-              }}
-            >
-              {copy.accountTrigger}
-            </button>
           )}
-        </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="top-login-btn"
+          onClick={() => {
+            setAuthTab('login')
+            setAuthOpen(true)
+          }}
+        >
+          {copy.accountTrigger}
+        </button>
+      )}
+    </div>
+  )
+
+  return (
+    <section className="community-section" aria-labelledby="community-heading">
+      {accountSlot && createPortal(topRightAccount, accountSlot)}
+
+      <div className="community-head">
+        <h2 id="community-heading">{copy.communityTitle}</h2>
       </div>
 
       <div className="community-bar">
@@ -552,7 +770,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 onMouseEnter={() => setHoveredId(item.id)}
                 onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
                 onFocus={() => setHoveredId(item.id)}
-                onClick={() => setHoveredId((cur) => (cur === item.id ? null : item.id))}
+                onClick={() => openDetail(item)}
               >
                 <div className="amber-media">
                   <img
@@ -596,6 +814,14 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                   {item.caption && <p className="card-caption">{item.caption}</p>}
                   <div className="amber-meta">
                     <div className="amber-meta-left">
+                      {item.authorAvatarUrl && (
+                        <img
+                          src={item.authorAvatarUrl}
+                          alt=""
+                          className="card-author-avatar"
+                          loading="lazy"
+                        />
+                      )}
                       <span title={`#${item.authorUid}`}>{item.authorName}</span>
                       <span className="meta-dot">·</span>
                       <a
@@ -924,6 +1150,211 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                 {uploadBusy ? '正在上传…' : '确认投稿（审后陈列）'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {detailItem && (
+        <div
+          className="modal-backdrop detail-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="detail-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeDetail()
+          }}
+        >
+          <div className="modal-card glass detail-modal-card">
+            <div className="dialog-head">
+              <h2 id="detail-modal-title">{detailItem.title}</h2>
+              <button type="button" className="dialog-close" onClick={closeDetail}>
+                ×
+              </button>
+            </div>
+
+            <div className="detail-media-stage">
+              <img src={detailItem.gifUrl} alt={detailItem.title} />
+            </div>
+
+            {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
+
+            <div className="detail-meta-row">
+              <div className="detail-author">
+                {detailItem.authorAvatarUrl ? (
+                  <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
+                ) : (
+                  <span className="detail-avatar-fallback">
+                    {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span>
+                  {detailItem.authorName} <small>#{detailItem.authorUid}</small>
+                </span>
+              </div>
+              <div className="detail-specs">
+                <span>
+                  {detailItem.width}×{detailItem.height}
+                </span>
+                <span>{formatBytes(detailItem.gifBytes)}</span>
+                <a
+                  href={`https://www.bilibili.com/video/${detailItem.bvid}?p=${detailItem.biliPage || 1}&t=${Math.floor(detailItem.startSec || 0)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
+                </a>
+              </div>
+            </div>
+
+            {Array.isArray(detailItem.tags) && detailItem.tags.length > 0 && (
+              <div className="detail-tags">
+                {detailItem.tags.map((t) => (
+                  <span key={t}>#{t}</span>
+                ))}
+              </div>
+            )}
+
+            <div className="detail-actions">
+              <a
+                href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
+                download={`${detailItem.bvid}-${detailItem.id}.gif`}
+                className="button primary"
+              >
+                {copy.dockDownload} GIF
+              </a>
+              <button
+                type="button"
+                className={'button secondary' + (detailItem.liked ? ' liked-pill' : '')}
+                onClick={() => toggleLike(detailItem.id)}
+              >
+                ♥ {detailItem.likeCount}
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  const shareUrl = `${window.location.origin}${window.location.pathname}?amber=${encodeURIComponent(detailItem.id)}`
+                  navigator.clipboard?.writeText(shareUrl).catch(() => {})
+                  setCopiedLink(true)
+                  setTimeout(() => setCopiedLink(false), 1600)
+                }}
+              >
+                {copiedLink ? '已复制链接' : '分享链接'}
+              </button>
+              <button
+                type="button"
+                className="detail-report-link"
+                onClick={() => {
+                  const target = detailItem
+                  closeDetail()
+                  setReportTarget(target)
+                }}
+              >
+                {copy.reportAction}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {profileOpen && user && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setProfileOpen(false)
+          }}
+        >
+          <div className="modal-card glass profile-modal-card">
+            <div className="dialog-head">
+              <h2>个人中心</h2>
+              <button type="button" className="dialog-close" onClick={() => setProfileOpen(false)}>
+                ×
+              </button>
+            </div>
+
+            <div className="profile-header">
+              <div className="profile-avatar-lg">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.displayName} />
+                ) : (
+                  (user.displayName || 'A').slice(0, 1).toUpperCase()
+                )}
+              </div>
+              <div className="profile-meta">
+                <strong>
+                  {user.displayName} <small>#{user.publicUid}</small>
+                </strong>
+                <span>{ROLE_TEXT[user.role] || '普通用户'}</span>
+                <label className="avatar-upload-btn">
+                  {profileBusy ? '处理中…' : '更换头像'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    disabled={profileBusy}
+                    onChange={handleAvatarChange}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <form className="profile-name-row" onSubmit={handleProfileNameSave}>
+              <input
+                type="text"
+                minLength={2}
+                maxLength={24}
+                required
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                placeholder="修改昵称"
+              />
+              <button type="submit" className="button secondary" disabled={profileBusy}>
+                保存昵称
+              </button>
+            </form>
+            {profileMsg && <p className="form-msg">{profileMsg}</p>}
+
+            <div className="mine-section">
+              <h3>我的赛博琥珀（{myAmbers.length}）</h3>
+              {myLoading ? (
+                <p className="dialog-lead">加载中…</p>
+              ) : !myAmbers.length ? (
+                <p className="dialog-lead">你还没有投稿过赛博琥珀。</p>
+              ) : (
+                <div className="mine-list">
+                  {myAmbers.map((item) => {
+                    const statusLabel =
+                      item.status === 'approved'
+                        ? '已陈列'
+                        : item.status === 'pending'
+                          ? '审核中'
+                          : item.status === 'rejected'
+                            ? '已驳回'
+                            : item.status
+                    return (
+                      <div key={item.id} className="mine-item">
+                        <div className="mine-item-info">
+                          <strong>{item.title}</strong>
+                          <small>
+                            {statusLabel} · ♥ {item.like_count} · {formatBytes(item.gif_bytes)}
+                            {item.reject_reason ? ` · ${item.reject_reason}` : ''}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="mine-del-btn"
+                          onClick={() => handleDeleteMyAmber(item.id)}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

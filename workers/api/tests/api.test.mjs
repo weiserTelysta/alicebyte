@@ -101,10 +101,12 @@ before(async () => {
   const sql2 = await readFile('migrations/0002_amber_category_caption.sql', 'utf8')
   const sql3 = await readFile('migrations/0003_role_hierarchy.sql', 'utf8')
   const sql4 = await readFile('migrations/0004_bug_reports.sql', 'utf8')
+  const sql5 = await readFile('migrations/0005_user_avatar.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
   await db.exec(stripComments(sql4))
+  await db.exec(stripComments(sql5))
 })
 
 after(async () => {
@@ -505,6 +507,28 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason: 'cleanup' }),
   })
+
+  // User avatar upload + profile rename + GET /api/amber/mine
+  const avFd = new FormData()
+  avFd.append('avatar', new File([VALID_WEBP], 'avatar.webp', { type: 'image/webp' }))
+  const encAv = new Response(avFd)
+  const avRes = await mf.dispatchFetch('http://127.0.0.1/api/auth/avatar', {
+    method: 'POST',
+    headers: {
+      Cookie: adminCookie,
+      Origin: 'http://127.0.0.1',
+      'Content-Type': encAv.headers.get('content-type'),
+    },
+    body: await encAv.arrayBuffer(),
+  })
+  assert.equal(avRes.status, 200)
+  const avData = await avRes.json()
+  assert.ok(avData.user.avatarUrl?.includes('/avatar/'))
+
+  const mineRes = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/mine', { headers: { Cookie: adminCookie } })
+  ).json()
+  assert.ok(Array.isArray(mineRes.items))
 
   // Right-to-erasure self-account deletion anonymizes user & revokes sessions
   const delAcc = await mf.dispatchFetch('http://127.0.0.1/api/auth/account', {

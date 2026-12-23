@@ -86,13 +86,15 @@ function cookieName(base: string, secure: boolean): string {
   return secure ? base : base.replace(/^__Host-/, '')
 }
 
-export function publicUserView(user: UserRecord | null) {
+export function publicUserView(user: UserRecord | null, mediaBase = '') {
   if (!user) return null
+  const base = mediaBase.replace(/\/+$/, '')
   return {
     id: user.id,
     publicUid: user.public_uid,
     email: user.email,
     displayName: user.display_name,
+    avatarUrl: user.avatar_key && base ? `${base}/${user.avatar_key}` : null,
     role: user.role,
   }
 }
@@ -120,7 +122,7 @@ export async function getAuthenticatedSession(request: Request, env: ApiEnv) {
   const tokenHash = await sha256Hex(access)
   const now = nowSeconds()
   const row = await env.DB.prepare(
-    `SELECT u.id, u.public_uid, u.email, u.display_name, u.role, u.status, u.credential_version,
+    `SELECT u.id, u.public_uid, u.email, u.display_name, u.avatar_key, u.role, u.status, u.credential_version,
             u.email_verified_at, u.created_at, u.updated_at, u.last_login_at,
             s.id AS session_id, s.expires_at, s.absolute_expires_at, s.persistent
        FROM sessions s
@@ -184,7 +186,7 @@ async function issueSessionResponse(
   ])
 
   const secure = isSecureRequest(request, env)
-  const res = json({ user: publicUserView(user) })
+  const res = json({ user: publicUserView(user, env.MEDIA_PUBLIC_BASE) })
   res.headers.append(
     'Set-Cookie',
     buildCookie(
@@ -266,7 +268,89 @@ export async function handleAuthRoutes(
 ): Promise<Response> {
   if (pathname === '/api/auth/session' && request.method === 'GET') {
     const session = await getAuthenticatedSession(request, env)
-    return json({ user: publicUserView(session?.user ?? null) })
+    return json({ user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE) })
+  }
+
+  if (pathname === '/api/auth/profile' && request.method === 'PATCH') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const body = await readJson(request)
+    const isAdminEmail = session.user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
+    const displayName = validateDisplayName(body.displayName, isAdminEmail)
+    const now = nowSeconds()
+    await env.DB.prepare('UPDATE users SET display_name = ?1, updated_at = ?2 WHERE id = ?3')
+      .bind(displayName, now, session.user.id)
+      .run()
+    await recordAudit(env, session.user.id, 'user.update_profile', 'user', session.user.id, {
+      displayName,
+    })
+    return json({
+      user: publicUserView({ ...session.user, display_name: displayName }, env.MEDIA_PUBLIC_BASE),
+    })
+  }
+
+  if (pathname === '/api/auth/avatar' && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const form = await request.formData()
+    const file = form.get('avatar')
+    if (!file || typeof file === 'string' || typeof (file as Blob).arrayBuffer !== 'function') {
+      throw new HttpError(400, '请选择头像图片。', 'AVATAR_REQUIRED')
+    }
+    const bytes = new Uint8Array(await (file as Blob).arrayBuffer())
+    if (bytes.byteLength < 16 || bytes.byteLength > 512 * 1024) {
+      throw new HttpError(400, '头像文件需在 512 KB 以内。', 'AVATAR_TOO_LARGE')
+    }
+    // Validate image magic bytes (WebP, PNG, or JPEG only)
+    let ext: 'webp' | 'png' | 'jpg' | null = null
+    let contentType = ''
+    if (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      ext = 'webp'
+      contentType = 'image/webp'
+    } else if (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    ) {
+      ext = 'png'
+      contentType = 'image/png'
+    } else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      ext = 'jpg'
+      contentType = 'image/jpeg'
+    }
+    if (!ext) {
+      throw new HttpError(400, '仅支持 WebP / PNG / JPG 头像。', 'AVATAR_INVALID')
+    }
+
+    const now = nowSeconds()
+    const newKey = `avatar/${session.user.id}-${now}.${ext}`
+    await env.PUBLIC_BUCKET.put(newKey, bytes, {
+      httpMetadata: {
+        contentType,
+        cacheControl: 'public, max-age=31536000, immutable',
+      },
+    })
+
+    const prevKey = session.user.avatar_key || null
+    await env.DB.prepare('UPDATE users SET avatar_key = ?1, updated_at = ?2 WHERE id = ?3')
+      .bind(newKey, now, session.user.id)
+      .run()
+    if (prevKey && prevKey !== newKey) {
+      await env.PUBLIC_BUCKET.delete(prevKey).catch(() => {})
+    }
+    await recordAudit(env, session.user.id, 'user.update_avatar', 'user', session.user.id)
+    const updatedUser: UserRecord = { ...session.user, avatar_key: newKey }
+    return json({ user: publicUserView(updatedUser, env.MEDIA_PUBLIC_BASE) })
   }
 
   if (pathname === '/api/auth/code' && request.method === 'POST') {
@@ -524,7 +608,7 @@ export async function handleAuthRoutes(
   if (pathname === '/api/auth/account' && request.method === 'DELETE') {
     const session = await getAuthenticatedSession(request, env)
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
-    if (session.user.role === 'admin') {
+    if (session.user.role === 'superadmin') {
       throw new HttpError(403, '超级管理员账号不可通过自助接口注销。', 'ADMIN_PROTECTED')
     }
     const body = await readJson(request)

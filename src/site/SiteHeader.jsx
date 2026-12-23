@@ -215,6 +215,55 @@ export function SiteHeader({ locale }) {
     </svg>
   )
 
+  const themeSwitcher = (
+    <div className="theme-control" ref={themeControl}>
+      <button
+        id="theme"
+        ref={themeTrigger}
+        type="button"
+        aria-label={text.chooseTheme}
+        aria-expanded={themeOpen}
+        aria-controls="themes"
+        onClick={(event) => showThemes(!themeOpen, !event.detail)}
+      >
+        <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2.5a9.5 9.5 0 1 0 0 19c1.8 0 2.5-1.4 1.7-2.9-1.2-2.3.1-3.9 2.2-3.9h1.4c2.9 0 4.3-1.8 4.3-4.1C21.6 6 17 2.5 12 2.5Z" />
+          <g fill="currentColor" stroke="none">
+            <circle cx="6.8" cy="12.6" r="1.3" />
+            <circle cx="8.4" cy="8" r="1.3" />
+            <circle cx="13" cy="6.6" r="1.3" />
+            <circle cx="17.1" cy="9" r="1.3" />
+          </g>
+        </svg>
+      </button>
+      <div
+        id="themes"
+        ref={themeChooser}
+        role="group"
+        aria-label={text.chooseTheme}
+        hidden={!themeOpen}
+        onKeyDown={(event) => chooserKeys(event, themeChooser, 'button')}
+      >
+        {palettes.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={palette === item.id}
+            onClick={(event) => chooseTheme(event, item.id)}
+          >
+            <span
+              style={{
+                background: 'linear-gradient(140deg,' + item.gradient.join(',') + ')',
+              }}
+            />
+            <b>{locale !== 'zh' ? item.title : item.zh + ' ' + item.title}</b>
+            <small>{text[item.mode]}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
   if (isImmersive) {
     return (
       <>
@@ -224,6 +273,10 @@ export function SiteHeader({ locale }) {
             <a className="brand" href={localizedPath('home', locale)} aria-label="AliceByte">
               <BrandArtwork />
             </a>
+            <div className="immersive-utilities">
+              {themeSwitcher}
+              <div id="immersive-account-slot" className="immersive-account-slot" />
+            </div>
           </div>
         </header>
       </>
@@ -318,52 +371,7 @@ export function SiteHeader({ locale }) {
               </div>
             </div>
             <i></i>
-            <div className="theme-control" ref={themeControl}>
-              <button
-                id="theme"
-                ref={themeTrigger}
-                type="button"
-                aria-label={text.chooseTheme}
-                aria-expanded={themeOpen}
-                aria-controls="themes"
-                onClick={(event) => showThemes(!themeOpen, !event.detail)}
-              >
-                <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 2.5a9.5 9.5 0 1 0 0 19c1.8 0 2.5-1.4 1.7-2.9-1.2-2.3.1-3.9 2.2-3.9h1.4c2.9 0 4.3-1.8 4.3-4.1C21.6 6 17 2.5 12 2.5Z" />
-                  <g fill="currentColor" stroke="none">
-                    <circle cx="6.8" cy="12.6" r="1.3" />
-                    <circle cx="8.4" cy="8" r="1.3" />
-                    <circle cx="13" cy="6.6" r="1.3" />
-                    <circle cx="17.1" cy="9" r="1.3" />
-                  </g>
-                </svg>
-              </button>
-              <div
-                id="themes"
-                ref={themeChooser}
-                role="group"
-                aria-label={text.chooseTheme}
-                hidden={!themeOpen}
-                onKeyDown={(event) => chooserKeys(event, themeChooser, 'button')}
-              >
-                {palettes.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={palette === item.id}
-                    onClick={(event) => chooseTheme(event, item.id)}
-                  >
-                    <span
-                      style={{
-                        background: 'linear-gradient(140deg,' + item.gradient.join(',') + ')',
-                      }}
-                    />
-                    <b>{locale !== 'zh' ? item.title : item.zh + ' ' + item.title}</b>
-                    <small>{text[item.mode]}</small>
-                  </button>
-                ))}
-              </div>
-            </div>
+            {themeSwitcher}
             <button
               id="menu"
               ref={menuButton}

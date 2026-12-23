@@ -207,6 +207,111 @@ async function renderOverview() {
     </div>`
 }
 
+async function cropAvatarWebp(file) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = new Image()
+    await new Promise((resolve, reject) => {
+      img.onload = resolve
+      img.onerror = reject
+      img.src = url
+    })
+    const size = 256
+    const side = Math.min(img.naturalWidth || size, img.naturalHeight || size)
+    const sx = Math.max(0, ((img.naturalWidth || side) - side) / 2)
+    const sy = Math.max(0, ((img.naturalHeight || side) - side) / 2)
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, size, size)
+    return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/webp', 0.88))
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+async function renderMine() {
+  const { items } = await req('/api/amber/mine')
+  const statusMap = { pending: '审核中', approved: '已陈列', rejected: '已驳回', hidden: '已隐藏' }
+  const initial = esc((currentUser?.displayName || 'A').slice(0, 1).toUpperCase())
+  tabBody.innerHTML = `
+    <div class="card">
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div style="width:64px;height:64px;border-radius:50%;overflow:hidden;background:rgba(128,155,203,0.18);display:grid;place-items:center;font-size:22px;font-weight:600">
+          ${currentUser?.avatarUrl ? `<img src="${esc(currentUser.avatarUrl)}" alt="avatar" style="width:100%;height:100%;object-fit:cover" />` : initial}
+        </div>
+        <div class="stack" style="gap:6px;flex:1;min-width:200px">
+          <strong>${esc(currentUser?.displayName)} #${esc(currentUser?.publicUid)} · ${esc(ROLE_LABELS[currentUser?.role] || '')}</strong>
+          <div class="actions">
+            <label class="btn primary" style="cursor:pointer">
+              更换头像
+              <input type="file" id="console-avatar-input" accept="image/png,image/jpeg,image/webp" hidden />
+            </label>
+            <input type="text" id="console-name-input" value="${esc(currentUser?.displayName || '')}" maxlength="24" style="max-width:180px" />
+            <button type="button" class="btn" id="console-name-save">保存昵称</button>
+          </div>
+          <span class="muted" id="console-profile-msg"></span>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 12px">我投稿的赛博琥珀（${items.length}）</h3>
+      ${
+        !items.length
+          ? '<p class="muted">你还没有投稿过赛博琥珀。</p>'
+          : `<table>
+              <thead><tr><th>标题 / BV</th><th>状态</th><th>赞</th><th>操作</th></tr></thead>
+              <tbody>${items
+                .map(
+                  (i) => `<tr>
+                  <td><strong>${esc(i.title)}</strong><br><span class="muted">${esc(i.bvid)} · ${fmtBytes(i.gif_bytes)}${i.reject_reason ? ` · 驳回：${esc(i.reject_reason)}` : ''}</span></td>
+                  <td>${esc(statusMap[i.status] || i.status)}</td>
+                  <td>♥ ${i.like_count}</td>
+                  <td><button class="btn danger" data-act="delete-mine" data-id="${esc(i.id)}">删除</button></td>
+                </tr>`
+                )
+                .join('')}</tbody>
+            </table>`
+      }
+    </div>`
+
+  const avatarInput = document.getElementById('console-avatar-input')
+  const msgEl = document.getElementById('console-profile-msg')
+  avatarInput?.addEventListener('change', async () => {
+    const file = avatarInput.files?.[0]
+    if (!file) return
+    msgEl.textContent = '正在处理头像…'
+    try {
+      const blob = (await cropAvatarWebp(file)) || file
+      const fd = new FormData()
+      fd.append('avatar', blob, 'avatar.webp')
+      const res = await fetch('/api/auth/avatar', { method: 'POST', credentials: 'same-origin', body: fd })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '上传失败')
+      currentUser = data.user
+      await boot()
+    } catch (err) {
+      msgEl.textContent = err.message
+    }
+  })
+
+  document.getElementById('console-name-save')?.addEventListener('click', async () => {
+    const name = document.getElementById('console-name-input')?.value?.trim()
+    if (!name) return
+    try {
+      const data = await req('/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: name }),
+      })
+      currentUser = data.user
+      await boot()
+    } catch (err) {
+      msgEl.textContent = err.message
+    }
+  })
+}
+
 async function renderCurrentTab() {
   tabBody.innerHTML = '<div class="card"><p class="muted">加载中…</p></div>'
   try {
@@ -215,6 +320,7 @@ async function renderCurrentTab() {
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
+    else if (currentTab === 'mine') await renderMine()
     else await renderOverview()
   } catch (err) {
     tabBody.innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`
@@ -272,6 +378,9 @@ tabBody.addEventListener('click', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: role === 'trusted' ? 'user' : 'trusted' }),
       })
+    } else if (act === 'delete-mine') {
+      if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
+      await req(`/api/amber/${id}`, { method: 'DELETE' })
     } else if (act === 'toggle-suspend') {
       await req(`${API}/users/${id}`, {
         method: 'PATCH',
@@ -322,7 +431,11 @@ async function boot() {
   }
   loginPanel.hidden = true
   workspace.hidden = false
+  const av = user.avatarUrl
+    ? `<img src="${esc(user.avatarUrl)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover" />`
+    : ''
   topActions.innerHTML = `
+    ${av}
     <span class="muted">${esc(user.displayName)} #${esc(user.publicUid)} · ${esc(ROLE_LABELS[user.role] || user.role)}</span>
     <a class="btn" href="/products/cyber-amber">返回工具</a>
     <button type="button" class="btn" id="logout-btn">退出</button>`

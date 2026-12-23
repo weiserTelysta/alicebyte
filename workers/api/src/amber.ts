@@ -52,6 +52,7 @@ interface FeedRow {
   approved_at: number
   author_name: string
   author_uid: number
+  author_avatar_key: string | null
 }
 
 function getOrCreateVoterId(request: Request): { id: string; isNew: boolean } {
@@ -126,6 +127,7 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
     approvedAt: row.approved_at,
     authorName: row.author_name,
     authorUid: row.author_uid,
+    authorAvatarUrl: row.author_avatar_key ? `${base}/${row.author_avatar_key}` : null,
     isFresh,
     liked: false,
     impToken: '',
@@ -201,7 +203,7 @@ export async function handleAmberRoutes(
       `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
               a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
               a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-              u.display_name AS author_name, u.public_uid AS author_uid
+              u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
          FROM ambers a JOIN users u ON u.id = a.author_id
         WHERE ${whereSql}
         ORDER BY ${orderSql} LIMIT ?${whereBinds.length + 1} OFFSET ?${whereBinds.length + 2}`
@@ -217,7 +219,7 @@ export async function handleAmberRoutes(
         ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
                   a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
+                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
              FROM ambers a JOIN users u ON u.id = a.author_id
             WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
               AND a.category = ?2
@@ -225,7 +227,7 @@ export async function handleAmberRoutes(
         : `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
                   a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid
+                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
              FROM ambers a JOIN users u ON u.id = a.author_id
             WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
             ORDER BY a.approved_at DESC LIMIT 4`
@@ -284,6 +286,36 @@ export async function handleAmberRoutes(
       res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))
     }
     return res
+  }
+
+  // 1b. GET /api/amber/:id (Single approved amber for shareable ?amber=<id> deep-link modal)
+  const singleMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})$/.exec(pathname)
+  if (singleMatch && request.method === 'GET') {
+    const amberId = singleMatch[1]
+    const row = await env.DB.prepare(
+      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+              a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+              a.like_count, a.raw_impressions, a.hot_score, a.approved_at,
+              u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
+         FROM ambers a JOIN users u ON u.id = a.author_id
+        WHERE a.id = ?1 AND a.status = 'approved'`
+    )
+      .bind(amberId)
+      .first<FeedRow>()
+    if (!row) throw new HttpError(404, '作品不存在或尚未公开。', 'NOT_FOUND')
+    const now = nowSeconds()
+    const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
+    const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
+    const session = await getAuthenticatedSession(request, env)
+    const voter = getOrCreateVoterId(request)
+    const vHash = await computeVoterHash(request, env, row.id, voter.id, session?.user.id ?? null)
+    const likedRow = await env.DB.prepare(
+      'SELECT 1 AS hit FROM amber_likes WHERE amber_id = ?1 AND voter_hash = ?2'
+    )
+      .bind(row.id, vHash)
+      .first<{ hit: number }>()
+    card.liked = Boolean(likedRow?.hit)
+    return json({ item: card })
   }
 
   // 2. POST /api/amber/impressions (Signed impToken + daily per-visitor dedupe, zero raw IP stored)
@@ -524,15 +556,22 @@ export async function handleAmberRoutes(
   if (pathname === '/api/amber/mine' && request.method === 'GET') {
     const session = await getAuthenticatedSession(request, env)
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const base = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
     const rows = await env.DB.prepare(
-      `SELECT id, title, bvid, bili_page, start_sec, end_sec, gif_bytes, status, reject_reason,
-              like_count, created_at, approved_at
+      `SELECT id, title, category, caption, tags_json, bvid, bili_page, start_sec, end_sec,
+              gif_bytes, status, reject_reason, like_count, public_poster_key, public_gif_key,
+              created_at, approved_at
          FROM ambers WHERE author_id = ?1 AND status != 'removed'
-        ORDER BY created_at DESC LIMIT 50`
+        ORDER BY created_at DESC LIMIT 60`
     )
       .bind(session.user.id)
-      .all()
-    return json({ items: rows.results })
+      .all<Record<string, unknown>>()
+    const items = rows.results.map((r) => ({
+      ...r,
+      posterUrl: r.public_poster_key ? `${base}/${r.public_poster_key}` : null,
+      gifUrl: r.public_gif_key ? `${base}/${r.public_gif_key}` : null,
+    }))
+    return json({ items })
   }
 
   // 5. POST /api/amber/:id/like (Frictionless guest OR logged-in toggle like)
@@ -642,7 +681,11 @@ export async function handleAmberRoutes(
         public_poster_key: string | null
       }>()
     if (!row) throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
-    if (row.author_id !== session.user.id && session.user.role !== 'admin') {
+    if (
+      row.author_id !== session.user.id &&
+      session.user.role !== 'admin' &&
+      session.user.role !== 'superadmin'
+    ) {
       throw new HttpError(403, '无权删除他人的作品。', 'FORBIDDEN')
     }
     if (row.staging_gif_key) await env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {})
