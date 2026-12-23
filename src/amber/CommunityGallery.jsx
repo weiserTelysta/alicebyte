@@ -541,7 +541,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
             return (
               <article
                 key={item.id}
-                className="amber-card glass"
+                className="amber-card"
                 data-amber-id={item.id}
                 data-imp-token={item.impToken || ''}
                 ref={(node) => {
@@ -561,32 +561,10 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     decoding="async"
                   />
                   {item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>}
-                  <span className="size-pill">{formatBytes(item.gifBytes)}</span>
                 </div>
                 <div className="amber-card-body">
-                  <h3>{item.title}</h3>
-                  {item.caption && <p className="card-caption">{item.caption}</p>}
-                  {Array.isArray(item.tags) && item.tags.length > 0 && (
-                    <div className="card-tags">
-                      {item.tags.slice(0, 3).map((t) => (
-                        <span key={t}>#{t}</span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="amber-meta">
-                    <span>
-                      {item.authorName} <small>#{item.authorUid}</small>
-                    </span>
-                    <a
-                      href={jumpUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {copy.sourceJump} {formatSeconds(item.startSec)}
-                    </a>
-                  </div>
-                  <div className="amber-card-actions">
+                  <div className="amber-title-row">
+                    <h3 title={item.title}>{item.title}</h3>
                     <button
                       type="button"
                       className={'like-btn' + (item.liked ? ' liked' : '')}
@@ -594,27 +572,55 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                         e.stopPropagation()
                         toggleLike(item.id)
                       }}
+                      aria-label={`Like ${item.title}`}
                     >
                       ♥ {item.likeCount}
                     </button>
-                    <a
-                      href={item.gifUrl}
-                      download={`${item.bvid}-${item.id}.gif`}
-                      className="card-mini-btn"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      GIF ↓
-                    </a>
-                    <button
-                      type="button"
-                      className="card-mini-btn muted"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setReportTarget(item)
-                      }}
-                    >
-                      {copy.reportAction}
-                    </button>
+                  </div>
+                  {item.caption && <p className="card-caption">{item.caption}</p>}
+                  <div className="amber-meta">
+                    <div className="amber-meta-left">
+                      <span title={`#${item.authorUid}`}>{item.authorName}</span>
+                      <span className="meta-dot">·</span>
+                      <a
+                        href={jumpUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={copy.sourceJump}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {formatSeconds(item.startSec)} ↗
+                      </a>
+                      {Array.isArray(item.tags) &&
+                        item.tags.slice(0, 2).map((t) => (
+                          <span key={t} className="meta-tag">
+                            #{t}
+                          </span>
+                        ))}
+                    </div>
+                    <div className="amber-card-actions">
+                      <a
+                        href={item.gifUrl}
+                        download={`${item.bvid}-${item.id}.gif`}
+                        className="card-mini-btn"
+                        title={`GIF · ${formatBytes(item.gifBytes)}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        ↓
+                      </a>
+                      <button
+                        type="button"
+                        className="card-mini-btn"
+                        title={copy.reportAction}
+                        aria-label={copy.reportAction}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setReportTarget(item)
+                        }}
+                      >
+                        ···
+                      </button>
+                    </div>
                   </div>
                 </div>
               </article>

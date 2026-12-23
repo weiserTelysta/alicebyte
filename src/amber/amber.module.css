@@ -579,27 +579,34 @@
 
 .root :global(.community-grid) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
+  gap: 26px 22px;
 }
 
 .root :global(.amber-card) {
-  border-radius: 16px;
-  overflow: hidden;
   display: grid;
-  grid-template-rows: 170px auto;
+  gap: 10px;
   cursor: pointer;
 }
 
 .root :global(.amber-card.skeleton) {
-  min-height: 240px;
-  opacity: 0.35;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  opacity: 0.25;
 }
 
 .root :global(.amber-media) {
   position: relative;
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--paper) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
   overflow: hidden;
+  transition: border-color 0.22s ease;
+}
+
+.root :global(.amber-card):hover :global(.amber-media) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .root :global(.amber-media) img {
@@ -609,62 +616,49 @@
   display: block;
 }
 
-.root :global(.fresh-pill),
-.root :global(.size-pill) {
+.root :global(.fresh-pill) {
   position: absolute;
-  top: 8px;
-  padding: 2px 7px;
-  border-radius: 6px;
+  top: 9px;
+  left: 9px;
+  padding: 2px 8px;
+  border-radius: 999px;
   font-size: 11px;
-  font-family: var(--mono);
+  letter-spacing: 0.04em;
+  background: color-mix(in srgb, var(--accent) 82%, rgba(15, 22, 38, 0.35));
+  color: var(--on-accent);
   backdrop-filter: blur(8px);
 }
 
-.root :global(.fresh-pill) {
-  left: 8px;
-  background: var(--accent);
-  color: #fff;
-}
-
-.root :global(.size-pill) {
-  right: 8px;
-  background: rgba(15, 22, 38, 0.58);
-  color: #fff;
-}
-
 .root :global(.amber-card-body) {
-  padding: 12px 14px;
+  padding: 0 2px;
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 
-.root :global(.amber-card-body) h3 {
-  font-size: 15px;
-  line-height: 1.35;
+.root :global(.amber-title-row) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.root :global(.amber-title-row) h3 {
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .root :global(.card-caption) {
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
-}
-
-.root :global(.card-tags) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.root :global(.card-tags) span {
-  font-size: 11px;
-  font-family: var(--mono);
-  color: var(--muted);
-  opacity: 0.85;
+  text-overflow: ellipsis;
 }
 
 .root :global(.amber-meta) {
@@ -676,41 +670,75 @@
   color: var(--muted);
 }
 
-.root :global(.amber-meta) a {
-  color: var(--link);
+.root :global(.amber-meta-left) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.root :global(.meta-dot) {
+  opacity: 0.45;
+}
+
+.root :global(.meta-tag) {
   font-family: var(--mono);
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.root :global(.amber-meta) a {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  transition: color 0.18s ease;
+}
+
+.root :global(.amber-meta) a:hover {
+  color: var(--accent);
 }
 
 .root :global(.amber-card-actions) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+
+.root :global(.amber-card):hover :global(.amber-card-actions),
+.root :global(.amber-card):focus-within :global(.amber-card-actions) {
+  opacity: 1;
 }
 
 .root :global(.like-btn) {
-  padding: 4px 10px;
-  border-radius: 999px;
+  flex: none;
+  padding: 0;
   font-family: var(--mono);
   font-size: 12px;
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  color: var(--muted);
+  transition: color 0.18s ease;
+}
+
+.root :global(.like-btn):hover {
+  color: var(--ink);
 }
 
 .root :global(.like-btn.liked) {
   color: #e04664;
-  border-color: color-mix(in srgb, #e04664 45%, transparent);
 }
 
 .root :global(.card-mini-btn) {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1;
   color: var(--muted);
+  transition: color 0.18s ease;
 }
 
 .root :global(.card-mini-btn):hover {
   color: var(--ink);
-}
-
-.root :global(.card-mini-btn.muted) {
-  margin-left: auto;
 }
 
 .root :global(.community-placeholder) {
