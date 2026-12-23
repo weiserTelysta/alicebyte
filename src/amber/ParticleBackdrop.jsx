@@ -34,8 +34,13 @@ export function ParticleBackdrop({ className }) {
 
     // Stratified jittered grid guarantees airy, balanced density with zero clumping.
     function seedNodes() {
-      const cell = Math.max(150, Math.min(210, Math.round(Math.sqrt((width * height) / 38))))
-      const cols = Math.max(4, Math.ceil(width / cell))
+      const mobile = width < 720 || window.matchMedia('(pointer: coarse)').matches
+      const target = mobile ? 18 : 38
+      const cell = Math.max(
+        mobile ? 180 : 150,
+        Math.min(230, Math.round(Math.sqrt((width * height) / target)))
+      )
+      const cols = Math.max(mobile ? 3 : 4, Math.ceil(width / cell))
       const rows = Math.max(3, Math.ceil(height / cell))
       const cw = width / cols
       const ch = height / rows
@@ -62,7 +67,8 @@ export function ParticleBackdrop({ className }) {
     }
 
     function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 3)
+      const mobile = window.innerWidth < 720 || window.matchMedia('(pointer: coarse)').matches
+      dpr = Math.min(window.devicePixelRatio || 1, mobile ? 2 : 3)
       width = window.innerWidth
       height = window.innerHeight
       canvas.width = Math.round(width * dpr)

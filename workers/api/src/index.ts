@@ -1,4 +1,4 @@
-import { handleAmberRoutes } from './amber'
+import { handleAmberRoutes, handleFeedbackRoute } from './amber'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
 import { HttpError, json } from './http'
@@ -45,7 +45,7 @@ export default {
     }
   },
 
-  async fetch(request: Request, env: ApiEnv): Promise<Response> {
+  async fetch(request: Request, env: ApiEnv, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url)
     const { pathname } = url
     const isConsole = pathname === CONSOLE_PREFIX || pathname.startsWith(CONSOLE_PREFIX + '/')
@@ -75,6 +75,8 @@ export default {
         response = await handleAuthRoutes(request, env, pathname)
       } else if (pathname.startsWith('/api/amber')) {
         response = await handleAmberRoutes(request, env, pathname, url)
+      } else if (pathname === '/api/feedback') {
+        response = await handleFeedbackRoute(request, env)
       } else if (pathname === '/api/health') {
         response = json({ ok: true, service: 'alicebyte-api' })
       } else if (
@@ -82,41 +84,88 @@ export default {
           pathname === '/api/vendor/ffmpeg/st/ffmpeg-core.wasm') &&
         SAFE_METHODS.has(request.method)
       ) {
-        const key = pathname.slice('/api/'.length)
-        const obj = await env.PUBLIC_BUCKET.get(key)
-        if (!obj) {
-          response = json({ error: 'WASM 资源缺失。', code: 'NOT_FOUND' }, 404)
+        const cache = typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+        const cacheKey = new Request(url.origin + pathname, { method: 'GET' })
+        const cached = cache ? await cache.match(cacheKey) : undefined
+        if (cached) {
+          response = request.method === 'HEAD' ? new Response(null, cached) : cached
         } else {
-          response = new Response(request.method === 'HEAD' ? null : obj.body, {
-            status: 200,
-            headers: {
+          const key = pathname.slice('/api/'.length)
+          const obj = await env.PUBLIC_BUCKET.get(key)
+          if (!obj) {
+            response = json({ error: 'WASM 资源缺失。', code: 'NOT_FOUND' }, 404)
+          } else {
+            const headers = new Headers({
               'Content-Type': 'application/wasm',
               'Content-Length': String(obj.size),
               'Cache-Control': 'public, max-age=31536000, immutable',
               'Cross-Origin-Resource-Policy': 'same-origin',
               'Cross-Origin-Opener-Policy': 'same-origin',
               'Cross-Origin-Embedder-Policy': 'credentialless',
-            },
-          })
+            })
+            if (obj.httpEtag) headers.set('ETag', obj.httpEtag)
+            response = new Response(request.method === 'HEAD' ? null : obj.body, {
+              status: 200,
+              headers,
+            })
+            if (cache && request.method === 'GET') {
+              const putPromise = cache.put(cacheKey, response.clone())
+              if (ctx?.waitUntil) ctx.waitUntil(putPromise)
+              else await putPromise
+            }
+          }
         }
       } else if (pathname.startsWith('/api/media/amber/') && SAFE_METHODS.has(request.method)) {
         const key = pathname.slice('/api/media/'.length)
         if (!/^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key)) {
           response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
         } else {
-          const obj = await env.PUBLIC_BUCKET.get(key)
-          if (!obj) {
-            response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
-          } else {
-            response = new Response(request.method === 'HEAD' ? null : obj.body, {
-              status: 200,
-              headers: {
+          const wantDownload = url.searchParams.get('dl') === '1'
+          const rawName = (url.searchParams.get('name') || key.split('/').pop() || 'cyber-amber.gif')
+            .replace(/[^a-zA-Z0-9._-]/g, '_')
+            .slice(0, 80)
+          const cache = typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+          const cacheKey = new Request(url.origin + pathname, { method: 'GET' })
+          let baseRes = cache ? await cache.match(cacheKey) : undefined
+
+          if (!baseRes) {
+            const obj = await env.PUBLIC_BUCKET.get(key)
+            if (!obj) {
+              response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
+            } else {
+              const headers = new Headers({
                 'Content-Type': key.endsWith('.gif') ? 'image/gif' : 'image/webp',
                 'Content-Length': String(obj.size),
                 'Cache-Control': 'public, max-age=31536000, immutable',
                 'Cross-Origin-Resource-Policy': 'same-origin',
-              },
-            })
+              })
+              if (obj.httpEtag) headers.set('ETag', obj.httpEtag)
+              baseRes = new Response(obj.body, { status: 200, headers })
+              if (cache) {
+                const putPromise = cache.put(cacheKey, baseRes.clone())
+                if (ctx?.waitUntil) ctx.waitUntil(putPromise)
+                else await putPromise
+              }
+            }
+          }
+
+          if (baseRes) {
+            const etag = baseRes.headers.get('ETag')
+            const inm = request.headers.get('If-None-Match')
+            if (!wantDownload && etag && inm && inm === etag) {
+              response = new Response(null, { status: 304, headers: baseRes.headers })
+            } else {
+              const headers = new Headers(baseRes.headers)
+              if (wantDownload) {
+                headers.set('Content-Disposition', `attachment; filename="${rawName}"`)
+              }
+              response = new Response(request.method === 'HEAD' ? null : baseRes.body, {
+                status: 200,
+                headers,
+              })
+            }
+          } else {
+            response = json({ error: '作品不存在。', code: 'NOT_FOUND' }, 404)
           }
         }
       } else {

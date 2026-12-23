@@ -5,6 +5,7 @@ export const PRESETS = {
 }
 
 export const COMMUNITY_MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB hard community upload cap
+export const COMPACT_SHARE_GIF_BYTES = 2 * 1024 * 1024 // 2 MiB chat / comment friendly size
 export const LONG_CLIP_HINT_SECONDS = 10
 
 export function isMobileOrSafariEnv() {
@@ -65,5 +66,31 @@ export function pickSaferUploadPreset(currentPresetId, currentBytes) {
   if (currentPresetId === 'amber') {
     return PRESETS.meme
   }
-  return { id: 'custom', width: 384, fps: 8, bayerScale: 4 }
+  return { id: 'custom', width: 384, fps: 8, bayerScale: 4, maxColors: 128 }
+}
+
+/**
+ * Estimate compact encoding settings to shrink an existing GIF under a target byte budget (e.g. 2 MB).
+ */
+export function pickCompactSharePreset({
+  currentWidth = 480,
+  currentFps = 10,
+  currentBytes = 4 * 1024 * 1024,
+  targetBytes = Math.round(1.85 * 1024 * 1024),
+}) {
+  const ratio = Math.max(0.18, Math.min(0.85, targetBytes / Math.max(1, currentBytes)))
+  // Reducing colors 256->128 saves ~22% and bayer_scale=4->5 saves ~8%; let width & fps cover the rest
+  const residual = Math.min(1, ratio / 0.72)
+  const fpsScale = residual < 0.5 ? 0.75 : 0.85
+  const nextFps = Math.max(6, Math.min(10, Math.round(currentFps * fpsScale)))
+  const widthScale = Math.sqrt(Math.max(0.2, residual / (nextFps / Math.max(1, currentFps))))
+  const rawWidth = Math.round((currentWidth * widthScale) / 16) * 16
+  const nextWidth = Math.max(240, Math.min(480, rawWidth))
+  return {
+    id: 'custom',
+    width: nextWidth,
+    fps: nextFps,
+    bayerScale: ratio < 0.45 ? 5 : 4,
+    maxColors: ratio < 0.45 ? 96 : 128,
+  }
 }

@@ -134,6 +134,7 @@ export async function encodeClipToGif({
   width = 640,
   fps = 12,
   bayerScale = 3,
+  maxColors = 256,
   crop = null, // { x, y, w, h } normalized 0..1
   signal,
   onProgress,
@@ -192,7 +193,7 @@ export async function encodeClipToGif({
         inputName,
         '-an',
         '-vf',
-        `${baseFilter},palettegen=stats_mode=diff`,
+        `${baseFilter},palettegen=max_colors=${Math.max(32, Math.min(256, Number(maxColors) || 256))}:stats_mode=diff`,
         '-y',
         paletteName,
       ],

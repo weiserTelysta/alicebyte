@@ -13,6 +13,7 @@ import {
   PRESETS,
   estimateEncodeLoad,
   isMobileOrSafariEnv,
+  pickCompactSharePreset,
   pickSaferUploadPreset,
 } from './engine/memoryGuard'
 import { parseByteRange, parseSidxBox, resolveSliceByteRange } from './engine/sidxParser'
@@ -122,6 +123,7 @@ export function CyberAmberApp({ locale }) {
       width: preset.width,
       fps: preset.fps,
       bayerScale: preset.bayerScale,
+      maxColors: preset.maxColors || 256,
       crop,
       signal,
       onProgress: ({ stage, ratio }) => {
@@ -612,6 +614,19 @@ export function CyberAmberApp({ locale }) {
               trimOffsetSec: clipBuffer.trimOffsetSec,
               durationSec: clipBuffer.clipDurationSec,
               presetOverride: safer,
+            })
+          }}
+          onCompressCompact={() => {
+            if (!result || !clipBuffer) return
+            const compact = pickCompactSharePreset({
+              currentWidth: result.width,
+              currentFps: result.fps,
+              currentBytes: result.bytes,
+            })
+            handleReencodeInPlace({
+              trimOffsetSec: clipBuffer.trimOffsetSec,
+              durationSec: clipBuffer.clipDurationSec,
+              presetOverride: compact,
             })
           }}
         />

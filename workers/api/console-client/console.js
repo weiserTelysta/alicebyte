@@ -60,7 +60,6 @@ async function renderPending() {
         </div>
         <div class="actions">
           <button class="btn ok" data-act="approve" data-id="${esc(item.id)}">通过发布</button>
-          <button class="btn primary" data-act="approve-trust" data-id="${esc(item.id)}">通过并设为免审</button>
           <button class="btn danger" data-act="reject" data-id="${esc(item.id)}">驳回并删文件</button>
         </div>
       </div>
@@ -117,6 +116,36 @@ async function renderReports() {
     .join('')
 }
 
+async function renderBugs() {
+  const { items } = await req(`${API}/feedback`)
+  if (!items.length) {
+    tabBody.innerHTML = '<div class="card"><p class="muted">暂无 Bug 或产品反馈。</p></div>'
+    return
+  }
+  const catNames = { bug: '功能异常', slice: '切片失败', suggestion: '体验建议', other: '其他' }
+  tabBody.innerHTML = items
+    .map(
+      (b) => `<article class="card">
+      <strong>[${esc(catNames[b.category] || b.category)}] ${esc(b.page_path || '/')} — ${esc(b.status)}</strong>
+      <p style="white-space:pre-wrap;margin:8px 0">${esc(b.detail)}</p>
+      <div class="meta">
+        <span>提交者：${b.reporter_name ? `${esc(b.reporter_name)} #${esc(b.reporter_uid)}` : '访客'}</span>
+        <span>联系：${esc(b.contact || '未留')}</span>
+        <span>环境：${esc(b.diagnostics_json)}</span>
+      </div>
+      ${
+        b.status === 'open'
+          ? `<div class="actions">
+              <button class="btn ok" data-act="resolve-bug" data-id="${esc(b.id)}">标记已处理</button>
+              <button class="btn" data-act="dismiss-bug" data-id="${esc(b.id)}">忽略</button>
+            </div>`
+          : ''
+      }
+    </article>`
+    )
+    .join('')
+}
+
 async function renderUsers() {
   const { items } = await req(`${API}/users`)
   const isSuper = currentUser?.role === 'superadmin'
@@ -140,11 +169,6 @@ async function renderUsers() {
                       ? `<button class="btn primary" data-act="toggle-admin" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '撤销管理员' : '设为管理员'}</button>`
                       : ''
                   }
-                  ${
-                    u.role !== 'admin'
-                      ? `<button class="btn" data-act="toggle-trust" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'trusted' ? '撤销免审' : '设为免审'}</button>`
-                      : ''
-                  }
                   <button class="btn danger" data-act="toggle-suspend" data-id="${esc(u.id)}" data-status="${esc(u.status)}">${u.status === 'suspended' ? '恢复账号' : '停用账号'}</button>`
           }
         </td>
@@ -160,7 +184,8 @@ async function renderOverview() {
     <div class="stats-grid">
       <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
       <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
-      <div class="stat"><span class="muted">未处理反馈</span><b>${counts.openReports}</b></div>
+      <div class="stat"><span class="muted">版权反馈</span><b>${counts.openReports}</b></div>
+      <div class="stat"><span class="muted">Bug 反馈</span><b>${counts.openBugs ?? 0}</b></div>
       <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
     </div>
     <div class="card">
@@ -188,6 +213,7 @@ async function renderCurrentTab() {
     if (currentTab === 'pending') await renderPending()
     else if (currentTab === 'ambers') await renderAmbers()
     else if (currentTab === 'reports') await renderReports()
+    else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
     else await renderOverview()
   } catch (err) {
@@ -227,6 +253,12 @@ tabBody.addEventListener('click', async (e) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dismiss: true }),
+      })
+    } else if (act === 'resolve-bug' || act === 'dismiss-bug') {
+      await req(`${API}/feedback/${id}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dismiss: act === 'dismiss-bug' }),
       })
     } else if (act === 'toggle-admin') {
       await req(`${API}/users/${id}`, {

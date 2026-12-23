@@ -587,6 +587,8 @@
   display: grid;
   gap: 10px;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 268px 232px;
 }
 
 .root :global(.amber-card.skeleton) {
@@ -627,6 +629,35 @@
   background: color-mix(in srgb, var(--accent) 82%, rgba(15, 22, 38, 0.35));
   color: var(--on-accent);
   backdrop-filter: blur(8px);
+}
+
+.root :global(.gif-cue) {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(12, 18, 34, 0.44);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.root :global(.gif-cue.loading) {
+  animation: gifPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes gifPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .root :global(.amber-card-body) {
@@ -703,8 +734,8 @@
 .root :global(.amber-card-actions) {
   display: flex;
   align-items: center;
-  gap: 10px;
-  opacity: 0.45;
+  gap: 4px;
+  opacity: 0.52;
   transition: opacity 0.2s ease;
 }
 
@@ -715,9 +746,12 @@
 
 .root :global(.like-btn) {
   flex: none;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 4px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
   transition: color 0.18s ease;
 }
@@ -731,14 +765,29 @@
 }
 
 .root :global(.card-mini-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 5px;
+  border-radius: 8px;
   font-size: 12.5px;
   line-height: 1;
   color: var(--muted);
-  transition: color 0.18s ease;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .root :global(.card-mini-btn):hover {
   color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.root :global(.dl-label) {
+  display: none;
 }
 
 .root :global(.community-placeholder) {
@@ -1160,12 +1209,59 @@
   color: var(--muted);
 }
 
+@media (hover: none), (max-width: 720px) {
+  .root :global(.amber-card-actions) {
+    opacity: 1;
+    gap: 6px;
+  }
+  .root :global(.like-btn) {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 13px;
+  }
+  .root :global(.card-mini-btn) {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 8px;
+    border-radius: 999px;
+  }
+  .root :global(.card-dl-btn) {
+    padding: 0 12px;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+  .root :global(.dl-label) {
+    display: inline;
+    font-size: 12px;
+    font-weight: 500;
+  }
+}
+
 @media (max-width: 720px) {
+  .main {
+    padding-bottom: 84px;
+  }
   .commandRow {
     grid-template-columns: 1fr;
   }
   .forgeButton {
     width: 100%;
+  }
+  .root :global(.dock-bar) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .root :global(.dock-actions) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .root :global(.dock-actions) :global(.button) {
+    min-height: 44px;
+    justify-content: center;
+  }
+  .root :global(.dock-actions) :global(.button.primary) {
+    grid-column: 1 / -1;
   }
   .root :global(.install-grid),
   .root :global(.refine-panel) {

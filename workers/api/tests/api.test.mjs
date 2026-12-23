@@ -100,9 +100,11 @@ before(async () => {
   const sql1 = await readFile('migrations/0001_initial.sql', 'utf8')
   const sql2 = await readFile('migrations/0002_amber_category_caption.sql', 'utf8')
   const sql3 = await readFile('migrations/0003_role_hierarchy.sql', 'utf8')
+  const sql4 = await readFile('migrations/0004_bug_reports.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
+  await db.exec(stripComments(sql4))
 })
 
 after(async () => {
@@ -441,6 +443,68 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   ).json()
   assert.equal(cleanRes.orphansDeleted, 1)
   assert.equal((await staging.list()).objects.length, 0)
+
+  // Bug feedback submission + console inbox & resolve
+  const bugRes = await mf.dispatchFetch('http://127.0.0.1/api/feedback', {
+    method: 'POST',
+    headers: { Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      category: 'slice',
+      detail: '部分分 P 视频在 Safari 无法预览',
+      contact: 'tester@example.com',
+      pagePath: '/products/cyber-amber',
+      diagnostics: { crossOriginIsolated: false, lang: 'zh-CN' },
+    }),
+  })
+  assert.equal(bugRes.status, 201)
+  const { id: bugId } = await bugRes.json()
+
+  const bugList = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/feedback', {
+      headers: { Cookie: adminCookie },
+    })
+  ).json()
+  assert.equal(bugList.items.length, 1)
+  assert.equal(bugList.items[0].id, bugId)
+
+  const bugResolve = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/feedback/${bugId}/resolve`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dismiss: false }),
+    }
+  )
+  assert.equal(bugResolve.status, 200)
+
+  // Superadmin upload MUST ALSO enter pending queue (universal moderation)
+  const superFd = new FormData()
+  superFd.append('title', '超管投稿同样需审核')
+  superFd.append('category', 'other')
+  superFd.append('bvid', 'BV1xx411c7mD')
+  superFd.append('biliPage', '1')
+  superFd.append('startSec', '1')
+  superFd.append('endSec', '4')
+  superFd.append('gif', new File([VALID_GIF], 'clip.gif', { type: 'image/gif' }))
+  superFd.append('poster', new File([VALID_WEBP], 'poster.webp', { type: 'image/webp' }))
+  const encSuper = new Response(superFd)
+  const superUp = await mf.dispatchFetch('http://127.0.0.1/api/amber/upload', {
+    method: 'POST',
+    headers: {
+      Cookie: adminCookie,
+      Origin: 'http://127.0.0.1',
+      'Content-Type': encSuper.headers.get('content-type'),
+    },
+    body: await encSuper.arrayBuffer(),
+  })
+  assert.equal(superUp.status, 201)
+  const superUpData = await superUp.json()
+  assert.equal(superUpData.status, 'pending')
+  await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/ambers/${superUpData.id}/reject`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'cleanup' }),
+  })
 
   // Right-to-erasure self-account deletion anonymizes user & revokes sessions
   const delAcc = await mf.dispatchFetch('http://127.0.0.1/api/auth/account', {

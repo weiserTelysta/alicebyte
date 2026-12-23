@@ -66,6 +66,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
   const [loading, setLoading] = useState(true)
   const [offline, setOffline] = useState(false)
   const [hoveredId, setHoveredId] = useState(null)
+  const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
   const [user, setUser] = useState(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [authTab, setAuthTab] = useState('login')
@@ -559,8 +560,23 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     alt={item.title}
                     loading="lazy"
                     decoding="async"
+                    onLoad={() => {
+                      if (activeGif && !loadedGifIds.has(item.id)) {
+                        setLoadedGifIds((prev) => new Set(prev).add(item.id))
+                      }
+                    }}
                   />
                   {item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>}
+                  {!activeGif && (
+                    <span className="gif-cue" aria-hidden="true">
+                      GIF
+                    </span>
+                  )}
+                  {activeGif && !loadedGifIds.has(item.id) && (
+                    <span className="gif-cue loading" aria-hidden="true">
+                      …
+                    </span>
+                  )}
                 </div>
                 <div className="amber-card-body">
                   <div className="amber-title-row">
@@ -600,13 +616,27 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
                     </div>
                     <div className="amber-card-actions">
                       <a
-                        href={item.gifUrl}
+                        href={`${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`}
                         download={`${item.bvid}-${item.id}.gif`}
-                        className="card-mini-btn"
-                        title={`GIF · ${formatBytes(item.gifBytes)}`}
+                        className="card-mini-btn card-dl-btn"
+                        title={`${copy.dockDownload} GIF · ${formatBytes(item.gifBytes)}`}
+                        aria-label={`${copy.dockDownload} ${item.title}`}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        ↓
+                        <svg
+                          viewBox="0 0 18 18"
+                          width="15"
+                          height="15"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M9 3v8.5M5.5 8.5 9 12l3.5-3.5M3.5 14.5h11" />
+                        </svg>
+                        <span className="dl-label">{copy.dockDownload}</span>
                       </a>
                       <button
                         type="button"
@@ -891,11 +921,7 @@ export function CommunityGallery({ copy, uploadTriggerResult, onClearUploadTrigg
               {TURNSTILE_SITE_KEY && <div ref={uploadTsRef} />}
               {uploadMsg && <p className="form-msg">{uploadMsg}</p>}
               <button type="submit" className="button primary" disabled={uploadBusy}>
-                {uploadBusy
-                  ? '正在上传…'
-                  : user?.role === 'superadmin' || user?.role === 'admin' || user?.role === 'trusted'
-                    ? '立即发布至琥珀陈列'
-                    : '确认投稿（审后陈列）'}
+                {uploadBusy ? '正在上传…' : '确认投稿（审后陈列）'}
               </button>
             </form>
           </div>

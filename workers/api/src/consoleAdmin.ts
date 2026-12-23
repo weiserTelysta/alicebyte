@@ -43,18 +43,21 @@ export async function handleConsoleApi(
 
   // 1. Overview stats & recent audit log
   if (subPath === '/api/overview' && request.method === 'GET') {
-    const [pendingCnt, approvedCnt, openReportsCnt, userCnt, recentAudit] = await Promise.all([
-      env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'pending'").first<{ n: number }>(),
-      env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'approved'").first<{ n: number }>(),
-      env.DB.prepare("SELECT count(*) AS n FROM amber_reports WHERE status = 'open'").first<{ n: number }>(),
-      env.DB.prepare("SELECT count(*) AS n FROM users WHERE status = 'active'").first<{ n: number }>(),
-      env.DB.prepare('SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT 30').all(),
-    ])
+    const [pendingCnt, approvedCnt, openReportsCnt, openBugsCnt, userCnt, recentAudit] =
+      await Promise.all([
+        env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'pending'").first<{ n: number }>(),
+        env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'approved'").first<{ n: number }>(),
+        env.DB.prepare("SELECT count(*) AS n FROM amber_reports WHERE status = 'open'").first<{ n: number }>(),
+        env.DB.prepare("SELECT count(*) AS n FROM bug_reports WHERE status = 'open'").first<{ n: number }>(),
+        env.DB.prepare("SELECT count(*) AS n FROM users WHERE status = 'active'").first<{ n: number }>(),
+        env.DB.prepare('SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT 30').all(),
+      ])
     return json({
       counts: {
         pending: pendingCnt?.n ?? 0,
         approved: approvedCnt?.n ?? 0,
         openReports: openReportsCnt?.n ?? 0,
+        openBugs: openBugsCnt?.n ?? 0,
         activeUsers: userCnt?.n ?? 0,
       },
       audit: recentAudit.results,
@@ -302,7 +305,35 @@ export async function handleConsoleApi(
     return json({ ok: true })
   }
 
-  // 10. User management (promote/demote trusted, suspend/restore + revoke sessions)
+  // 9b. Bug & product feedback inbox
+  if (subPath === '/api/feedback' && request.method === 'GET') {
+    const rows = await env.DB.prepare(
+      `SELECT b.id, b.category, b.detail, b.contact, b.page_path, b.diagnostics_json,
+              b.status, b.created_at, b.resolved_at,
+              u.display_name AS reporter_name, u.public_uid AS reporter_uid
+         FROM bug_reports b
+         LEFT JOIN users u ON u.id = b.reporter_user_id
+        ORDER BY CASE WHEN b.status = 'open' THEN 0 ELSE 1 END, b.created_at DESC
+        LIMIT 80`
+    ).all()
+    return json({ items: rows.results })
+  }
+
+  const resolveBug = /^\/api\/feedback\/([a-zA-Z0-9-]+)\/resolve$/.exec(subPath)
+  if (resolveBug && request.method === 'POST') {
+    const bugId = resolveBug[1]
+    const body = await readJson(request)
+    const nextStatus = body.dismiss ? 'dismissed' : 'resolved'
+    await env.DB.prepare(
+      'UPDATE bug_reports SET status = ?1, handled_by = ?2, resolved_at = ?3 WHERE id = ?4'
+    )
+      .bind(nextStatus, admin.id, nowSeconds(), bugId)
+      .run()
+    await recordAudit(env, admin.id, 'feedback.' + nextStatus, 'bug_report', bugId)
+    return json({ ok: true })
+  }
+
+  // 10. User management (promote/demote admin or suspend/restore + revoke sessions)
   if (subPath === '/api/users' && request.method === 'GET') {
     const rows = await env.DB.prepare(
       `SELECT id, public_uid, email, display_name, role, status, created_at, last_login_at
@@ -331,7 +362,7 @@ export async function handleConsoleApi(
     if (body.role === 'admin' && !actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可任命管理员。', 'SUPERADMIN_REQUIRED')
     }
-    const allowedRoles = actorIsSuper ? ['user', 'trusted', 'admin'] : ['user', 'trusted']
+    const allowedRoles = actorIsSuper ? ['user', 'admin'] : ['user']
     const role =
       typeof body.role === 'string' && allowedRoles.includes(body.role) ? body.role : target.role
     const status =
@@ -352,12 +383,13 @@ export async function handleConsoleApi(
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可导出数据库备份。', 'SUPERADMIN_REQUIRED')
     }
-    const [users, ambers, reports, audit] = await Promise.all([
+    const [users, ambers, reports, bugs, audit] = await Promise.all([
       env.DB.prepare(
         'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC'
       ).all(),
       env.DB.prepare('SELECT * FROM ambers ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM amber_reports ORDER BY created_at ASC').all(),
+      env.DB.prepare('SELECT * FROM bug_reports ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 500').all(),
     ])
     await recordAudit(env, admin.id, 'backup.export', 'system', null)
@@ -369,6 +401,7 @@ export async function handleConsoleApi(
       users: users.results,
       ambers: ambers.results,
       reports: reports.results,
+      bugReports: bugs.results,
       audit: audit.results,
     })
   }

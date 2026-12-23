@@ -418,10 +418,8 @@ export async function handleAmberRoutes(
     }
 
     const amberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
-    const autoApprove =
-      session.user.role === 'trusted' ||
-      session.user.role === 'admin' ||
-      session.user.role === 'superadmin'
+    // Universal moderation: every submission enters private staging pending review
+    const autoApprove = false
 
     let stagingGifKey: string | null = null
     let stagingPosterKey: string | null = null
@@ -663,4 +661,50 @@ export async function handleAmberRoutes(
   }
 
   throw new HttpError(404, '接口不存在。', 'NOT_FOUND')
+}
+
+const VALID_BUG_CATEGORIES = new Set(['bug', 'slice', 'suggestion', 'other'])
+
+export async function handleFeedbackRoute(request: Request, env: ApiEnv): Promise<Response> {
+  if (request.method !== 'POST') {
+    throw new HttpError(405, '方法不支持。', 'METHOD_NOT_ALLOWED')
+  }
+  if (env.VOTE_LIMITER) {
+    const rl = await env.VOTE_LIMITER.limit({ key: `feedback:${clientIp(request)}` })
+    if (!rl.success) throw new HttpError(429, '提交过于频繁，请稍后再试。', 'RATE_LIMITED')
+  }
+  const body = await readJson(request, 16 * 1024)
+  const catRaw = String(body.category || 'bug').trim()
+  const category = VALID_BUG_CATEGORIES.has(catRaw) ? catRaw : 'bug'
+  const detail = String(body.detail || '')
+    .trim()
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+  if ([...detail].length < 3 || [...detail].length > 600) {
+    throw new HttpError(400, '请填写 3–600 字的反馈内容。', 'DETAIL_INVALID')
+  }
+  const contact = String(body.contact || '').trim().slice(0, 120)
+  const pagePath = String(body.pagePath || '').trim().slice(0, 160)
+
+  let diagnosticsJson = '{}'
+  if (body.diagnostics && typeof body.diagnostics === 'object') {
+    const safeDiag: Record<string, string | boolean> = {}
+    for (const key of ['ua', 'lang', 'crossOriginIsolated', 'bridge', 'viewport']) {
+      const val = (body.diagnostics as Record<string, unknown>)[key]
+      if (typeof val === 'boolean') safeDiag[key] = val
+      else if (typeof val === 'string') safeDiag[key] = val.slice(0, 180)
+    }
+    diagnosticsJson = JSON.stringify(safeDiag)
+  }
+
+  const session = await getAuthenticatedSession(request, env)
+  const id = crypto.randomUUID()
+  const now = nowSeconds()
+  await env.DB.prepare(
+    `INSERT INTO bug_reports(id, category, detail, contact, page_path, diagnostics_json, reporter_user_id, status, created_at)
+     VALUES(?1,?2,?3,?4,?5,?6,?7,'open',?8)`
+  )
+    .bind(id, category, detail, contact, pagePath, diagnosticsJson, session?.user.id ?? null, now)
+    .run()
+  await recordAudit(env, session?.user.id ?? null, 'feedback.create', 'bug_report', id, { category })
+  return json({ ok: true, id }, 201)
 }

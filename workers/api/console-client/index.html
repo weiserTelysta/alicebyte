@@ -19,11 +19,11 @@
     <main class="shell" id="app">
       <section class="panel" id="login-panel" hidden>
         <h1>管理员登录</h1>
-        <p class="muted">仅限绑定的超级管理员邮箱（weiser@telysta.com）进入审核控制台。</p>
+        <p class="muted">仅限超级管理员或授权管理员进入审核控制台。</p>
         <form id="login-form" class="stack">
           <label>
             邮箱
-            <input type="email" name="email" required value="weiser@telysta.com" />
+            <input type="email" name="email" required placeholder="you@example.com" />
           </label>
           <label>
             密码
@@ -39,6 +39,7 @@
           <button type="button" class="tab active" data-tab="pending">待审队列</button>
           <button type="button" class="tab" data-tab="ambers">已上架管理</button>
           <button type="button" class="tab" data-tab="reports">版权与举报</button>
+          <button type="button" class="tab" data-tab="bugs">Bug 反馈</button>
           <button type="button" class="tab" data-tab="users">用户权限</button>
           <button type="button" class="tab" data-tab="overview">概览与备份</button>
         </nav>

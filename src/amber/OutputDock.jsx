@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { COMMUNITY_MAX_GIF_BYTES } from './engine/memoryGuard'
+import { COMMUNITY_MAX_GIF_BYTES, COMPACT_SHARE_GIF_BYTES } from './engine/memoryGuard'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 
 export function OutputDock({
@@ -13,6 +13,7 @@ export function OutputDock({
   onReencode,
   onRequestUpload,
   onCompressForUpload,
+  onCompressCompact,
 }) {
   const [refineOpen, setRefineOpen] = useState(false)
   const [videoUrl, setVideoUrl] = useState(null)
@@ -41,6 +42,9 @@ export function OutputDock({
   }, [clipBuffer])
 
   const overUploadLimit = Boolean(result && result.bytes > COMMUNITY_MAX_GIF_BYTES)
+  const overCompactLimit = Boolean(
+    result && clipBuffer?.bytes && result.bytes > COMPACT_SHARE_GIF_BYTES && !overUploadLimit
+  )
   const canUpload = Boolean(result && result.sourceMeta?.bvid)
   const maxVideoDur = Math.max(0.5, clipBuffer?.segmentDurationSec || trimEnd + 1)
 
@@ -102,6 +106,16 @@ export function OutputDock({
                   disabled={busy}
                 >
                   {refineOpen ? copy.dockCloseRefine : copy.dockRefine}
+                </button>
+              )}
+              {overCompactLimit && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={onCompressCompact}
+                  disabled={busy}
+                >
+                  {copy.dockCompact2m}
                 </button>
               )}
               {canUpload && !overUploadLimit && (
