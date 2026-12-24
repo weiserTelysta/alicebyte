@@ -1,7 +1,7 @@
 export const PRESETS = {
-  meme: { id: 'meme', width: 480, fps: 10, bayerScale: 3 },
-  amber: { id: 'amber', width: 640, fps: 12, bayerScale: 3 },
-  hd: { id: 'hd', width: 720, fps: 20, bayerScale: 2 },
+  meme: { id: 'meme', width: 480, fps: 10, bayerScale: 3, maxColors: 256 },
+  amber: { id: 'amber', width: 640, fps: 12, bayerScale: 3, maxColors: 256 },
+  hd: { id: 'hd', width: 720, fps: 20, bayerScale: 2, maxColors: 256 },
 }
 
 export const COMMUNITY_MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB hard community upload cap
@@ -11,8 +11,6 @@ export const LONG_CLIP_HINT_SECONDS = 10
 export function isMobileOrSafariEnv() {
   if (typeof navigator === 'undefined') return false
   const ua = navigator.userAgent || ''
-  // iPadOS 13+ requests desktop sites with a macOS user agent and no "Mobile"
-  // token, so touch support is the only reliable way to spot an iPad.
   const isIPadOS = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isIPadOS
   const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua)
@@ -37,8 +35,6 @@ export function estimateEncodeLoad({
   const totalFrames = Math.ceil(safeDuration * safeFps)
   const pixelFrames = totalFrames * safeWidth * height
 
-  // Empirical memory model for 2-pass palettegen/paletteuse in 32-bit WASM:
-  // base runtime (~70 MB) + decode/filter ring buffers + palette histogram scratch
   const estimatedMB = Math.round(75 + (pixelFrames / 1e6) * 2.1)
   const warnLimit = isMobileOrSafari ? 4.5e7 : 1.5e8
   const highLimit = isMobileOrSafari ? 7.5e7 : 2.6e8
@@ -47,7 +43,7 @@ export function estimateEncodeLoad({
   let suggestedPreset = null
   if (pixelFrames >= highLimit) {
     risk = 'high'
-    suggestedPreset = safeWidth > 480 || safeFps > 10 ? 'meme' : 'meme'
+    suggestedPreset = 'meme'
   } else if (pixelFrames >= warnLimit) {
     risk = 'warn'
     suggestedPreset = safeWidth >= 720 || safeFps >= 20 ? 'amber' : 'meme'
@@ -62,38 +58,139 @@ export function estimateEncodeLoad({
   }
 }
 
-export function pickSaferUploadPreset(currentPresetId, currentBytes) {
-  if (currentPresetId === 'hd') {
-    return currentBytes > COMMUNITY_MAX_GIF_BYTES * 2 ? PRESETS.meme : PRESETS.amber
-  }
-  if (currentPresetId === 'amber') {
-    return PRESETS.meme
-  }
-  return { id: 'custom', width: 384, fps: 8, bayerScale: 4, maxColors: 128 }
-}
-
 /**
- * Estimate compact encoding settings to shrink an existing GIF under a target byte budget (e.g. 2 MB).
+ * Closed-loop monotonic compression solver that ALWAYS steps down parameters
+ * proportionally to `targetBytes / currentBytes`, preventing any compression plateau
+ * above 8 MiB (or 2 MiB) on long or high-motion clips.
  */
-export function pickCompactSharePreset({
+export function solveAdaptiveGifPreset({
   currentWidth = 480,
   currentFps = 10,
-  currentBytes = 4 * 1024 * 1024,
-  targetBytes = Math.round(1.85 * 1024 * 1024),
+  currentMaxColors = 256,
+  currentBayerScale = 3,
+  currentBytes = 10 * 1024 * 1024,
+  targetBytes = Math.round(7.4 * 1024 * 1024),
 }) {
-  const ratio = Math.max(0.18, Math.min(0.85, targetBytes / Math.max(1, currentBytes)))
-  // Reducing colors 256->128 saves ~22% and bayer_scale=4->5 saves ~8%; let width & fps cover the rest
-  const residual = Math.min(1, ratio / 0.72)
-  const fpsScale = residual < 0.5 ? 0.75 : 0.85
-  const nextFps = Math.max(6, Math.min(10, Math.round(currentFps * fpsScale)))
-  const widthScale = Math.sqrt(Math.max(0.2, residual / (nextFps / Math.max(1, currentFps))))
-  const rawWidth = Math.round((currentWidth * widthScale) / 16) * 16
-  const nextWidth = Math.max(240, Math.min(480, rawWidth))
+  const curW = Math.max(160, Number(currentWidth) || 480)
+  const curF = Math.max(5, Number(currentFps) || 10)
+  const curC = Math.max(48, Number(currentMaxColors) || 256)
+  const curB = Math.max(2, Number(currentBayerScale) || 3)
+
+  const rawRatio = targetBytes / Math.max(1, Number(currentBytes) || targetBytes * 1.4)
+  const ratio = Math.max(0.14, Math.min(0.82, rawRatio))
+
+  // Palette & dithering savings first (preserves spatial sharpness as much as possible)
+  let nextColors = curC
+  let nextBayer = curB
+  let colorGain = 1.0
+
+  if (curC > 128 && ratio < 0.78) {
+    nextColors = ratio < 0.42 ? 96 : 128
+    nextBayer = Math.max(curB, 4)
+    colorGain = nextColors === 96 ? 0.68 : 0.76
+  } else if (curC > 80 && ratio < 0.75) {
+    nextColors = ratio < 0.45 ? 64 : 80
+    nextBayer = Math.max(curB, 5)
+    colorGain = 0.78
+  } else if (curC > 48) {
+    nextColors = 48
+    nextBayer = 6 // 6 = dither=none (eliminates Bayer pattern LZW entropy!)
+    colorGain = 0.74
+  } else {
+    nextColors = 48
+    nextBayer = 6
+    colorGain = 0.92
+  }
+
+  const remainingRatio = Math.min(0.88, ratio / colorGain)
+  const fpsFactor = remainingRatio < 0.45 ? 0.72 : remainingRatio < 0.7 ? 0.82 : 0.9
+  let nextFps = Math.max(5, Math.round(curF * fpsFactor))
+  if (nextFps >= curF && curF > 5 && remainingRatio < 0.85) {
+    nextFps = curF - 1
+  }
+
+  const actualFpsGain = nextFps / curF
+  // GIF LZW bytes scale roughly with width^1.65 (area^0.825)
+  const widthFactor = Math.pow(Math.max(0.18, remainingRatio / Math.max(0.35, actualFpsGain)), 1 / 1.65)
+  let nextWidth = Math.max(160, Math.round((curW * widthFactor) / 16) * 16)
+
+  // Guarantee strict monotonic progress on every single invocation until absolute floor
+  if (nextWidth >= curW && nextFps >= curF && nextColors >= curC && nextBayer <= curB && curW > 160) {
+    nextWidth = Math.max(160, curW - 32)
+  }
+
   return {
     id: 'custom',
     width: nextWidth,
     fps: nextFps,
-    bayerScale: ratio < 0.45 ? 5 : 4,
-    maxColors: ratio < 0.45 ? 96 : 128,
+    bayerScale: nextBayer,
+    maxColors: nextColors,
+    atFloor: nextWidth <= 160 && nextFps <= 5 && nextColors <= 48 && nextBayer >= 6,
   }
+}
+
+export function pickSaferUploadPreset(presetOrOptions, currentBytesArg) {
+  // Backward-compatible signature: pickSaferUploadPreset('hd', bytes)
+  if (typeof presetOrOptions === 'string' || !presetOrOptions) {
+    const presetId = presetOrOptions || 'amber'
+    const bytes = Number(currentBytesArg) || 10 * 1024 * 1024
+    if (presetId === 'hd') {
+      return bytes > COMMUNITY_MAX_GIF_BYTES * 2 ? PRESETS.meme : PRESETS.amber
+    }
+    if (presetId === 'amber' && bytes <= COMMUNITY_MAX_GIF_BYTES * 1.45) {
+      return PRESETS.meme
+    }
+    const base = PRESETS[presetId] || { width: 384, fps: 8, maxColors: 128, bayerScale: 4 }
+    return solveAdaptiveGifPreset({
+      currentWidth: base.width,
+      currentFps: base.fps,
+      currentMaxColors: base.maxColors || 256,
+      currentBayerScale: base.bayerScale || 3,
+      currentBytes: bytes,
+      targetBytes: Math.round(7.4 * 1024 * 1024),
+    })
+  }
+
+  const {
+    currentPresetId,
+    currentWidth = 480,
+    currentFps = 10,
+    currentMaxColors = 256,
+    currentBayerScale = 3,
+    currentBytes = 10 * 1024 * 1024,
+    targetBytes = Math.round(7.4 * 1024 * 1024),
+  } = presetOrOptions
+
+  if (currentPresetId === 'hd' && currentBytes <= COMMUNITY_MAX_GIF_BYTES * 1.45) {
+    return PRESETS.amber
+  }
+  if (currentPresetId === 'amber' && currentBytes <= COMMUNITY_MAX_GIF_BYTES * 1.35) {
+    return PRESETS.meme
+  }
+  return solveAdaptiveGifPreset({
+    currentWidth,
+    currentFps,
+    currentMaxColors,
+    currentBayerScale,
+    currentBytes,
+    targetBytes,
+  })
+}
+
+export function pickCompactSharePreset({
+  currentWidth = 480,
+  currentFps = 10,
+  currentMaxColors = 256,
+  currentBayerScale = 3,
+  currentBytes = 4 * 1024 * 1024,
+  targetBytes = Math.round(1.85 * 1024 * 1024),
+}) {
+  return solveAdaptiveGifPreset({
+    currentWidth,
+    currentFps,
+    currentMaxColors,
+    currentBayerScale,
+    currentBytes,
+    targetBytes,
+  })
 }

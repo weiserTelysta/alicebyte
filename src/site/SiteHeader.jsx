@@ -196,7 +196,7 @@ export function SiteHeader({ locale }) {
       return
     }
     const baseHref = localizedPath(targetKey, code)
-    event.currentTarget.href = baseHref + window.location.hash
+    event.currentTarget.href = baseHref + window.location.search + window.location.hash
   }
 
   const symbols = (
@@ -264,6 +264,51 @@ export function SiteHeader({ locale }) {
     </div>
   )
 
+  const languageSwitcher = (
+    <div className="language-control" ref={langControl}>
+      <button
+        id="language"
+        ref={langTrigger}
+        type="button"
+        className="language-trigger"
+        aria-label={text.chooseLanguage}
+        aria-expanded={langOpen}
+        aria-controls="languages"
+        aria-haspopup="menu"
+        onClick={(event) => showLanguages(!langOpen, !event.detail)}
+      >
+        <GlobeIcon />
+        <span>{info.shortLabel}</span>
+        <ChevronIcon />
+      </button>
+      <div
+        id="languages"
+        ref={langChooser}
+        role="menu"
+        aria-label={text.chooseLanguage}
+        hidden={!langOpen}
+        onKeyDown={(event) => chooserKeys(event, langChooser, 'a')}
+      >
+        {localeOrder.map((code) => {
+          const loc = locales[code]
+          return (
+            <a
+              key={code}
+              role="menuitem"
+              href={localizedPath(targetKey, code) + (hash || '')}
+              hrefLang={code}
+              aria-current={code === locale ? 'true' : undefined}
+              onClick={(event) => followLanguage(event, code)}
+            >
+              <b>{loc.nativeLabel}</b>
+              <small>{loc.shortLabel}</small>
+            </a>
+          )
+        })}
+      </div>
+    </div>
+  )
+
   if (isImmersive) {
     const showAmberSwitch = activeKey === 'cyberAmber' || activeKey === 'cyberAmberGallery'
     return (
@@ -298,6 +343,7 @@ export function SiteHeader({ locale }) {
               </nav>
             )}
             <div className="immersive-utilities">
+              {languageSwitcher}
               {themeSwitcher}
               <div id="immersive-account-slot" className="immersive-account-slot" />
             </div>
@@ -352,48 +398,7 @@ export function SiteHeader({ locale }) {
             </div>
           </nav>
           <div className="utilities">
-            <div className="language-control" ref={langControl}>
-              <button
-                id="language"
-                ref={langTrigger}
-                type="button"
-                className="language-trigger"
-                aria-label={text.chooseLanguage}
-                aria-expanded={langOpen}
-                aria-controls="languages"
-                aria-haspopup="menu"
-                onClick={(event) => showLanguages(!langOpen, !event.detail)}
-              >
-                <GlobeIcon />
-                <span>{info.shortLabel}</span>
-                <ChevronIcon />
-              </button>
-              <div
-                id="languages"
-                ref={langChooser}
-                role="menu"
-                aria-label={text.chooseLanguage}
-                hidden={!langOpen}
-                onKeyDown={(event) => chooserKeys(event, langChooser, 'a')}
-              >
-                {localeOrder.map((code) => {
-                  const loc = locales[code]
-                  return (
-                    <a
-                      key={code}
-                      role="menuitem"
-                      href={localizedPath(targetKey, code) + (hash || '')}
-                      hrefLang={code}
-                      aria-current={code === locale ? 'true' : undefined}
-                      onClick={(event) => followLanguage(event, code)}
-                    >
-                      <b>{loc.nativeLabel}</b>
-                      <small>{loc.shortLabel}</small>
-                    </a>
-                  )
-                })}
-              </div>
-            </div>
+            {languageSwitcher}
             <i></i>
             {themeSwitcher}
             <button

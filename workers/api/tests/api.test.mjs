@@ -898,11 +898,17 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   })
   const modCookie = extractCookies(modLogin)
 
-  // Regular admin CANNOT access /alicebyte-console/api/zones or /api/security/status
-  const modZoneForbid = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+  // Regular admin CAN list active zones for curation, CANNOT create zones or access /api/security/status
+  const modZoneList = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
     headers: { Cookie: modCookie },
   })
-  assert.equal(modZoneForbid.status, 403)
+  assert.equal(modZoneList.status, 200)
+  const modZoneCreateForbid = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: modCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'illegal', nameZh: '越权专题' }),
+  })
+  assert.equal(modZoneCreateForbid.status, 403)
   const modSecForbid = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/status', {
     headers: { Cookie: modCookie },
   })
@@ -926,21 +932,21 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   })
   assert.equal(sudoGrant.status, 200)
 
-  // Create themed zone "sf6" linked to Bilibili base category "game"
+  // Create themed zone "sf6" with EMPTY matchTags [] to prove automatic nameZh ("街霸6") & slug ("sf6") matching!
   const createZoneRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
     method: 'POST',
     headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       slug: 'sf6',
-      nameZh: '街霸 6',
+      nameZh: '街霸6',
       nameEn: 'Street Fighter 6',
       nameJa: 'スト6',
       taglineZh: '格斗名场面与读秒反杀',
       noticeZh: '带 #街霸6 标签自动收录',
       baseCategory: 'game',
       accentHex: '#566fe0',
-      matchTags: ['街霸6', 'SF6'],
-      subTags: ['立回', '绿冲'],
+      matchTags: [],
+      subTags: [],
       sortOrder: 10,
       isFeatured: true,
     }),
@@ -1040,9 +1046,30 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   const zHtml = await zPageRes.text()
   assert.ok(zHtml.includes('rel="canonical" href="http://127.0.0.1/z/sf6"'))
   assert.ok(zHtml.includes('CollectionPage'))
-  assert.ok(zHtml.includes('街霸 6'))
+  assert.ok(zHtml.includes('街霸6'))
   const smXml = await (await mf.dispatchFetch('http://127.0.0.1/sitemaps/ambers.xml')).text()
   assert.ok(smXml.includes('/z/sf6'))
+
+  // Author / staff can toggle zoneSlugs directly via PATCH /api/amber/:id (unchecking auto-matched zone excludes it cleanly!)
+  const patchRemoveZone = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${sfAmberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: modCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zoneSlugs: [] }),
+  })
+  assert.equal(patchRemoveZone.status, 200)
+  assert.deepEqual((await patchRemoveZone.json()).item.zoneSlugs, [])
+  assert.equal(
+    (await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?zone=sf6')).json()).items.length,
+    0
+  )
+
+  const patchRestoreZone = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${sfAmberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: modCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zoneSlugs: ['sf6'] }),
+  })
+  assert.equal(patchRestoreZone.status, 200)
+  assert.deepEqual((await patchRestoreZone.json()).item.zoneSlugs, ['sf6'])
 
   // Update zone (v2) then 1-click atomic rollback to v1 -> produces v3 preserving full history
   const updRes = await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}`, {
@@ -1063,7 +1090,7 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   )
   assert.equal(rbRes.status, 200)
   const rbData = await rbRes.json()
-  assert.equal(rbData.item.nameZh, '街霸 6')
+  assert.equal(rbData.item.nameZh, '街霸6')
   assert.equal(rbData.item.currentRev, 3)
 
   const revs = await (

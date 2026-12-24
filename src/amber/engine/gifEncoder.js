@@ -202,9 +202,13 @@ export async function encodeClipToGif({
     )
     if (p1Code !== 0) throw new Error(`Palette generation failed (code ${p1Code})`)
 
-    // Pass 2: Apply palette with balanced Bayer dithering (video only, -an skips audio demux)
+    // Pass 2: Apply palette (switches to dither=none at extreme compression bayerScale >= 6 to cut LZW noise)
     currentPass = 2
     onProgress?.({ stage: 'encode', ratio: 0.52 })
+    const paletteUseExpr =
+      Number(bayerScale) >= 6
+        ? 'paletteuse=dither=none'
+        : `paletteuse=dither=bayer:bayer_scale=${bayerScale}`
     const p2Code = await ffmpeg.exec(
       [
         ...ssArgs,
@@ -214,7 +218,7 @@ export async function encodeClipToGif({
         paletteName,
         '-an',
         '-lavfi',
-        `${baseFilter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=${bayerScale}`,
+        `${baseFilter}[x];[x][1:v]${paletteUseExpr}`,
         '-y',
         outputName,
       ],

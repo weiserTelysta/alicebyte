@@ -19,7 +19,7 @@ import { pushNotification } from './notifications'
 import { validatePassword, verifyPassword } from './passwords'
 import { computeHotScore, recomputeRollingScores, writeDailyColdBackup } from './ranking'
 import type { ApiEnv, UserRecord } from './types'
-import { handleConsoleZoneRoutes } from './zones'
+import { handleConsoleZoneRoutes, resolveAmberZoneMemberships } from './zones'
 
 function isSuperAdmin(user: UserRecord, env: ApiEnv): boolean {
   return (
@@ -91,12 +91,9 @@ export async function handleConsoleApi(
     throw new HttpError(403, hint, 'STEP_UP_REQUIRED')
   }
 
-  // 0. Dynamic Themed Zones management (superadmin only)
+  // 0. Dynamic Themed Zones management (superadmin manages zones; admins can list & curate amber-zone bindings)
   if (subPath === '/api/zones' || subPath.startsWith('/api/zones/')) {
-    if (!actorIsSuper) {
-      throw new HttpError(403, '仅超级管理员可管理专题分区。', 'SUPERADMIN_REQUIRED')
-    }
-    return handleConsoleZoneRoutes(request, env, subPath, admin, requireSuperSudo, ctx)
+    return handleConsoleZoneRoutes(request, env, subPath, admin, actorIsSuper, requireSuperSudo, ctx)
   }
 
   // 0b. Superadmin Security Center: status, optional TOTP setup/confirm/disable, 5-min sudo step-up, cold backup trigger
@@ -356,7 +353,7 @@ export async function handleConsoleApi(
     })
   }
 
-  // 2. Pending review queue
+  // 2. Pending review queue (includes author-selected / auto-matched zoneSlugs)
   if (subPath === '/api/pending' && request.method === 'GET') {
     const rows = await env.DB.prepare(
       `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
@@ -365,8 +362,13 @@ export async function handleConsoleApi(
          FROM ambers a JOIN users u ON u.id = a.author_id
         WHERE a.status = 'pending'
         ORDER BY a.created_at ASC LIMIT 50`
-    ).all()
-    return json({ items: rows.results })
+    ).all<{ id: string } & Record<string, unknown>>()
+    const zMap = await resolveAmberZoneMemberships(
+      env,
+      rows.results.map((r) => r.id)
+    )
+    const items = rows.results.map((r) => ({ ...r, zoneSlugs: zMap.get(r.id) || [] }))
+    return json({ items })
   }
 
   // 3. Stream private STAGING_BUCKET media ONLY to admin for moderation preview
@@ -537,11 +539,16 @@ export async function handleConsoleApi(
           ORDER BY a.updated_at DESC LIMIT ?1 OFFSET ?2`
       )
         .bind(limit, offset)
-        .all(),
+        .all<{ id: string } & Record<string, unknown>>(),
     ])
     const total = cntRow?.n ?? 0
+    const zMap = await resolveAmberZoneMemberships(
+      env,
+      rows.results.map((r) => r.id)
+    )
+    const items = rows.results.map((r) => ({ ...r, zoneSlugs: zMap.get(r.id) || [] }))
     return json({
-      items: rows.results,
+      items,
       mediaBase: env.MEDIA_PUBLIC_BASE,
       page,
       total,

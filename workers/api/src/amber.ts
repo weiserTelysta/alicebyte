@@ -17,7 +17,13 @@ import { pushNotification } from './notifications'
 import { computeHotScore } from './ranking'
 import { verifyTurnstile } from './turnstile'
 import type { ApiEnv } from './types'
-import { getActiveZoneBySlug, parseStringArray } from './zones'
+import {
+  buildZoneFilterClause,
+  getActiveZoneBySlug,
+  resolveAmberZoneMemberships,
+  syncAmberZoneSlugs,
+  type ZoneRow,
+} from './zones'
 
 const VOTER_COOKIE = 'ab-vid'
 const VALID_CATEGORIES = new Set([
@@ -158,6 +164,8 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
     authorAvatarUrl: row.author_avatar_key ? `${base}/${row.author_avatar_key}` : null,
     isFresh,
     isPinnedInZone: Boolean(row.zone_pinned),
+    canEdit: false,
+    zoneSlugs: [] as string[],
     liked: false,
     impToken: '',
   }
@@ -256,29 +264,12 @@ export async function handleAmberRoutes(
         whereParts.push(`a.category = ?${whereBinds.length}`)
       }
       if (activeZone) {
-        whereBinds.push(activeZone.id)
-        const zidParam = `?${whereBinds.length}`
-        const matchTags = parseStringArray(activeZone.match_tags_json, 16, 16)
-        if (matchTags.length > 0) {
-          const ph = matchTags
-            .map((t) => {
-              whereBinds.push(t)
-              return `?${whereBinds.length}`
-            })
-            .join(', ')
-          whereParts.push(
-            `(EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include') OR (EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag IN (${ph})) AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ${zidParam} AND ex.amber_id = a.id AND ex.mode = 'exclude')))`
-          )
-        } else {
-          whereParts.push(
-            `EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include')`
-          )
-        }
+        whereParts.push(buildZoneFilterClause(activeZone, whereBinds))
       }
       if (hashtag) {
         whereBinds.push(hashtag)
         whereParts.push(
-          `EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag = ?${whereBinds.length})`
+          `EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND LOWER(at.tag) = LOWER(?${whereBinds.length}))`
         )
       }
       if (q) {
@@ -411,12 +402,22 @@ export async function handleAmberRoutes(
       for (const r of likedRes.results) likedAmberIds.add(r.amber_id)
     }
 
+    const isStaff = session?.user.role === 'admin' || session?.user.role === 'superadmin'
+    const zoneMap = await resolveAmberZoneMemberships(
+      env,
+      rows.map((r) => r.id)
+    )
+
     const items = await Promise.all(
       rows.map(async (row, idx) => {
         const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
         const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
         card.impToken = await signImpToken(env, row.id, offset + idx, now)
         card.liked = likedAmberIds.has(row.id)
+        card.zoneSlugs = zoneMap.get(row.id) || []
+        card.canEdit = Boolean(
+          session && (isStaff || session.user.public_uid === row.author_uid)
+        )
         return card
       })
     )
@@ -479,6 +480,51 @@ export async function handleAmberRoutes(
     return res
   }
 
+  // 1a2. GET /api/amber/bili-meta?bvid=BV... (24h cached original Bilibili tid/tname lookup for v1.0.2/v1.0.4 extensions)
+  if (pathname === '/api/amber/bili-meta' && request.method === 'GET') {
+    const bvid = (url.searchParams.get('bvid') || '').trim()
+    if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
+      throw new HttpError(400, 'BV 号格式无效。', 'BVID_INVALID')
+    }
+    const cache =
+      typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+    const cacheKey = new Request(`${url.origin}/__cache/bili-meta/${bvid}`, { method: 'GET' })
+    const cached = cache ? await cache.match(cacheKey) : undefined
+    if (cached) return cached
+
+    let tid = 0
+    let tname = ''
+    try {
+      const upstream = await fetch(
+        `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+        {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'Mozilla/5.0 (compatible; AliceByteMeta/1.0)',
+          },
+        }
+      )
+      if (upstream.ok) {
+        const payload = (await upstream.json()) as {
+          code?: number
+          data?: { tid?: number; tname?: string }
+        }
+        if (payload?.code === 0 && payload.data) {
+          tid = Number(payload.data.tid) || 0
+          tname = String(payload.data.tname || '').slice(0, 24)
+        }
+      }
+    } catch {}
+    const res = json({ bvid, tid, tname })
+    res.headers.set('Cache-Control', 'public, max-age=86400')
+    if (cache && (tid || tname)) {
+      const p = cache.put(cacheKey, res.clone())
+      if (ctx?.waitUntil) ctx.waitUntil(p)
+      else await p
+    }
+    return res
+  }
+
   // 1b. GET /api/amber/:id (Single approved amber for shareable ?amber=<id> deep-link modal)
   const singleMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})$/.exec(pathname)
   if (singleMatch && request.method === 'GET') {
@@ -505,7 +551,11 @@ export async function handleAmberRoutes(
     )
       .bind(row.id, vHash)
       .first<{ hit: number }>()
+    const zMap = await resolveAmberZoneMemberships(env, [row.id])
+    const isStaff = session?.user.role === 'admin' || session?.user.role === 'superadmin'
     card.liked = Boolean(likedRow?.hit)
+    card.zoneSlugs = zMap.get(row.id) || []
+    card.canEdit = Boolean(session && (isStaff || session.user.public_uid === row.author_uid))
     return json({ item: card })
   }
 
@@ -593,10 +643,23 @@ export async function handleAmberRoutes(
 
     const catRaw = String(form.get('category') || 'other').trim()
     const category = VALID_CATEGORIES.has(catRaw) ? catRaw : 'other'
+    const requestedZoneSlugs = new Set<string>()
     const zoneSlugRaw = String(form.get('zoneSlug') || form.get('zone') || '')
       .trim()
       .toLowerCase()
-    const targetZone = zoneSlugRaw ? await getActiveZoneBySlug(env, zoneSlugRaw) : null
+    if (/^[a-z0-9-]{2,32}$/.test(zoneSlugRaw)) requestedZoneSlugs.add(zoneSlugRaw)
+    try {
+      const parsedZones = JSON.parse(String(form.get('zoneSlugs') || '[]'))
+      if (Array.isArray(parsedZones)) {
+        for (const s of parsedZones.slice(0, 6)) {
+          const clean = String(s || '').trim().toLowerCase()
+          if (/^[a-z0-9-]{2,32}$/.test(clean)) requestedZoneSlugs.add(clean)
+        }
+      }
+    } catch {}
+    const targetZones = (
+      await Promise.all([...requestedZoneSlugs].map((s) => getActiveZoneBySlug(env, s)))
+    ).filter((z): z is ZoneRow => Boolean(z))
 
     const caption = String(form.get('caption') || '')
       .trim()
@@ -750,12 +813,12 @@ export async function handleAmberRoutes(
           )
         )
       }
-      if (targetZone) {
+      for (const tz of targetZones) {
         insertBatch.push(
           env.DB.prepare(
             `INSERT OR IGNORE INTO amber_zones(zone_id, amber_id, mode, is_pinned, added_by, created_at)
              VALUES(?1, ?2, 'include', 0, ?3, ?4)`
-          ).bind(targetZone.id, amberId, session.user.id, now)
+          ).bind(tz.id, amberId, session.user.id, now)
         )
       }
       await env.DB.batch(insertBatch)
@@ -790,9 +853,14 @@ export async function handleAmberRoutes(
         ORDER BY created_at DESC LIMIT 60`
     )
       .bind(session.user.id)
-      .all<Record<string, unknown>>()
+      .all<{ id: string } & Record<string, unknown>>()
+    const zMap = await resolveAmberZoneMemberships(
+      env,
+      rows.results.map((r) => r.id)
+    )
     const items = rows.results.map((r) => ({
       ...r,
+      zoneSlugs: zMap.get(r.id) || [],
       posterUrl: r.public_poster_key ? `${base}/${r.public_poster_key}` : null,
       gifUrl: r.public_gif_key ? `${base}/${r.public_gif_key}` : null,
     }))
@@ -1562,10 +1630,18 @@ export async function handleAmberRoutes(
       .bind(nextTitle, nextCategory, nextCaption, JSON.stringify(nextTags), now, amberId)
       .run()
     await syncAmberTags(env, amberId, nextTags)
+    const nextZoneSlugs = await syncAmberZoneSlugs(
+      env,
+      amberId,
+      body.zoneSlugs,
+      nextTags,
+      session.user
+    )
     await Promise.all([bumpSystemGen(env, 'feed_gen'), bumpSystemGen(env, 'zones_gen')])
     await recordAudit(env, session.user.id, 'amber.edit', 'amber', amberId, {
       category: nextCategory,
       tagCount: nextTags.length,
+      zoneSlugs: nextZoneSlugs,
     })
     return json({
       ok: true,
@@ -1575,6 +1651,7 @@ export async function handleAmberRoutes(
         category: nextCategory,
         caption: nextCaption,
         tags: nextTags,
+        zoneSlugs: nextZoneSlugs,
       },
     })
   }

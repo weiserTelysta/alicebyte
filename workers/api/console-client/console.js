@@ -27,6 +27,29 @@ let mfaSetupState = null
 let latestRecoveryCodes = null
 const amberCache = new Map()
 const zoneCache = new Map()
+let activeZonesList = []
+let editSelectedZones = new Set()
+
+async function ensureActiveZonesLoaded(force = false) {
+  if (!force && activeZonesList.length) return activeZonesList
+  try {
+    const { items } = await req('/api/zones')
+    activeZonesList = Array.isArray(items) ? items : []
+  } catch {
+    activeZonesList = []
+  }
+  return activeZonesList
+}
+
+function zoneNameBySlug(slug) {
+  const found = activeZonesList.find((z) => z.slug === slug)
+  if (!found) return slug
+  return lang === 'en'
+    ? found.nameEn || found.nameZh
+    : lang === 'ja'
+      ? found.nameJa || found.nameZh
+      : found.nameZh
+}
 
 function fmtDateTime(unixSec) {
   if (!unixSec) return ''
@@ -265,7 +288,8 @@ const CONSOLE_I18N = {
     save: '保存修改',
     editTitle: '编辑赛博琥珀',
     fieldTitle: '标题',
-    fieldCategory: '分区',
+    fieldCategory: '主分类',
+    fieldZones: '专题分区（点选加入或移出）',
     fieldTags: '标签（空格或逗号分隔，最多 10 个）',
     fieldCaption: '推荐词（选填，最多 120 字）',
     indexnowSync: '同步推送 IndexNow',
@@ -339,6 +363,7 @@ const CONSOLE_I18N = {
     editTitle: 'Edit Cyber Amber',
     fieldTitle: 'Title',
     fieldCategory: 'Category',
+    fieldZones: 'Themed Zones (click to toggle)',
     fieldTags: 'Tags (space or comma separated, up to 10)',
     fieldCaption: 'Caption (optional, max 120 chars)',
     indexnowSync: 'Push all to IndexNow',
@@ -412,6 +437,7 @@ const CONSOLE_I18N = {
     editTitle: 'サイバーアンバーを編集',
     fieldTitle: 'タイトル',
     fieldCategory: 'カテゴリ',
+    fieldZones: '特集ゾーン（クリックで切替）',
     fieldTags: 'タグ（スペースまたはカンマ区切り・最大10個）',
     fieldCaption: '紹介コメント（任意・120文字以内）',
     indexnowSync: 'IndexNow へ一括送信',
@@ -520,7 +546,10 @@ async function cropImageWebp(file, width, height) {
 }
 
 async function renderMine() {
-  const { items } = await req('/api/amber/mine')
+  const [{ items }] = await Promise.all([
+    req('/api/amber/mine'),
+    ensureActiveZonesLoaded(),
+  ])
   items.forEach((i) => amberCache.set(i.id, i))
   const dict = t()
   const q = mineQuery.trim().toLowerCase()
@@ -567,6 +596,7 @@ async function renderMine() {
                       <div class="meta">
                         ${statusPill(i.status)}
                         <span>${esc(catLabel(i.category || 'other'))}</span>
+                        ${(i.zoneSlugs || []).map((s) => `<span class="badge-pill">${esc(zoneNameBySlug(s))}</span>`).join('')}
                         <span>${esc(i.bvid)}</span>
                         <span>${fmtBytes(i.gif_bytes)}</span>
                         <span>♥ ${i.like_count}</span>
@@ -665,7 +695,11 @@ async function renderProfile() {
 }
 
 async function renderPending() {
-  const { items } = await req(`${API}/pending`)
+  const [{ items }] = await Promise.all([
+    req(`${API}/pending`),
+    ensureActiveZonesLoaded(),
+  ])
+  items.forEach((i) => amberCache.set(i.id, i))
   if (!items.length) {
     tabBody.innerHTML = '<div class="card"><p class="muted">当前没有待审核的赛博琥珀。</p></div>'
     return
@@ -680,7 +714,8 @@ async function renderPending() {
           <strong style="font-size:15px">${esc(item.title)}</strong>
           ${item.caption ? `<p class="muted" style="margin:6px 0">${esc(item.caption)}</p>` : ''}
           <div class="meta" style="margin-top:6px">
-            <span>分区：${esc(catLabel(item.category || 'other'))}</span>
+            <span>分类：${esc(catLabel(item.category || 'other'))}</span>
+            ${(item.zoneSlugs || []).map((s) => `<span class="badge-pill">专题：${esc(zoneNameBySlug(s))}</span>`).join('')}
             <span>标签：${esc(item.tags_json)}</span>
             <span>作者：${esc(item.author_name)} #${esc(item.author_uid)}</span>
             <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
@@ -688,6 +723,7 @@ async function renderPending() {
           </div>
         </div>
         <div class="actions">
+          <button type="button" class="btn" data-act="edit-amber" data-id="${esc(item.id)}">${esc(t().edit)}</button>
           <button type="button" class="btn ok" data-act="approve" data-id="${esc(item.id)}">通过发布</button>
           <button type="button" class="btn danger" data-act="reject" data-id="${esc(item.id)}">驳回并删文件</button>
         </div>
@@ -698,9 +734,10 @@ async function renderPending() {
 }
 
 async function renderAmbers() {
-  const { items, mediaBase, page, total, totalPages } = await req(
-    `${API}/ambers?page=${amberPage}&limit=40`
-  )
+  const [{ items, mediaBase, page, total, totalPages }] = await Promise.all([
+    req(`${API}/ambers?page=${amberPage}&limit=40`),
+    ensureActiveZonesLoaded(),
+  ])
   items.forEach((i) => amberCache.set(i.id, i))
   const dict = t()
   const base = String(mediaBase || '/api/media').replace(/\/+$/, '')
@@ -755,11 +792,10 @@ async function renderAmbers() {
                       <div class="meta">
                         ${statusPill(i.status)}
                         <span>${esc(catLabel(i.category || 'other'))}</span>
-                        <span>ID: ${esc(i.id)}</span>
-                        <span>${esc(i.author_name)} #${esc(i.author_uid)}</span>
+                        ${(i.zoneSlugs || []).map((s) => `<span class="badge-pill">${esc(zoneNameBySlug(s))}</span>`).join('')}
+                        <span>${esc(i.author_name)}</span>
                         <span>${esc(i.bvid)}</span>
                         <span>♥ ${i.like_count} · 👁 ${i.raw_impressions}</span>
-                        <span>权重 ${i.boost_factor}x</span>
                       </div>
                     </div>
                   </div>
@@ -806,71 +842,57 @@ async function renderZones() {
   const { items } = await req(`${API}/zones`)
   zoneCache.clear()
   items.forEach((z) => zoneCache.set(z.id, z))
+  activeZonesList = items.filter((z) => z.status === 'active')
 
   tabBody.innerHTML = `
     <div class="card">
       <div class="toolbar">
-        <div class="muted">专题分区独立于 B 站 17 分类，但可联动主分区；支持「标签自动聚合 + 手动置顶/移出」双轨管理与版本一键回滚。</div>
-        <button type="button" class="btn primary" data-act="new-zone">+ 新建专题分区</button>
+        <div class="muted">专题展示在陈列页下方；同名标签自动聚合，也可直接点「编排作品」勾选收录与置顶。</div>
+        <button type="button" class="btn primary" data-act="new-zone">+ 新建专题</button>
       </div>
       ${
         !items.length
-          ? '<p class="muted">还没有创建任何专题分区，点击右上角「新建专题分区」（例如：街霸 6）。</p>'
+          ? '<p class="muted">暂未创建专题，点击右上角「+ 新建专题」即可开始。</p>'
           : items
               .map((z) => {
                 const bg = z.accentHex || '#566fe0'
                 const coverEl = z.coverUrl
                   ? `<img class="zone-cover-thumb" src="${esc(z.coverUrl)}" alt="${esc(z.nameZh)}" />`
                   : `<div class="zone-cover-thumb" style="background:linear-gradient(135deg, ${esc(bg)}, color-mix(in srgb, ${esc(bg)} 62%, #0e1628))">${esc(z.nameZh.slice(0, 2))}</div>`
-                return `<article style="padding:14px 0;border-top:1px solid var(--rule);display:grid;gap:10px">
-                  <div class="amber-row" style="padding:0;border:none">
-                    <div class="amber-row-main">
-                      ${coverEl}
-                      <div class="amber-row-text">
-                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
-                          <strong>${esc(z.nameZh)}</strong>
-                          <span class="badge-pill neutral">/z/${esc(z.slug)}</span>
-                          <span class="badge-pill">v${esc(z.currentRev)}</span>
-                          ${statusPill(z.status)}
-                          ${z.baseCategory ? `<span class="badge-pill neutral">联动：${esc(catLabel(z.baseCategory))}</span>` : ''}
-                        </div>
-                        ${z.taglineZh ? `<div class="muted">${esc(z.taglineZh)}</div>` : ''}
-                        <div class="meta">
-                          <span>已收录 ${z.amberCount} 枚</span>
-                          <span>排序 ${z.sortOrder}</span>
-                          ${z.matchTags?.length ? `<span>自动标签：${z.matchTags.map((x) => `#${esc(x)}`).join(' ')}</span>` : '<span>仅手动收录</span>'}
-                          ${z.subTags?.length ? `<span>子筛选：${z.subTags.map((x) => `#${esc(x)}`).join(' ')}</span>` : ''}
-                        </div>
+                return `<div class="amber-row">
+                  <div class="amber-row-main">
+                    ${coverEl}
+                    <div class="amber-row-text">
+                      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                        <strong>${esc(z.nameZh)}</strong>
+                        <span class="badge-pill neutral">/z/${esc(z.slug)}</span>
+                        <span class="badge-pill">v${esc(z.currentRev)}</span>
+                        ${statusPill(z.status)}
+                        ${z.baseCategory ? `<span class="badge-pill neutral">联动·${esc(catLabel(z.baseCategory))}</span>` : ''}
+                      </div>
+                      ${z.taglineZh ? `<div class="muted">${esc(z.taglineZh)}</div>` : ''}
+                      <div class="meta">
+                        <span>已收录 ${z.amberCount} 枚</span>
+                        ${z.effectiveMatchTags?.length ? `<span>聚合标签：${z.effectiveMatchTags.slice(0, 5).map((x) => `#${esc(x)}`).join(' ')}</span>` : ''}
                       </div>
                     </div>
-                    <div class="actions">
-                      <a class="btn" href="/products/cyber-amber/gallery?zone=${encodeURIComponent(z.slug)}" target="_blank" rel="noopener noreferrer">前端预览</a>
-                      <a class="btn" href="/z/${encodeURIComponent(z.slug)}" target="_blank" rel="noopener noreferrer">SEO 页</a>
-                      <label class="btn" style="cursor:pointer">
-                        换封面
-                        <input type="file" data-zone-cover="${esc(z.id)}" accept="image/png,image/jpeg,image/webp" hidden />
-                      </label>
-                      <button type="button" class="btn" data-act="edit-zone" data-id="${esc(z.id)}">编辑</button>
-                      <button type="button" class="btn" data-act="zone-revisions" data-id="${esc(z.id)}">历史 / 回滚</button>
-                      ${
-                        z.status !== 'archived'
-                          ? `<button type="button" class="btn danger" data-act="archive-zone" data-id="${esc(z.id)}">归档</button>`
-                          : `<button type="button" class="btn ok" data-act="activate-zone" data-id="${esc(z.id)}">重新开放</button>`
-                      }
-                    </div>
                   </div>
-                  <div class="zone-bind-box">
-                    <span class="muted">手动编排作品：</span>
-                    <input type="text" data-bind-amber="${esc(z.id)}" placeholder="输入琥珀 ID（如 dff66d71...）" />
-                    <select data-bind-mode="${esc(z.id)}">
-                      <option value="include">纳入本专题</option>
-                      <option value="pin">纳入并置顶</option>
-                      <option value="exclude">从本专题屏蔽</option>
-                    </select>
-                    <button type="button" class="btn" data-act="zone-bind-amber" data-id="${esc(z.id)}">应用</button>
-                    <button type="button" class="btn" data-act="zone-unbind-amber" data-id="${esc(z.id)}">清除覆盖</button>
+                  <div class="actions">
+                    <a class="btn" href="/products/cyber-amber/gallery?zone=${encodeURIComponent(z.slug)}" target="_blank" rel="noopener noreferrer">查看</a>
+                    <button type="button" class="btn primary" data-act="curate-zone" data-id="${esc(z.id)}">编排作品</button>
+                    <label class="btn" style="cursor:pointer">
+                      换封面
+                      <input type="file" data-zone-cover="${esc(z.id)}" accept="image/png,image/jpeg,image/webp" hidden />
+                    </label>
+                    <button type="button" class="btn" data-act="edit-zone" data-id="${esc(z.id)}">设置</button>
+                    <button type="button" class="btn" data-act="zone-revisions" data-id="${esc(z.id)}">回滚</button>
+                    ${
+                      z.status !== 'archived'
+                        ? `<button type="button" class="btn danger" data-act="archive-zone" data-id="${esc(z.id)}">归档</button>`
+                        : `<button type="button" class="btn ok" data-act="activate-zone" data-id="${esc(z.id)}">开放</button>`
+                    }
                   </div>
-                </article>`
+                </div>`
               })
               .join('')
       }
@@ -1357,19 +1379,19 @@ function openZoneModal(zoneId = null) {
   if (!zoneDialog || !zoneForm) return
   zoneFormError.textContent = ''
   zoneBaseCatSelect.innerHTML = [
-    `<option value="">不联动（独立专题）</option>`,
+    `<option value="">不限主分类</option>`,
     ...CATEGORIES.map(([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`),
   ].join('')
 
   const z = zoneId ? zoneCache.get(zoneId) : null
   document.getElementById('zone-dialog-title').textContent = z
-    ? `编辑专题 · ${z.nameZh} (v${z.currentRev})`
-    : '新建专题分区'
+    ? `专题设置 · ${z.nameZh}`
+    : '新建专题'
   zoneForm.elements.id.value = z ? z.id : ''
   zoneForm.elements.slug.value = z ? z.slug : ''
   zoneForm.elements.nameZh.value = z ? z.nameZh : ''
-  zoneForm.elements.nameEn.value = z ? z.nameEn : ''
-  zoneForm.elements.nameJa.value = z ? z.nameJa : ''
+  zoneForm.elements.nameEn.value = z && z.nameEn !== z.nameZh ? z.nameEn : ''
+  zoneForm.elements.nameJa.value = z && z.nameJa !== z.nameZh ? z.nameJa : ''
   zoneForm.elements.baseCategory.value = z ? z.baseCategory || '' : ''
   zoneForm.elements.accentHex.value = z ? z.accentHex || '' : ''
   zoneForm.elements.sortOrder.value = z ? String(z.sortOrder ?? 100) : '100'
@@ -1377,11 +1399,17 @@ function openZoneModal(zoneId = null) {
   zoneForm.elements.taglineZh.value = z ? z.taglineZh || '' : ''
   zoneForm.elements.noticeZh.value = z ? z.noticeZh || '' : ''
   zoneForm.elements.matchTags.value = z ? (z.matchTags || []).join(' ') : ''
-  zoneForm.elements.subTags.value = z ? (z.subTags || []).join(' ') : ''
+  zoneForm.elements.subTags.value = z ? (z.explicitSubTags || []).join(' ') : ''
   zoneForm.elements.descriptionZh.value = z ? z.descriptionZh || '' : ''
   zoneForm.elements.isFeatured.checked = z ? Boolean(z.isFeatured) : true
   zoneForm.elements.summary.value = ''
   zoneSummaryWrap.hidden = !z
+  const advDetails = document.getElementById('zone-adv-details')
+  if (advDetails) {
+    advDetails.open = Boolean(
+      z && (z.noticeZh || z.explicitSubTags?.length || z.accentHex || z.descriptionZh)
+    )
+  }
   if (!zoneDialog.open) zoneDialog.showModal()
 }
 
@@ -1627,6 +1655,10 @@ tabBody.addEventListener('click', async (e) => {
       btn.disabled = false
       openZoneRevisionsModal(id)
       return
+    } else if (act === 'curate-zone') {
+      btn.disabled = false
+      openZoneAmbersModal(id)
+      return
     } else if (act === 'archive-zone' || act === 'activate-zone') {
       const nextStatus = act === 'archive-zone' ? 'archived' : 'active'
       if (nextStatus === 'archived' && !confirm('确认归档该专题分区？（可随时在版本历史中一键回滚恢复）')) {
@@ -1638,38 +1670,6 @@ tabBody.addEventListener('click', async (e) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus }),
       })
-    } else if (act === 'zone-bind-amber') {
-      const amberInput = tabBody.querySelector(`input[data-bind-amber="${id}"]`)
-      const modeSelect = tabBody.querySelector(`select[data-bind-mode="${id}"]`)
-      const amberId = String(amberInput?.value || '').trim()
-      if (!amberId) {
-        alert('请先输入目标琥珀 ID（可在「琥珀管理」中查看）。')
-        btn.disabled = false
-        return
-      }
-      const modeVal = modeSelect?.value || 'include'
-      await req(`${API}/zones/${encodeURIComponent(id)}/ambers`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amberId,
-          mode: modeVal === 'exclude' ? 'exclude' : 'include',
-          isPinned: modeVal === 'pin',
-        }),
-      })
-      if (amberInput) amberInput.value = ''
-    } else if (act === 'zone-unbind-amber') {
-      const amberInput = tabBody.querySelector(`input[data-bind-amber="${id}"]`)
-      const amberId = String(amberInput?.value || '').trim()
-      if (!amberId) {
-        alert('请先输入要清除手动覆盖的琥珀 ID。')
-        btn.disabled = false
-        return
-      }
-      await req(`${API}/zones/${encodeURIComponent(id)}/ambers/${encodeURIComponent(amberId)}`, {
-        method: 'DELETE',
-      })
-      if (amberInput) amberInput.value = ''
     } else if (act === 'mfa-start') {
       mfaSetupState = await req(`${API}/security/mfa/setup`, { method: 'POST' })
     } else if (act === 'mfa-cancel') {
@@ -1910,10 +1910,32 @@ const editDialog = document.getElementById('edit-amber-dialog')
 const editForm = document.getElementById('edit-amber-form')
 const editErr = document.getElementById('edit-amber-error')
 const editCatSelect = document.getElementById('edit-category-select')
+const editZonesWrap = document.getElementById('edit-zones-wrap')
+const editZonesChips = document.getElementById('edit-zones-chips')
 
-function openEditAmberModal(id) {
+function renderEditZoneChips() {
+  if (!editZonesChips) return
+  editZonesChips.innerHTML = activeZonesList
+    .map((z) => {
+      const active = editSelectedZones.has(z.slug)
+      return `<button type="button" class="chip-toggle ${active ? 'active' : ''}" data-zone-slug="${esc(z.slug)}" aria-pressed="${active}">${esc(zoneNameBySlug(z.slug))}</button>`
+    })
+    .join('')
+}
+
+editZonesChips?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-zone-slug]')
+  if (!btn) return
+  const slug = btn.dataset.zoneSlug
+  if (editSelectedZones.has(slug)) editSelectedZones.delete(slug)
+  else editSelectedZones.add(slug)
+  renderEditZoneChips()
+})
+
+async function openEditAmberModal(id) {
   const item = amberCache.get(id)
   if (!item || !editDialog || !editForm) return
+  await ensureActiveZonesLoaded()
   editErr.textContent = ''
   document.getElementById('edit-dialog-title').textContent = t().editTitle
   editCatSelect.innerHTML = CATEGORIES.map(
@@ -1922,6 +1944,11 @@ function openEditAmberModal(id) {
   editForm.elements.id.value = item.id
   editForm.elements.title.value = item.title || ''
   editForm.elements.category.value = item.category || 'other'
+  editSelectedZones = new Set(Array.isArray(item.zoneSlugs) ? item.zoneSlugs : [])
+  if (editZonesWrap) {
+    editZonesWrap.hidden = activeZonesList.length === 0
+    renderEditZoneChips()
+  }
   let tagsArr = []
   try {
     const parsed = JSON.parse(item.tags_json || '[]')
@@ -1931,6 +1958,121 @@ function openEditAmberModal(id) {
   editForm.elements.caption.value = item.caption || ''
   if (!editDialog.open) editDialog.showModal()
 }
+
+/* Visual Zone Ambers Curate Picker (zero raw hex IDs) */
+const zoneAmbersDialog = document.getElementById('zone-ambers-dialog')
+const zoneAmbersTitle = document.getElementById('zone-ambers-title')
+const zoneAmbersSearch = document.getElementById('zone-ambers-search')
+const zoneAmbersList = document.getElementById('zone-ambers-list')
+let curatingZone = null
+let curatingAmbers = []
+let curatingMediaBase = '/api/media'
+let curatingPinnedIds = new Set()
+
+function renderZoneAmbersPicker() {
+  if (!zoneAmbersList || !curatingZone) return
+  const q = String(zoneAmbersSearch?.value || '').trim().toLowerCase()
+  const base = String(curatingMediaBase || '/api/media').replace(/\/+$/, '')
+  const rows = curatingAmbers.filter((a) => {
+    if (a.status !== 'approved') return false
+    if (q && !String(a.title || '').toLowerCase().includes(q) && !String(a.bvid || '').toLowerCase().includes(q)) {
+      return false
+    }
+    return true
+  })
+  if (!rows.length) {
+    zoneAmbersList.innerHTML = '<p class="muted">暂无匹配的公开作品。</p>'
+    return
+  }
+  zoneAmbersList.innerHTML = rows
+    .map((a) => {
+      const inZone = Array.isArray(a.zoneSlugs) && a.zoneSlugs.includes(curatingZone.slug)
+      const isPinned = inZone && curatingPinnedIds.has(a.id)
+      const poster = a.public_poster_key ? `${base}/${a.public_poster_key}` : null
+      return `<div class="amber-row">
+        <div class="amber-row-main">
+          ${poster ? `<img class="amber-thumb" src="${esc(poster)}" alt="" />` : '<div class="amber-thumb amber-thumb-placeholder">—</div>'}
+          <div class="amber-row-text">
+            <strong>${esc(a.title)}</strong>
+            <div class="meta">
+              <span>${esc(catLabel(a.category || 'other'))}</span>
+              <span>${esc(a.author_name)}</span>
+              <span>${esc(a.bvid)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="actions">
+          ${
+            inZone
+              ? `<button type="button" class="btn ${isPinned ? 'primary' : ''}" data-curate-act="pin" data-amber-id="${esc(a.id)}" data-pinned="${isPinned ? '1' : '0'}">${isPinned ? '已置顶' : '置顶'}</button>
+                 <button type="button" class="btn danger" data-curate-act="remove" data-amber-id="${esc(a.id)}">移出</button>`
+              : `<button type="button" class="btn ok" data-curate-act="add" data-amber-id="${esc(a.id)}">纳入专题</button>`
+          }
+        </div>
+      </div>`
+    })
+    .join('')
+}
+
+async function openZoneAmbersModal(zoneId) {
+  const z = zoneCache.get(zoneId)
+  if (!z || !zoneAmbersDialog) return
+  curatingZone = z
+  zoneAmbersTitle.textContent = `编排作品 · ${z.nameZh}`
+  if (zoneAmbersSearch) zoneAmbersSearch.value = ''
+  zoneAmbersList.innerHTML = '<p class="muted">正在加载作品列表…</p>'
+  if (!zoneAmbersDialog.open) zoneAmbersDialog.showModal()
+  const [ambersRes, feedRes] = await Promise.all([
+    req(`${API}/ambers?page=1&limit=80`),
+    req(`/api/amber/feed?zone=${encodeURIComponent(z.slug)}&limit=36`).catch(() => ({ items: [] })),
+  ])
+  curatingAmbers = ambersRes.items || []
+  curatingMediaBase = ambersRes.mediaBase || '/api/media'
+  curatingPinnedIds = new Set(
+    (feedRes.items || []).filter((x) => x.isPinnedInZone).map((x) => x.id)
+  )
+  renderZoneAmbersPicker()
+}
+
+document.getElementById('zone-ambers-close')?.addEventListener('click', () => zoneAmbersDialog?.close())
+zoneAmbersDialog?.addEventListener('click', (e) => {
+  if (e.target === zoneAmbersDialog) zoneAmbersDialog.close()
+})
+zoneAmbersSearch?.addEventListener('input', renderZoneAmbersPicker)
+zoneAmbersList?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-curate-act]')
+  if (!btn || !curatingZone) return
+  const act = btn.dataset.curateAct
+  const amberId = btn.dataset.amberId
+  btn.disabled = true
+  try {
+    if (act === 'add') {
+      await req(`${API}/zones/${encodeURIComponent(curatingZone.id)}/ambers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amberId, mode: 'include', isPinned: false }),
+      })
+    } else if (act === 'pin') {
+      const nextPin = btn.dataset.pinned !== '1'
+      await req(`${API}/zones/${encodeURIComponent(curatingZone.id)}/ambers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amberId, mode: 'include', isPinned: nextPin }),
+      })
+    } else if (act === 'remove') {
+      await req(`${API}/zones/${encodeURIComponent(curatingZone.id)}/ambers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amberId, mode: 'exclude', isPinned: false }),
+      })
+    }
+    await openZoneAmbersModal(curatingZone.id)
+    if (currentTab === 'zones') await renderZones()
+  } catch (err) {
+    alert(err.message)
+    btn.disabled = false
+  }
+})
 
 document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
 document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
@@ -1959,6 +2101,7 @@ editForm?.addEventListener('submit', async (e) => {
         category: editForm.elements.category.value,
         caption: editForm.elements.caption.value.trim(),
         tags,
+        zoneSlugs: [...editSelectedZones],
       }),
     })
     editDialog.close()

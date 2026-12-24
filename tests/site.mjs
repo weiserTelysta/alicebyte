@@ -529,29 +529,50 @@ try {
   assert.ok(cards[1].titleScrollWidth > cards[1].titleClientWidth)
   assert.equal(cards[1].textOverflow, 'ellipsis')
 
-  // Dedicated gallery page: wide full showcase with filters, zone mini-cards, ?zone= space, and COOP/COEP.
+  // Dedicated gallery page: wide full showcase with filters, language switcher in top-right, zones BELOW gallery, and COOP/COEP.
   await gallery.locator('.gallery-more-link').click()
   await gallery.waitForURL('**/products/cyber-amber/gallery')
   await gallery.waitForSelector('.amber-card')
-  await gallery.waitForSelector('.zone-mini-card')
+  await gallery.waitForSelector('.zones-below-section .zone-mini-card')
   assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-gallery')
   assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await gallery.locator('h1').textContent(), '琥珀陈列')
+  assert.equal(await gallery.locator('.masthead.immersive-head #language').count(), 1)
   assert.equal(await gallery.locator('.community-bar').count(), 1)
+
+  // Verify themed zones sit strictly BELOW the amber showcase grid
+  const stageBox = await gallery.locator('.community-stage').boundingBox()
+  const zonesBox = await gallery.locator('.zones-below-section').boundingBox()
+  assert.ok(zonesBox.y >= stageBox.y + stageBox.height - 2, 'Themed zones must appear below gallery grid')
+
+  // Verify registration code button immediately enters 60s countdown on click before network finishes
+  await gallery.route('**/api/auth/code', async (route) => {
+    await new Promise((r) => setTimeout(r, 600))
+    await route.fulfill({ contentType: 'application/json', body: '{"ok":true}' })
+  })
+  await gallery.locator('.top-login-btn').click()
+  await gallery.locator('.auth-tabs button').nth(1).click()
+  await gallery.locator('.modal-form input[type="email"]').fill('test60s@example.com')
+  await gallery.locator('.code-send-btn').click()
+  assert.match(await gallery.locator('.code-send-btn').textContent(), /\d+s 后重发/)
+  assert.equal(await gallery.locator('.code-send-btn').isDisabled(), true)
+  await gallery.locator('.modal-card .dialog-close').click()
+
   assert.equal(
     await gallery.locator('.immersive-switch a[aria-current="page"]').getAttribute('href'),
     '/products/cyber-amber/gallery'
   )
   await fits(gallery)
 
-  // Click zone mini-card -> enters dedicated ?zone=sf6 space with notice, subTags & 1-click submit link
-  await gallery.locator('.zone-mini-card').first().click()
+  // Click zone mini-card -> enters open borderless ?zone=sf6 space (zero giant glass box!)
+  await gallery.locator('.zones-below-section .zone-mini-card').first().click()
   await gallery.waitForURL('**/products/cyber-amber/gallery?zone=sf6')
-  await gallery.waitForSelector('.zone-hero')
-  assert.equal(await gallery.locator('.zone-hero h1').textContent(), '街霸 6')
-  assert.ok((await gallery.locator('.zone-notice').textContent()).includes('街霸6'))
+  await gallery.waitForSelector('.zone-open-head')
+  assert.equal(await gallery.locator('.zone-hero').count(), 0)
+  assert.equal(await gallery.locator('.zone-open-head h1').textContent(), '街霸 6')
+  assert.ok((await gallery.locator('.zone-inline-note').textContent()).includes('街霸6'))
   assert.ok(
-    (await gallery.locator('.zone-submit-cta').getAttribute('href')).includes(
+    (await gallery.locator('.zone-submit-pill').getAttribute('href')).includes(
       '/products/cyber-amber?zone=sf6&category=game'
     )
   )

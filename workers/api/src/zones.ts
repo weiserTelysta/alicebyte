@@ -101,8 +101,60 @@ export function parseConfigJson(raw: string | null | undefined): Record<string, 
   }
 }
 
-export function formatZonePublic(row: ZoneRow, mediaBase: string, amberCount = 0) {
+function normalizeTagToken(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/[\s\u0000-\u001f\u007f]/g, '')
+}
+
+export function effectiveZoneMatchTags(row: Pick<ZoneRow, 'slug' | 'name_zh' | 'name_en' | 'name_ja' | 'match_tags_json'>): string[] {
+  const explicit = parseStringArray(row.match_tags_json, 16, 16)
+  const candidates = [
+    ...explicit,
+    normalizeTagToken(row.name_zh),
+    normalizeTagToken(row.slug),
+    normalizeTagToken(row.name_ja),
+  ]
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const c of candidates) {
+    if ([...c].length < 1 || [...c].length > 16) continue
+    const lower = c.toLowerCase()
+    if (seen.has(lower)) continue
+    seen.add(lower)
+    out.push(lower)
+  }
+  return out
+}
+
+export function buildZoneFilterClause(zone: ZoneRow, binds: Array<string | number>): string {
+  binds.push(zone.id)
+  const zidParam = `?${binds.length}`
+  const matchLower = effectiveZoneMatchTags(zone)
+  if (!matchLower.length) {
+    return `EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include')`
+  }
+  const ph = matchLower
+    .map((t) => {
+      binds.push(t)
+      return `?${binds.length}`
+    })
+    .join(', ')
+  return `(EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include') OR (EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND LOWER(at.tag) IN (${ph})) AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ${zidParam} AND ex.amber_id = a.id AND ex.mode = 'exclude')))`
+}
+
+export function formatZonePublic(
+  row: ZoneRow,
+  mediaBase: string,
+  amberCount = 0,
+  fallbackPosterKey: string | null = null,
+  discoveredSubTags: string[] = []
+) {
   const base = mediaBase.replace(/\/+$/, '')
+  const explicitMatch = parseStringArray(row.match_tags_json, 16, 16)
+  const explicitSub = parseStringArray(row.sub_tags_json, 16, 12)
+  const coverKey = row.cover_key || fallbackPosterKey
   return {
     id: row.id,
     slug: row.slug,
@@ -115,10 +167,13 @@ export function formatZonePublic(row: ZoneRow, mediaBase: string, amberCount = 0
     descriptionZh: row.description_zh || '',
     noticeZh: row.notice_zh || '',
     baseCategory: row.base_category || '',
-    coverUrl: row.cover_key ? `${base}/${row.cover_key}` : null,
+    hasCustomCover: Boolean(row.cover_key),
+    coverUrl: coverKey ? `${base}/${coverKey}` : null,
     accentHex: row.accent_hex || '',
-    matchTags: parseStringArray(row.match_tags_json, 16, 16),
-    subTags: parseStringArray(row.sub_tags_json, 16, 12),
+    matchTags: explicitMatch,
+    effectiveMatchTags: effectiveZoneMatchTags(row),
+    subTags: explicitSub.length ? explicitSub : discoveredSubTags,
+    explicitSubTags: explicitSub,
     config: parseConfigJson(row.config_json),
     sortOrder: row.sort_order,
     isFeatured: Boolean(row.is_featured),
@@ -154,34 +209,218 @@ function zoneSnapshot(row: ZoneRow): Record<string, unknown> {
 }
 
 export async function countZoneAmbers(env: ApiEnv, zone: ZoneRow): Promise<number> {
-  const matchTags = parseStringArray(zone.match_tags_json, 16, 16)
-  if (!matchTags.length) {
-    const row = await env.DB.prepare(
-      `SELECT count(*) AS n
-         FROM ambers a
-         JOIN amber_zones az ON az.amber_id = a.id
-        WHERE a.status = 'approved' AND az.zone_id = ?1 AND az.mode = 'include'`
-    )
-      .bind(zone.id)
-      .first<{ n: number }>()
-    return row?.n ?? 0
-  }
-  const ph = matchTags.map((_, i) => `?${i + 2}`).join(', ')
+  const binds: Array<string | number> = []
+  const clause = buildZoneFilterClause(zone, binds)
   const row = await env.DB.prepare(
-    `SELECT count(*) AS n
-       FROM ambers a
-      WHERE a.status = 'approved'
-        AND (
-          EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ?1 AND az.amber_id = a.id AND az.mode = 'include')
-          OR (
-            EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag IN (${ph}))
-            AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ?1 AND ex.amber_id = a.id AND ex.mode = 'exclude')
-          )
-        )`
+    `SELECT count(*) AS n FROM ambers a WHERE a.status = 'approved' AND ${clause}`
   )
-    .bind(zone.id, ...matchTags)
+    .bind(...binds)
     .first<{ n: number }>()
   return row?.n ?? 0
+}
+
+export async function enrichZoneDisplay(
+  env: ApiEnv,
+  zone: ZoneRow,
+  includeAutoSubTags = false
+): Promise<{ count: number; fallbackPosterKey: string | null; discoveredSubTags: string[] }> {
+  const countBinds: Array<string | number> = []
+  const countClause = buildZoneFilterClause(zone, countBinds)
+  const topBinds: Array<string | number> = []
+  const topClause = buildZoneFilterClause(zone, topBinds)
+
+  const [cntRow, topRow] = await Promise.all([
+    env.DB.prepare(`SELECT count(*) AS n FROM ambers a WHERE a.status = 'approved' AND ${countClause}`)
+      .bind(...countBinds)
+      .first<{ n: number }>(),
+    zone.cover_key
+      ? Promise.resolve(null)
+      : env.DB.prepare(
+          `SELECT a.public_poster_key FROM ambers a
+            WHERE a.status = 'approved' AND a.public_poster_key IS NOT NULL AND ${topClause}
+            ORDER BY a.hot_score DESC, a.like_count DESC, a.approved_at DESC LIMIT 1`
+        )
+          .bind(...topBinds)
+          .first<{ public_poster_key: string }>(),
+  ])
+
+  let discoveredSubTags: string[] = []
+  const explicitSub = parseStringArray(zone.sub_tags_json, 16, 12)
+  if (includeAutoSubTags && !explicitSub.length && (cntRow?.n ?? 0) > 0) {
+    const tagBinds: Array<string | number> = []
+    const tagClause = buildZoneFilterClause(zone, tagBinds)
+    const tagRows = await env.DB.prepare(
+      `SELECT t.tag AS tag, count(*) AS cnt
+         FROM amber_tags t
+         JOIN ambers a ON a.id = t.amber_id
+        WHERE a.status = 'approved' AND ${tagClause}
+        GROUP BY t.tag
+        ORDER BY cnt DESC, sum(a.like_count) DESC
+        LIMIT 14`
+    )
+      .bind(...tagBinds)
+      .all<{ tag: string; cnt: number }>()
+    const skip = new Set([
+      ...effectiveZoneMatchTags(zone),
+      ...VALID_BASE_CATEGORIES,
+    ])
+    discoveredSubTags = tagRows.results
+      .map((r) => r.tag)
+      .filter((t) => !skip.has(t.toLowerCase()))
+      .slice(0, 8)
+  }
+
+  return {
+    count: cntRow?.n ?? 0,
+    fallbackPosterKey: topRow?.public_poster_key || null,
+    discoveredSubTags,
+  }
+}
+
+export async function resolveAmberZoneMemberships(
+  env: ApiEnv,
+  amberIds: string[]
+): Promise<Map<string, string[]>> {
+  const result = new Map<string, string[]>()
+  if (!amberIds.length) return result
+  for (const id of amberIds) result.set(id, [])
+
+  const activeZonesRes = await env.DB.prepare(
+    `SELECT * FROM zones WHERE status = 'active' ORDER BY sort_order ASC, created_at DESC LIMIT 50`
+  ).all<ZoneRow>()
+  const zones = activeZonesRes.results
+  if (!zones.length) return result
+
+  const ph = amberIds.map((_, i) => `?${i + 1}`).join(', ')
+  const [azRes, atRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT zone_id, amber_id, mode FROM amber_zones WHERE amber_id IN (${ph})`
+    )
+      .bind(...amberIds)
+      .all<{ zone_id: string; amber_id: string; mode: 'include' | 'exclude' }>(),
+    env.DB.prepare(`SELECT amber_id, tag FROM amber_tags WHERE amber_id IN (${ph})`)
+      .bind(...amberIds)
+      .all<{ amber_id: string; tag: string }>(),
+  ])
+
+  const overrides = new Map<string, 'include' | 'exclude'>()
+  for (const r of azRes.results) {
+    overrides.set(`${r.zone_id}:${r.amber_id}`, r.mode)
+  }
+  const tagsByAmber = new Map<string, Set<string>>()
+  for (const r of atRes.results) {
+    let set = tagsByAmber.get(r.amber_id)
+    if (!set) {
+      set = new Set()
+      tagsByAmber.set(r.amber_id, set)
+    }
+    set.add(r.tag.toLowerCase())
+  }
+
+  const zoneMatchers = zones.map((z) => ({
+    zone: z,
+    matchSet: new Set(effectiveZoneMatchTags(z)),
+  }))
+
+  for (const amberId of amberIds) {
+    const aTags = tagsByAmber.get(amberId) || new Set<string>()
+    const slugs: string[] = []
+    for (const { zone, matchSet } of zoneMatchers) {
+      const ov = overrides.get(`${zone.id}:${amberId}`)
+      if (ov === 'include') {
+        slugs.push(zone.slug)
+      } else if (ov !== 'exclude') {
+        for (const t of aTags) {
+          if (matchSet.has(t)) {
+            slugs.push(zone.slug)
+            break
+          }
+        }
+      }
+    }
+    result.set(amberId, slugs)
+  }
+  return result
+}
+
+export async function syncAmberZoneSlugs(
+  env: ApiEnv,
+  amberId: string,
+  desiredSlugsRaw: unknown,
+  amberTags: string[],
+  actor: UserRecord
+): Promise<string[]> {
+  if (!Array.isArray(desiredSlugsRaw)) {
+    const map = await resolveAmberZoneMemberships(env, [amberId])
+    return map.get(amberId) || []
+  }
+  const desiredSet = new Set(
+    desiredSlugsRaw
+      .map((s) => String(s ?? '').trim().toLowerCase())
+      .filter((s) => /^[a-z0-9-]{2,32}$/.test(s))
+  )
+  const isStaff = actor.role === 'admin' || actor.role === 'superadmin'
+  const [zonesRes, curRes] = await Promise.all([
+    env.DB.prepare(`SELECT * FROM zones WHERE status = 'active' LIMIT 50`).all<ZoneRow>(),
+    env.DB.prepare(
+      `SELECT az.zone_id, az.mode, az.is_pinned, u.role AS adder_role
+         FROM amber_zones az
+         LEFT JOIN users u ON u.id = az.added_by
+        WHERE az.amber_id = ?1`
+    )
+      .bind(amberId)
+      .all<{ zone_id: string; mode: 'include' | 'exclude'; is_pinned: number; adder_role: string | null }>(),
+  ])
+
+  const curByZone = new Map(curRes.results.map((r) => [r.zone_id, r]))
+  const tagLowerSet = new Set(amberTags.map((t) => t.toLowerCase()))
+  const stmts: D1PreparedStatement[] = []
+  const now = nowSeconds()
+
+  for (const z of zonesRes.results) {
+    const want = desiredSet.has(z.slug)
+    const cur = curByZone.get(z.id)
+    const matchSet = new Set(effectiveZoneMatchTags(z))
+    let autoMatched = false
+    for (const t of tagLowerSet) {
+      if (matchSet.has(t)) {
+        autoMatched = true
+        break
+      }
+    }
+    const blockedByStaff =
+      cur?.mode === 'exclude' && (cur.adder_role === 'admin' || cur.adder_role === 'superadmin')
+
+    if (want) {
+      if (!isStaff && blockedByStaff) continue
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO amber_zones(zone_id, amber_id, mode, is_pinned, added_by, created_at)
+           VALUES(?1, ?2, 'include', ?3, ?4, ?5)
+           ON CONFLICT(zone_id, amber_id) DO UPDATE SET mode = 'include', added_by = excluded.added_by`
+        ).bind(z.id, amberId, cur?.mode === 'include' ? cur.is_pinned : 0, actor.id, now)
+      )
+    } else if (autoMatched) {
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO amber_zones(zone_id, amber_id, mode, is_pinned, added_by, created_at)
+           VALUES(?1, ?2, 'exclude', 0, ?3, ?4)
+           ON CONFLICT(zone_id, amber_id) DO UPDATE SET mode = 'exclude', is_pinned = 0, added_by = excluded.added_by`
+        ).bind(z.id, amberId, actor.id, now)
+      )
+    } else if (cur) {
+      stmts.push(
+        env.DB.prepare('DELETE FROM amber_zones WHERE zone_id = ?1 AND amber_id = ?2').bind(
+          z.id,
+          amberId
+        )
+      )
+    }
+  }
+
+  if (stmts.length) await env.DB.batch(stmts)
+  const map = await resolveAmberZoneMemberships(env, [amberId])
+  return map.get(amberId) || []
 }
 
 export async function getActiveZoneBySlug(env: ApiEnv, slug: string): Promise<ZoneRow | null> {
@@ -240,9 +479,15 @@ export async function handlePublicZoneRoutes(
         ]
       : rows.results
 
-    const counts = await Promise.all(ordered.map((z) => countZoneAmbers(env, z)))
+    const enriched = await Promise.all(ordered.map((z) => enrichZoneDisplay(env, z, false)))
     const items = ordered.map((z, i) => ({
-      ...formatZonePublic(z, env.MEDIA_PUBLIC_BASE, counts[i]),
+      ...formatZonePublic(
+        z,
+        env.MEDIA_PUBLIC_BASE,
+        enriched[i].count,
+        enriched[i].fallbackPosterKey,
+        enriched[i].discoveredSubTags
+      ),
       linkedToCategory: Boolean(category && z.base_category === category),
     }))
     const res = json({ items })
@@ -260,8 +505,16 @@ export async function handlePublicZoneRoutes(
     const slug = singleMatch[1].toLowerCase()
     const zone = await getActiveZoneBySlug(env, slug)
     if (!zone) throw new HttpError(404, '该专题分区不存在或未开放。', 'NOT_FOUND')
-    const count = await countZoneAmbers(env, zone)
-    const res = json({ item: formatZonePublic(zone, env.MEDIA_PUBLIC_BASE, count) })
+    const info = await enrichZoneDisplay(env, zone, true)
+    const res = json({
+      item: formatZonePublic(
+        zone,
+        env.MEDIA_PUBLIC_BASE,
+        info.count,
+        info.fallbackPosterKey,
+        info.discoveredSubTags
+      ),
+    })
     res.headers.set('Cache-Control', 'public, max-age=30')
     return res
   }
@@ -274,16 +527,20 @@ export async function handleConsoleZoneRoutes(
   env: ApiEnv,
   subPath: string,
   admin: UserRecord,
+  actorIsSuper: boolean,
   requireSudo: () => Promise<void>,
   ctx?: ExecutionContext
 ): Promise<Response> {
-  // 1. GET /api/zones — list all zones for superadmin console
+  // 1. GET /api/zones — list zones (admins see active zones for curation; superadmin sees all)
   if (subPath === '/api/zones' && request.method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT * FROM zones ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, sort_order ASC, updated_at DESC LIMIT 100`
-    ).all<ZoneRow>()
-    const counts = await Promise.all(rows.results.map((z) => countZoneAmbers(env, z)))
-    const items = rows.results.map((z, i) => formatZonePublic(z, env.MEDIA_PUBLIC_BASE, counts[i]))
+    const sql = actorIsSuper
+      ? `SELECT * FROM zones ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, sort_order ASC, updated_at DESC LIMIT 100`
+      : `SELECT * FROM zones WHERE status = 'active' ORDER BY sort_order ASC, updated_at DESC LIMIT 100`
+    const rows = await env.DB.prepare(sql).all<ZoneRow>()
+    const enriched = await Promise.all(rows.results.map((z) => enrichZoneDisplay(env, z, false)))
+    const items = rows.results.map((z, i) =>
+      formatZonePublic(z, env.MEDIA_PUBLIC_BASE, enriched[i].count, enriched[i].fallbackPosterKey)
+    )
     return json({ items })
   }
 
@@ -660,9 +917,12 @@ export async function handleConsoleZoneRoutes(
     return json({ ok: true, item: formatZonePublic(updated, env.MEDIA_PUBLIC_BASE, cnt) })
   }
 
-  // 5. GET /api/zones/:id/revisions — immutable version history
+  // 5. GET /api/zones/:id/revisions — immutable version history (superadmin only)
   const revMatch = /^\/api\/zones\/([a-zA-Z0-9_-]{8,32})\/revisions$/.exec(subPath)
   if (revMatch && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可查看专题版本历史。', 'SUPERADMIN_REQUIRED')
+    }
     const zoneId = revMatch[1]
     const rows = await env.DB.prepare(
       `SELECT r.id, r.rev_no, r.action, r.snapshot_json, r.prev_snapshot_json, r.summary,
@@ -809,10 +1069,9 @@ export async function handleConsoleZoneRoutes(
     return json({ ok: true, item: formatZonePublic(restored, env.MEDIA_PUBLIC_BASE, cnt) })
   }
 
-  // 7. POST /api/zones/:id/ambers — manually include / exclude / pin an amber in a zone
+  // 7. POST /api/zones/:id/ambers — staff (admin or superadmin) manually include / exclude / pin an amber in a zone
   const zoneAmberPost = /^\/api\/zones\/([a-zA-Z0-9_-]{8,32})\/ambers$/.exec(subPath)
   if (zoneAmberPost && request.method === 'POST') {
-    await requireSudo()
     const zoneId = zoneAmberPost[1]
     const body = await readJson(request)
     const amberId = String(body.amberId || '').trim()
@@ -845,12 +1104,11 @@ export async function handleConsoleZoneRoutes(
     return json({ ok: true, zoneId, amberId, mode, isPinned: Boolean(isPinned) })
   }
 
-  // 8. DELETE /api/zones/:id/ambers/:amberId — clear manual override
+  // 8. DELETE /api/zones/:id/ambers/:amberId — staff clear manual override
   const zoneAmberDel = /^\/api\/zones\/([a-zA-Z0-9_-]{8,32})\/ambers\/([a-zA-Z0-9_-]{8,32})$/.exec(
     subPath
   )
   if (zoneAmberDel && request.method === 'DELETE') {
-    await requireSudo()
     const [, zoneId, amberId] = zoneAmberDel
     await env.DB.prepare('DELETE FROM amber_zones WHERE zone_id = ?1 AND amber_id = ?2')
       .bind(zoneId, amberId)

@@ -1,5 +1,5 @@
 import type { ApiEnv } from './types'
-import { getActiveZoneBySlug, parseStringArray } from './zones'
+import { buildZoneFilterClause, getActiveZoneBySlug, parseStringArray } from './zones'
 
 const CATEGORY_LABELS: Record<string, string> = {
   anime: '番剧',
@@ -436,26 +436,18 @@ export async function handleZoneSharePage(
     )
   }
 
-  const matchTags = parseStringArray(zone.match_tags_json, 16, 16)
   const subTags = parseStringArray(zone.sub_tags_json, 16, 12)
-  const whereBinds: Array<string | number> = [zone.id]
-  let filterSql = `EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ?1 AND az.amber_id = a.id AND az.mode = 'include')`
-  if (matchTags.length > 0) {
-    const ph = matchTags
-      .map((t) => {
-        whereBinds.push(t)
-        return `?${whereBinds.length}`
-      })
-      .join(', ')
-    filterSql = `(${filterSql} OR (EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag IN (${ph})) AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ?1 AND ex.amber_id = a.id AND ex.mode = 'exclude')))`
-  }
+  const whereBinds: Array<string | number> = []
+  const filterSql = buildZoneFilterClause(zone, whereBinds)
+  whereBinds.push(zone.id)
+  const pinBindIdx = whereBinds.length
 
   const rows = await env.DB.prepare(
     `SELECT a.id, a.title, a.caption, a.public_poster_key, a.width, a.height, a.like_count,
             u.display_name AS author_name
        FROM ambers a JOIN users u ON u.id = a.author_id
       WHERE a.status = 'approved' AND a.public_poster_key IS NOT NULL AND ${filterSql}
-      ORDER BY COALESCE((SELECT azp.is_pinned FROM amber_zones azp WHERE azp.zone_id = ?1 AND azp.amber_id = a.id AND azp.mode = 'include'), 0) DESC,
+      ORDER BY COALESCE((SELECT azp.is_pinned FROM amber_zones azp WHERE azp.zone_id = ?${pinBindIdx} AND azp.amber_id = a.id AND azp.mode = 'include'), 0) DESC,
                a.hot_score DESC, a.like_count DESC, a.approved_at DESC
       LIMIT 24`
   )

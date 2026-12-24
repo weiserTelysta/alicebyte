@@ -119,19 +119,23 @@
         <input type="hidden" name="id" />
         <label>
           <span data-i18n="fieldTitle">标题</span>
-          <input type="text" name="title" required maxlength="60" />
+          <input type="text" name="title" required maxlength="60" autofocus />
         </label>
         <label>
-          <span data-i18n="fieldCategory">分区</span>
+          <span data-i18n="fieldCategory">主分类</span>
           <select name="category" id="edit-category-select"></select>
         </label>
+        <div class="field-block" id="edit-zones-wrap" hidden>
+          <span class="field-caption" data-i18n="fieldZones">专题分区（点选加入或移出）</span>
+          <div class="chip-picker" id="edit-zones-chips"></div>
+        </div>
         <label>
           <span data-i18n="fieldTags">标签（空格或逗号分隔，最多 10 个）</span>
-          <input type="text" name="tags" placeholder="街霸6 名场面" />
+          <input type="text" name="tags" placeholder="添加标签" />
         </label>
         <label>
           <span data-i18n="fieldCaption">推荐词（选填，最多 120 字）</span>
-          <textarea name="caption" rows="3" maxlength="120"></textarea>
+          <textarea name="caption" rows="2" maxlength="120"></textarea>
         </label>
         <p class="err" id="edit-amber-error"></p>
         <div class="actions" style="justify-content:flex-end">
@@ -141,79 +145,88 @@
       </form>
     </dialog>
 
-    <dialog id="zone-dialog" class="edit-dialog wide-dialog">
+    <dialog id="zone-dialog" class="edit-dialog compact-zone-dialog">
       <form id="zone-form" class="stack">
         <div class="edit-dialog-head">
-          <strong id="zone-dialog-title">新建专题分区</strong>
+          <strong id="zone-dialog-title">新建专题</strong>
           <button type="button" id="zone-dialog-close" class="icon-close" aria-label="关闭">×</button>
         </div>
         <input type="hidden" name="id" />
         <div class="form-grid-2">
           <label>
-            <span>专题标识（Slug，2–32 位英文/数字/连字符）</span>
-            <input type="text" name="slug" required pattern="[a-z0-9][a-z0-9-]{0,30}[a-z0-9]" placeholder="sf6" />
+            <span>专题名称</span>
+            <input type="text" name="nameZh" required maxlength="24" placeholder="输入专题名称" autofocus />
           </label>
           <label>
-            <span>中文名称</span>
-            <input type="text" name="nameZh" required maxlength="24" placeholder="街霸 6" />
+            <span>网址标识</span>
+            <input type="text" name="slug" required pattern="[a-z0-9][a-z0-9-]{0,30}[a-z0-9]" placeholder="简短英文或数字" />
           </label>
           <label>
-            <span>英文名称（选填）</span>
-            <input type="text" name="nameEn" maxlength="36" placeholder="Street Fighter 6" />
-          </label>
-          <label>
-            <span>日文名称（选填）</span>
-            <input type="text" name="nameJa" maxlength="24" placeholder="スト6" />
-          </label>
-          <label>
-            <span>联动 B 站主分区</span>
+            <span>联动主分类</span>
             <select name="baseCategory" id="zone-basecat-select"></select>
           </label>
           <label>
-            <span>强调色（6 位 HEX，留空沿用主题色）</span>
-            <input type="text" name="accentHex" maxlength="7" placeholder="#566fe0" />
-          </label>
-          <label>
-            <span>排序权重（越小越靠前）</span>
-            <input type="number" name="sortOrder" min="0" max="9999" value="100" />
-          </label>
-          <label>
-            <span>状态</span>
+            <span>开放状态</span>
             <select name="status">
-              <option value="active">已开放（active）</option>
-              <option value="draft">草稿（draft）</option>
-              <option value="archived">已归档（archived）</option>
+              <option value="active">公开展示</option>
+              <option value="draft">暂存草稿</option>
+              <option value="archived">归档隐藏</option>
             </select>
           </label>
         </div>
         <label>
-          <span>一句话副标题</span>
-          <input type="text" name="taglineZh" maxlength="80" placeholder="格斗名场面、立回读秒与高光反杀" />
+          <span>一句话简介（选填）</span>
+          <input type="text" name="taglineZh" maxlength="80" placeholder="简短说明收录主题" />
         </label>
         <label>
-          <span>专题公告（显示在专题顶部提示条，选填）</span>
-          <input type="text" name="noticeZh" maxlength="240" placeholder="欢迎带 #街霸6 标签投稿，精选对局将置顶展示" />
+          <span>补充聚合标签（选填，默认自动收录同名标签）</span>
+          <input type="text" name="matchTags" placeholder="空格分隔多个别名标签" />
         </label>
-        <label>
-          <span>自动聚合标签（空格或逗号分隔，命中任意标签自动收录）</span>
-          <input type="text" name="matchTags" placeholder="街霸6 SF6 梅原大吾 Punk" />
-        </label>
-        <label>
-          <span>专题内子筛选标签（空格或逗号分隔，最多 12 个）</span>
-          <input type="text" name="subTags" placeholder="立回 绿冲 翻盘 比赛 教学" />
-        </label>
-        <label>
-          <span>SEO 简介（选填，最多 400 字）</span>
-          <textarea name="descriptionZh" rows="2" maxlength="400"></textarea>
-        </label>
-        <label class="inline-check">
-          <input type="checkbox" name="isFeatured" checked />
-          <span>展示在陈列页顶部专题卡轨（Featured）</span>
-        </label>
-        <label id="zone-summary-wrap" hidden>
-          <span>本次变更备注（写入不可变版本快照）</span>
-          <input type="text" name="summary" maxlength="120" placeholder="例如：补充比赛标签与公告" />
-        </label>
+
+        <details class="adv-details" id="zone-adv-details">
+          <summary>更多选填项（公告、子标签、多语言、排序）</summary>
+          <div class="stack" style="margin-top:10px">
+            <label>
+              <span>专题提示条</span>
+              <input type="text" name="noticeZh" maxlength="240" placeholder="展示在专题标题下方的简短说明" />
+            </label>
+            <label>
+              <span>专题内子筛选标签（留空将自动提取热门标签）</span>
+              <input type="text" name="subTags" placeholder="空格分隔，最多 12 个" />
+            </label>
+            <div class="form-grid-2">
+              <label>
+                <span>英文名称</span>
+                <input type="text" name="nameEn" maxlength="36" />
+              </label>
+              <label>
+                <span>日文名称</span>
+                <input type="text" name="nameJa" maxlength="24" />
+              </label>
+              <label>
+                <span>排序权重（越小越靠前）</span>
+                <input type="number" name="sortOrder" min="0" max="9999" value="100" />
+              </label>
+              <label>
+                <span>强调色（如 #566fe0）</span>
+                <input type="text" name="accentHex" maxlength="7" />
+              </label>
+            </div>
+            <label>
+              <span>搜索引擎摘要（最多 400 字）</span>
+              <textarea name="descriptionZh" rows="2" maxlength="400"></textarea>
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" name="isFeatured" checked />
+              <span>展示在陈列页下方专题区</span>
+            </label>
+            <label id="zone-summary-wrap" hidden>
+              <span>版本备注</span>
+              <input type="text" name="summary" maxlength="120" placeholder="选填，便于日后回滚核对" />
+            </label>
+          </div>
+        </details>
+
         <p class="err" id="zone-form-error"></p>
         <div class="actions" style="justify-content:flex-end">
           <button type="button" class="btn" id="zone-dialog-cancel">取消</button>
@@ -222,13 +235,24 @@
       </form>
     </dialog>
 
+    <dialog id="zone-ambers-dialog" class="edit-dialog wide-dialog">
+      <div class="stack">
+        <div class="edit-dialog-head">
+          <strong id="zone-ambers-title">编排专题作品</strong>
+          <button type="button" id="zone-ambers-close" class="icon-close" aria-label="关闭">×</button>
+        </div>
+        <input type="search" id="zone-ambers-search" placeholder="筛选作品标题或 BV 号…" />
+        <div id="zone-ambers-list" class="zone-ambers-list"></div>
+      </div>
+    </dialog>
+
     <dialog id="zone-revisions-dialog" class="edit-dialog wide-dialog">
       <div class="stack">
         <div class="edit-dialog-head">
           <strong id="zone-rev-title">专题版本历史与一键回滚</strong>
           <button type="button" id="zone-rev-close" class="icon-close" aria-label="关闭">×</button>
         </div>
-        <p class="muted" style="margin:0">每次创建、更新或回滚均会生成不可变快照；回滚操作会新建更高版本号，不丢失任何历史记录。</p>
+        <p class="muted" style="margin:0">每次修改或回滚均会生成不可变快照，不丢失任何历史记录。</p>
         <div id="zone-rev-list" class="stack" style="max-height:60vh;overflow-y:auto"></div>
       </div>
     </dialog>
@@ -236,13 +260,13 @@
     <dialog id="sudo-dialog" class="edit-dialog">
       <form id="sudo-form" class="stack">
         <div class="edit-dialog-head">
-          <strong>高危操作二次确认（Sudo）</strong>
+          <strong>高危操作二次确认</strong>
           <button type="button" id="sudo-dialog-close" class="icon-close" aria-label="关闭">×</button>
         </div>
         <p class="muted" id="sudo-hint" style="margin:0">请完成身份复核，验证通过后 5 分钟内无需重复确认。</p>
         <label id="sudo-password-wrap">
           <span>当前登录密码</span>
-          <input type="password" name="password" autocomplete="current-password" />
+          <input type="password" name="password" autocomplete="current-password" autofocus />
         </label>
         <label id="sudo-code-wrap" hidden>
           <span>6 位动态验证码（TOTP）或恢复码</span>

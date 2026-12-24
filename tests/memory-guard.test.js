@@ -29,10 +29,40 @@ test('Memory soft guardrail flags heavy 720p@20fps long clips without blocking s
   assert.equal(mediumMobile.risk, 'high')
 })
 
-test('Safer upload preset steps down progressively for >8MB GIFs', () => {
+test('Safer upload preset steps down progressively for >8MB GIFs and never plateaus above floor', () => {
   assert.equal(pickSaferUploadPreset('hd', COMMUNITY_MAX_GIF_BYTES + 1000).id, 'amber')
   assert.equal(pickSaferUploadPreset('amber', COMMUNITY_MAX_GIF_BYTES + 1000).id, 'meme')
   assert.equal(pickSaferUploadPreset('meme', COMMUNITY_MAX_GIF_BYTES + 1000).id, 'custom')
+
+  // Simulate a stubborn high-entropy fighting-game clip that stays > 8 MB across multiple passes:
+  // every single pass MUST strictly decrease width, fps, or maxColors until reaching the 160px/5fps/48-color floor.
+  let state = {
+    currentPresetId: 'custom',
+    currentWidth: 384,
+    currentFps: 8,
+    currentMaxColors: 128,
+    currentBayerScale: 4,
+    currentBytes: 9.6 * 1024 * 1024,
+  }
+  for (let step = 0; step < 5; step++) {
+    const next = pickSaferUploadPreset(state)
+    const shrunk =
+      next.width < state.currentWidth ||
+      next.fps < state.currentFps ||
+      next.maxColors < state.currentMaxColors ||
+      next.bayerScale > state.currentBayerScale
+    assert.ok(shrunk || next.atFloor, `Compression plateaued on step ${step}`)
+    state = {
+      currentPresetId: next.id,
+      currentWidth: next.width,
+      currentFps: next.fps,
+      currentMaxColors: next.maxColors,
+      currentBayerScale: next.bayerScale,
+      currentBytes: 8.8 * 1024 * 1024,
+    }
+    if (next.atFloor) break
+  }
+  assert.ok(state.currentWidth < 384)
 })
 
 test('iPadOS desktop user agents are treated as mobile', () => {

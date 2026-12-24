@@ -316,7 +316,36 @@ a {
 .immersive-utilities {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+.immersive-utilities .language-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 560;
+  padding: 0 9px;
+}
+.immersive-utilities .language-trigger .icon:not(.chevron) {
+  width: 17px;
+  height: 17px;
+}
+.immersive-utilities #languages a {
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .immersive-utilities {
+    gap: 4px;
+  }
+  .immersive-utilities .language-trigger {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .immersive-utilities .language-trigger span,
+  .immersive-utilities .language-trigger .chevron {
+    display: none;
+  }
 }
 .immersive-utilities #theme {
   display: grid;
@@ -627,6 +656,27 @@ a {
   .navbar-immersive-split .brand .original,
   .navbar-immersive-split .brand .reverse {
     display: none;
+  }
+}
+@media (max-width: 380px) {
+  .navbar-immersive-split {
+    gap: 4px;
+  }
+  .immersive-utilities {
+    gap: 2px;
+  }
+  .immersive-utilities .language-trigger,
+  .immersive-utilities #theme {
+    width: 28px;
+    height: 28px;
+  }
+  .immersive-switch a {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .top-login-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
   }
 }
 @media (max-width: 600px) {

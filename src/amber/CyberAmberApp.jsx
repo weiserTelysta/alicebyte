@@ -9,6 +9,8 @@ import { PluginGuideModal } from './PluginGuideModal'
 import { fetchMediaRange, getPlayInfo, getVideoMeta, pingBridge, resolveB23 } from './engine/bridgeClient'
 import { encodeClipToGif, terminateEncoder } from './engine/gifEncoder'
 import {
+  COMMUNITY_MAX_GIF_BYTES,
+  COMPACT_SHARE_GIF_BYTES,
   LONG_CLIP_HINT_SECONDS,
   PRESETS,
   estimateEncodeLoad,
@@ -145,17 +147,21 @@ export function CyberAmberApp({ locale }) {
       },
     })
 
-    setNextResult({
+    const nextResult = {
       gifBlob: encoded.gifBlob,
       posterBlob: encoded.posterBlob,
       bytes: encoded.gifBytes.byteLength,
       width: encoded.width,
       height: encoded.height,
       fps: preset.fps,
+      maxColors: preset.maxColors || 256,
+      bayerScale: preset.bayerScale || 3,
       preset: preset.id,
       multiThread: encoded.multiThread,
       sourceMeta,
-    })
+    }
+    setNextResult(nextResult)
+    return nextResult
   }
 
   async function executeBilibiliFlow(chosenPreset, bypassMemoryGuard = false) {
@@ -212,6 +218,18 @@ export function CyberAmberApp({ locale }) {
       }
 
       const meta = await getVideoMeta(bvid, { signal: controller.signal })
+      if (!meta.tid && !meta.tname) {
+        try {
+          const fb = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`, {
+            signal: controller.signal,
+          })
+          if (fb.ok) {
+            const fbData = await fb.json()
+            meta.tid = Number(fbData.tid) || 0
+            meta.tname = fbData.tname || ''
+          }
+        } catch {}
+      }
       setVideoMeta(meta)
       const pages = Array.isArray(meta.pages) ? meta.pages : []
       const targetPart =
@@ -410,7 +428,7 @@ export function CyberAmberApp({ locale }) {
     setProgress(12)
     try {
       const preset = presetOverride || PRESETS[presetId] || PRESETS.amber
-      await runEncodePipeline({
+      return await runEncodePipeline({
         mediaBytes: clipBuffer.bytes,
         trimOffsetSec,
         durationSec,
@@ -422,6 +440,54 @@ export function CyberAmberApp({ locale }) {
         },
         signal: controller.signal,
       })
+    } catch (err) {
+      if (err?.name !== 'AbortError') setErrorText(err?.message || '重新压制失败。')
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleAdaptiveCompress(limitBytes) {
+    if (!result || !clipBuffer?.bytes) return
+    setErrorText('')
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setBusy(true)
+    setProgress(10)
+    try {
+      let cur = result
+      // Up to 2 closed-loop passes so a single click reliably converges below 8 MB (or 2 MB)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const nextPreset =
+          limitBytes === COMMUNITY_MAX_GIF_BYTES
+            ? pickSaferUploadPreset({
+                currentPresetId: cur.preset,
+                currentWidth: cur.width,
+                currentFps: cur.fps,
+                currentMaxColors: cur.maxColors || 256,
+                currentBayerScale: cur.bayerScale || 3,
+                currentBytes: cur.bytes,
+              })
+            : pickCompactSharePreset({
+                currentWidth: cur.width,
+                currentFps: cur.fps,
+                currentMaxColors: cur.maxColors || 256,
+                currentBayerScale: cur.bayerScale || 3,
+                currentBytes: cur.bytes,
+              })
+
+        cur = await runEncodePipeline({
+          mediaBytes: clipBuffer.bytes,
+          trimOffsetSec: clipBuffer.trimOffsetSec,
+          durationSec: clipBuffer.clipDurationSec,
+          preset: nextPreset,
+          sourceMeta: clipBuffer.sourceMeta,
+          signal: controller.signal,
+        })
+        if (cur.bytes <= limitBytes || nextPreset.atFloor) break
+      }
     } catch (err) {
       if (err?.name !== 'AbortError') setErrorText(err?.message || '重新压制失败。')
     } finally {
@@ -647,28 +713,8 @@ export function CyberAmberApp({ locale }) {
           onDownload={handleDownload}
           onReencode={(opts) => handleReencodeInPlace(opts)}
           onRequestUpload={() => result && setUploadTriggerResult(result)}
-          onCompressForUpload={() => {
-            if (!result || !clipBuffer) return
-            const safer = pickSaferUploadPreset(result.preset, result.bytes)
-            handleReencodeInPlace({
-              trimOffsetSec: clipBuffer.trimOffsetSec,
-              durationSec: clipBuffer.clipDurationSec,
-              presetOverride: safer,
-            })
-          }}
-          onCompressCompact={() => {
-            if (!result || !clipBuffer) return
-            const compact = pickCompactSharePreset({
-              currentWidth: result.width,
-              currentFps: result.fps,
-              currentBytes: result.bytes,
-            })
-            handleReencodeInPlace({
-              trimOffsetSec: clipBuffer.trimOffsetSec,
-              durationSec: clipBuffer.clipDurationSec,
-              presetOverride: compact,
-            })
-          }}
+          onCompressForUpload={() => handleAdaptiveCompress(COMMUNITY_MAX_GIF_BYTES)}
+          onCompressCompact={() => handleAdaptiveCompress(COMPACT_SHARE_GIF_BYTES)}
         />
 
         <CommunityGallery

@@ -183,17 +183,28 @@ export function CommunityGallery({
   const [authMsg, setAuthMsg] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [codeSent, setCodeSent] = useState(false)
+  const [codeCooldown, setCodeCooldown] = useState(0)
 
   // Upload form state
   const [uploadTitle, setUploadTitle] = useState('')
   const [uploadCategory, setUploadCategory] = useState('other')
-  const [uploadZoneSlug, setUploadZoneSlug] = useState('')
+  const [uploadZoneSlugs, setUploadZoneSlugs] = useState([])
   const [autoDetectedTname, setAutoDetectedTname] = useState('')
   const [uploadCaption, setUploadCaption] = useState('')
   const [uploadTagInput, setUploadTagInput] = useState('')
   const [uploadTags, setUploadTags] = useState([])
   const [uploadMsg, setUploadMsg] = useState('')
   const [uploadBusy, setUploadBusy] = useState(false)
+
+  // Inline author / staff edit modal state
+  const [editingItem, setEditingItem] = useState(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editCategory, setEditCategory] = useState('other')
+  const [editZoneSlugs, setEditZoneSlugs] = useState([])
+  const [editTagsInput, setEditTagsInput] = useState('')
+  const [editCaption, setEditCaption] = useState('')
+  const [editBusy, setEditBusy] = useState(false)
+  const [editMsg, setEditMsg] = useState('')
 
   // Report form state
   const [reportReason, setReportReason] = useState('copyright')
@@ -354,8 +365,7 @@ export function CommunityGallery({
   }, [isPreview, sort, period, tag, activeZoneSlug, activeHashtag, searchQuery, page])
 
   const loadZones = useCallback(async () => {
-    if (isPreview) return
-    const key = tag || ''
+    const key = !isPreview && tag ? tag : ''
     const cached = swrCache.zones.get(key)
     if (cached && Date.now() - cached.at < SWR_TTL_MS) {
       setZones(cached.items)
@@ -380,11 +390,6 @@ export function CommunityGallery({
       if (!activeZoneSlug) setActiveZone(null)
       return
     }
-    const found = zones.find((z) => z.slug === activeZoneSlug)
-    if (found) {
-      setActiveZone(found)
-      return
-    }
     let cancelled = false
     fetch(`/api/zones/${encodeURIComponent(activeZoneSlug)}`, { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
@@ -400,7 +405,7 @@ export function CommunityGallery({
     return () => {
       cancelled = true
     }
-  }, [isPreview, activeZoneSlug, zones])
+  }, [isPreview, activeZoneSlug])
 
   const loadHotTags = useCallback(async () => {
     try {
@@ -805,6 +810,14 @@ export function CommunityGallery({
   }, [loadFeed])
 
   useEffect(() => {
+    if (codeCooldown <= 0) return
+    const timer = setInterval(() => {
+      setCodeCooldown((s) => (s <= 1 ? 0 : s - 1))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [codeCooldown])
+
+  useEffect(() => {
     if (!uploadTriggerResult) return
     if (!user) {
       setAuthTab('login')
@@ -812,21 +825,37 @@ export function CommunityGallery({
     } else {
       const meta = uploadTriggerResult.sourceMeta || {}
       const mapped = mapBiliCategory(meta.tid, meta.tname)
-      const presetCategory = defaultSubmissionContext?.category || mapped
+      const ctxZoneSlug = defaultSubmissionContext?.zoneSlug || ''
+      const ctxZone = ctxZoneSlug ? zones.find((z) => z.slug === ctxZoneSlug) : null
+      const titleLower = String(meta.title || '').toLowerCase()
+      const autoMatchedZones = ctxZoneSlug
+        ? [ctxZoneSlug]
+        : zones
+            .filter((z) =>
+              (z.effectiveMatchTags || [z.nameZh, z.slug]).some(
+                (tok) => tok && tok.length >= 2 && titleLower.includes(String(tok).toLowerCase())
+              )
+            )
+            .map((z) => z.slug)
+      const firstMatchedZone = ctxZone || zones.find((z) => autoMatchedZones.includes(z.slug))
+      const presetCategory =
+        defaultSubmissionContext?.category ||
+        (mapped !== 'other' ? mapped : firstMatchedZone?.baseCategory || 'other')
       const validIds = new Set(copy.tags.map((x) => x.id))
       setUploadTitle(meta.title?.slice(0, 56) || '')
       setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
       setAutoDetectedTname(
         !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
       )
-      setUploadZoneSlug(defaultSubmissionContext?.zoneSlug || '')
+      setUploadZoneSlugs(autoMatchedZones)
       setUploadCaption('')
       setUploadTagInput('')
-      setUploadTags(defaultSubmissionContext?.tag ? [defaultSubmissionContext.tag.slice(0, 16)] : [])
+      const initTag = defaultSubmissionContext?.tag || (ctxZone ? ctxZone.nameZh.replace(/\s+/g, '') : '')
+      setUploadTags(initTag ? [initTag.slice(0, 16)] : [])
       setUploadMsg('')
       setUploadOpen(true)
     }
-  }, [uploadTriggerResult, user, defaultSubmissionContext, copy.tags])
+  }, [uploadTriggerResult, user, defaultSubmissionContext, copy.tags, zones])
 
   // IntersectionObserver for exposure-debiased impression batching
   const flushImpressions = useCallback(() => {
@@ -920,7 +949,15 @@ export function CommunityGallery({
   }
 
   async function handleSendCode() {
-    setAuthBusy(true)
+    if (codeCooldown > 0) return
+    const cleanEmail = email.trim()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthMsg(ui.invalidEmailMsg)
+      return
+    }
+    // Optimistically start 60s countdown immediately on click (zero network delay)
+    setCodeCooldown(60)
+    setCodeSent(true)
     setAuthMsg('')
     try {
       const res = await fetch('/api/auth/code', {
@@ -928,19 +965,17 @@ export function CommunityGallery({
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
-          email,
+          email: cleanEmail,
           purpose: authTab === 'reset' ? 'reset' : 'register',
           turnstileToken: authTsToken,
         }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '发送失败')
-      setCodeSent(true)
       setAuthMsg(ui.codeSentMsg)
     } catch (err) {
+      setCodeCooldown(0)
       setAuthMsg(err.message)
-    } finally {
-      setAuthBusy(false)
     }
   }
 
@@ -1087,7 +1122,9 @@ export function CommunityGallery({
       const form = new FormData()
       form.append('title', uploadTitle.trim())
       form.append('category', uploadCategory)
-      if (uploadZoneSlug) form.append('zoneSlug', uploadZoneSlug)
+      if (uploadZoneSlugs.length > 0) {
+        form.append('zoneSlugs', JSON.stringify(uploadZoneSlugs))
+      }
       if (uploadCaption.trim()) form.append('caption', uploadCaption.trim())
       form.append('tags', JSON.stringify(finalTags))
       form.append('bvid', uploadTriggerResult.sourceMeta.bvid)
@@ -1118,6 +1155,69 @@ export function CommunityGallery({
       setUploadMsg(err.message)
     } finally {
       setUploadBusy(false)
+    }
+  }
+
+  function openEditModal(target) {
+    if (!target) return
+    setEditingItem(target)
+    setEditTitle(target.title || '')
+    setEditCategory(target.category || 'other')
+    setEditZoneSlugs(Array.isArray(target.zoneSlugs) ? [...target.zoneSlugs] : [])
+    setEditTagsInput(Array.isArray(target.tags) ? target.tags.join(' ') : '')
+    setEditCaption(target.caption || '')
+    setEditMsg('')
+  }
+
+  async function handleInlineEditSubmit(e) {
+    e.preventDefault()
+    if (!editingItem?.id) return
+    setEditBusy(true)
+    setEditMsg('')
+    try {
+      const nextTags = editTagsInput
+        .split(/[\s,，#]+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 10)
+      const res = await fetch(`/api/amber/${encodeURIComponent(editingItem.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          category: editCategory,
+          caption: editCaption.trim(),
+          tags: nextTags,
+          zoneSlugs: editZoneSlugs,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '保存失败')
+      const updated = data.item
+      const patchFn = (x) =>
+        x.id === editingItem.id
+          ? {
+              ...x,
+              title: updated.title,
+              category: updated.category,
+              caption: updated.caption,
+              tags: updated.tags,
+              zoneSlugs: updated.zoneSlugs || [],
+            }
+          : x
+      setItems((prev) => prev.map(patchFn))
+      setDetailItem((cur) => (cur ? patchFn(cur) : cur))
+      swrCache.feeds.clear()
+      swrCache.zones.clear()
+      setEditingItem(null)
+      loadFeed()
+      loadZones()
+      loadHotTags()
+    } catch (err) {
+      setEditMsg(err.message)
+    } finally {
+      setEditBusy(false)
     }
   }
 
@@ -1295,7 +1395,7 @@ export function CommunityGallery({
 
       {!isPreview && activeZoneSlug && activeZone ? (
         <div
-          className="zone-hero"
+          className="zone-open-head"
           style={activeZone.accentHex ? { '--zone-accent': activeZone.accentHex } : undefined}
         >
           <div className="zone-crumb-row">
@@ -1320,24 +1420,16 @@ export function CommunityGallery({
                 ) : null
               })()}
           </div>
-          <div className="zone-hero-main">
-            <div className="zone-hero-identity">
-              {activeZone.coverUrl && (
-                <img
-                  src={activeZone.coverUrl}
-                  alt={localizedZoneName(activeZone)}
-                  className="zone-hero-cover"
-                  crossOrigin="anonymous"
-                />
+          <div className="community-head">
+            <div className="zone-title-stack">
+              <h1 id="community-heading">{localizedZoneName(activeZone)}</h1>
+              {(activeZone.noticeZh || localizedZoneTagline(activeZone)) && (
+                <p className="zone-inline-note">
+                  {activeZone.noticeZh || localizedZoneTagline(activeZone)}
+                </p>
               )}
-              <div className="zone-hero-text">
-                <h1 id="community-heading">{localizedZoneName(activeZone)}</h1>
-                {localizedZoneTagline(activeZone) && (
-                  <p className="zone-hero-tagline">{localizedZoneTagline(activeZone)}</p>
-                )}
-              </div>
             </div>
-            <div className="zone-hero-actions">
+            <div className="zone-head-tools">
               <div className="gallery-search-box">
                 <svg
                   width="14"
@@ -1380,15 +1472,16 @@ export function CommunityGallery({
                   activeZone.baseCategory
                     ? `&category=${encodeURIComponent(activeZone.baseCategory)}`
                     : ''
-                }${activeZone.matchTags?.[0] ? `&tag=${encodeURIComponent(activeZone.matchTags[0])}` : ''}`}
-                className="button primary zone-submit-cta"
+                }&tag=${encodeURIComponent(
+                  activeZone.matchTags?.[0] || activeZone.nameZh.replace(/\s+/g, '')
+                )}`}
+                className="zone-submit-pill"
                 prefetch={false}
               >
                 {ui.zoneSubmitCta}
               </Link>
             </div>
           </div>
-          {activeZone.noticeZh && <p className="zone-notice">{activeZone.noticeZh}</p>}
         </div>
       ) : (
         <div className="community-head">
@@ -1642,42 +1735,6 @@ export function CommunityGallery({
         </div>
       )}
 
-      {!isPreview && !activeZoneSlug && zones.length > 0 && (
-        <div className="zone-rail" aria-label={ui.zonesRailLabel}>
-          {zones.map((z) => {
-            const name = localizedZoneName(z)
-            const tagline = localizedZoneTagline(z)
-            return (
-              <button
-                key={z.id}
-                type="button"
-                className={'zone-mini-card' + (z.linkedToCategory ? ' linked' : '')}
-                style={z.accentHex ? { '--zone-accent': z.accentHex } : undefined}
-                onClick={() => enterZone(z)}
-              >
-                <span className="zone-mini-media">
-                  {z.coverUrl ? (
-                    <img src={z.coverUrl} alt="" loading="lazy" crossOrigin="anonymous" />
-                  ) : (
-                    <span className="zone-mini-glyph">{name.slice(0, 2)}</span>
-                  )}
-                </span>
-                <span className="zone-mini-info">
-                  <span className="zone-mini-title-row">
-                    <strong>{name}</strong>
-                    {z.linkedToCategory && <span className="zone-mini-linked">{ui.zoneLinkedBadge}</span>}
-                  </span>
-                  <span className="zone-mini-meta">
-                    {ui.zoneCount(z.amberCount || 0)}
-                    {tagline ? ` · ${tagline}` : ''}
-                  </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
       {!isPreview && !activeZoneSlug && (hotHashtags.length > 0 || activeHashtag) && (
         <div className="trending-tags-bar">
           {activeHashtag && (
@@ -1924,6 +1981,61 @@ export function CommunityGallery({
         </nav>
       )}
 
+      {!activeZoneSlug && zones.length > 0 && (
+        <div className="zones-below-section" aria-label={ui.zonesRailLabel}>
+          <div className="zones-below-head">
+            <h3>{ui.zonesRailLabel}</h3>
+          </div>
+          <div className="zones-showcase-grid">
+            {zones.map((z) => {
+              const name = localizedZoneName(z)
+              const tagline = localizedZoneTagline(z)
+              const cardBody = (
+                <>
+                  <div className="zone-card-frame">
+                    {z.coverUrl ? (
+                      <img src={z.coverUrl} alt={name} loading="lazy" crossOrigin="anonymous" />
+                    ) : (
+                      <span className="zone-card-monogram">{name}</span>
+                    )}
+                    {z.linkedToCategory && <span className="zone-card-linked">{ui.zoneLinkedBadge}</span>}
+                  </div>
+                  <div className="zone-card-foot">
+                    <div className="zone-card-title-row">
+                      <strong>{name}</strong>
+                      <span>{ui.zoneCount(z.amberCount || 0)}</span>
+                    </div>
+                    {tagline && <p className="zone-card-sub">{tagline}</p>}
+                  </div>
+                </>
+              )
+              return isPreview ? (
+                <Link
+                  key={z.id}
+                  href={`${galleryHref}?zone=${encodeURIComponent(z.slug)}`}
+                  className="zone-mini-card"
+                  prefetch={false}
+                >
+                  {cardBody}
+                </Link>
+              ) : (
+                <button
+                  key={z.id}
+                  type="button"
+                  className="zone-mini-card"
+                  onClick={() => {
+                    enterZone(z)
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                  }}
+                >
+                  {cardBody}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       {authOpen && (
         <div
           className="modal-backdrop"
@@ -2041,11 +2153,15 @@ export function CommunityGallery({
                       </label>
                       <button
                         type="button"
-                        className="button secondary"
-                        disabled={authBusy || !email}
+                        className="button secondary code-send-btn"
+                        disabled={codeCooldown > 0 || !email.trim()}
                         onClick={handleSendCode}
                       >
-                        {codeSent ? ui.resendCode : ui.sendCode}
+                        {codeCooldown > 0
+                          ? ui.resendWait(codeCooldown)
+                          : codeSent
+                            ? ui.resendCode
+                            : ui.sendCode}
                       </button>
                     </div>
                   )}
@@ -2153,6 +2269,30 @@ export function CommunityGallery({
                   ))}
                 </div>
               </div>
+              {zones.length > 0 && (
+                <div>
+                  <span className="field-label">{ui.fieldZones}</span>
+                  <div className="upload-cat-chips">
+                    {zones.map((z) => {
+                      const active = uploadZoneSlugs.includes(z.slug)
+                      return (
+                        <button
+                          key={z.id}
+                          type="button"
+                          className={active ? 'active' : ''}
+                          onClick={() =>
+                            setUploadZoneSlugs((prev) =>
+                              prev.includes(z.slug) ? prev.filter((s) => s !== z.slug) : [...prev, z.slug]
+                            )
+                          }
+                        >
+                          {localizedZoneName(z)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
               <div>
                 <span className="field-label">{ui.fieldTags}</span>
                 <div className="custom-tag-row">
@@ -2370,7 +2510,16 @@ export function CommunityGallery({
                       >
                         {copiedLink ? ui.linkCopied : ui.shareLink}
                       </button>
-                      {user?.role === 'superadmin' && activeZone && (
+                      {detailItem.canEdit && (
+                        <button
+                          type="button"
+                          className="button secondary"
+                          onClick={() => openEditModal(detailItem)}
+                        >
+                          {ui.editAmberBtn}
+                        </button>
+                      )}
+                      {(user?.role === 'superadmin' || user?.role === 'admin') && activeZone && (
                         <>
                           <button
                             type="button"
@@ -2792,6 +2941,100 @@ export function CommunityGallery({
             </div>
           )
         })()}
+
+      {editingItem && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingItem(null)
+          }}
+        >
+          <div className="modal-card">
+            <div className="dialog-head">
+              <h2>{ui.editAmberTitle}</h2>
+              <button type="button" className="dialog-close" onClick={() => setEditingItem(null)}>
+                ×
+              </button>
+            </div>
+            <form className="modal-form" onSubmit={handleInlineEditSubmit}>
+              <label>
+                {ui.fieldTitle}
+                <input
+                  type="text"
+                  required
+                  maxLength={60}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                />
+              </label>
+              <div>
+                <span className="field-label">{ui.fieldCategory}</span>
+                <div className="upload-cat-chips">
+                  {copy.tags.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={editCategory === item.id ? 'active' : ''}
+                      onClick={() => setEditCategory(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {zones.length > 0 && (
+                <div>
+                  <span className="field-label">{ui.fieldZones}</span>
+                  <div className="upload-cat-chips">
+                    {zones.map((z) => {
+                      const active = editZoneSlugs.includes(z.slug)
+                      return (
+                        <button
+                          key={z.id}
+                          type="button"
+                          className={active ? 'active' : ''}
+                          onClick={() =>
+                            setEditZoneSlugs((prev) =>
+                              prev.includes(z.slug) ? prev.filter((s) => s !== z.slug) : [...prev, z.slug]
+                            )
+                          }
+                        >
+                          {localizedZoneName(z)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+              <label>
+                {ui.editTagsLabel}
+                <input
+                  type="text"
+                  value={editTagsInput}
+                  onChange={(e) => setEditTagsInput(e.target.value)}
+                  placeholder={ui.tagPlaceholder}
+                />
+              </label>
+              <label>
+                {ui.fieldCaption}
+                <textarea
+                  rows={2}
+                  maxLength={120}
+                  value={editCaption}
+                  onChange={(e) => setEditCaption(e.target.value)}
+                  placeholder={ui.captionPlaceholder}
+                />
+              </label>
+              {editMsg && <p className="form-msg">{editMsg}</p>}
+              <button type="submit" className="button primary" disabled={editBusy}>
+                {editBusy ? ui.loading : ui.saveChanges}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {reportTarget && (
         <div

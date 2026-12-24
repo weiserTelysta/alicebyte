@@ -2853,7 +2853,7 @@
   color: var(--accent);
 }
 
-/* Themed Zones Mini-Card Rail & Dedicated Space (zero arrows, zero upward jump) */
+/* Themed Zones Showcase Below Gallery & Open Borderless Zone Header */
 .zoneContextChip {
   display: inline-flex;
   align-items: center;
@@ -2888,136 +2888,145 @@
   color: var(--bg);
 }
 
-.root :global(.zone-rail) {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 2px 1px 4px;
+.root :global(.code-send-btn) {
+  min-width: 112px;
+  font-variant-numeric: tabular-nums;
 }
 
-.root :global(.zone-rail)::-webkit-scrollbar {
-  display: none;
+.root :global(.zones-below-section) {
+  margin-top: 20px;
+  padding-top: 24px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 50%, transparent);
+  display: grid;
+  gap: 14px;
+}
+
+.root :global(.zones-below-head) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.root :global(.zones-below-head) h3 {
+  font-size: 14px;
+  font-weight: 540;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.root :global(.zones-showcase-grid) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 20px;
 }
 
 .root :global(.zone-mini-card) {
-  --z-accent: var(--zone-accent, var(--accent));
-  flex: none;
-  min-width: 196px;
-  max-width: 260px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 8px 13px 8px 8px;
-  border-radius: 14px;
+  display: grid;
+  gap: 8px;
+  padding: 0;
   text-align: left;
-  background: color-mix(in srgb, var(--raised) 76%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
-  box-shadow: var(--shadow-sm);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.24s var(--curve),
-    background-color 0.2s ease;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  min-width: 0;
 }
 
-.root :global(.zone-mini-card.linked) {
-  border-color: color-mix(in srgb, var(--z-accent) 44%, transparent);
-}
-
-.root :global(.zone-mini-card):hover {
-  border-color: color-mix(in srgb, var(--z-accent) 65%, transparent);
-  box-shadow: var(--shadow-md);
-  background: color-mix(in srgb, var(--raised) 92%, transparent);
-}
-
-.root :global(.zone-mini-media) {
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
+.root :global(.zone-card-frame) {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
   overflow: hidden;
-  flex: none;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  box-shadow: var(--shadow-sm);
   display: grid;
   place-items: center;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--z-accent) 84%, transparent),
-    color-mix(in srgb, var(--z-accent) 48%, var(--ink))
-  );
-  color: var(--on-accent);
+  transition:
+    border-color 0.24s ease,
+    box-shadow 0.28s var(--curve);
 }
 
-.root :global(.zone-mini-media) img {
+.root :global(.zone-mini-card):hover :global(.zone-card-frame) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: var(--shadow-md);
+}
+
+.root :global(.zone-card-frame) img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 0.42s var(--curve);
+  transition: transform 0.45s var(--curve);
 }
 
-.root :global(.zone-mini-card):hover :global(.zone-mini-media) img {
-  transform: scale(1.04);
+.root :global(.zone-mini-card):hover :global(.zone-card-frame) img {
+  transform: scale(1.028);
 }
 
-.root :global(.zone-mini-glyph) {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.root :global(.zone-card-monogram) {
+  font-family: var(--serif);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
 }
 
-.root :global(.zone-mini-info) {
-  min-width: 0;
+.root :global(.zone-card-linked) {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  background: rgba(12, 18, 34, 0.56);
+  color: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.root :global(.zone-card-foot) {
+  padding: 0 2px;
   display: grid;
   gap: 2px;
-}
-
-.root :global(.zone-mini-title-row) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
 }
 
-.root :global(.zone-mini-title-row) strong {
-  font-size: 13.5px;
-  font-weight: 560;
+.root :global(.zone-card-title-row) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.root :global(.zone-card-title-row) strong {
+  font-size: 14px;
+  font-weight: 540;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.root :global(.zone-mini-linked) {
+.root :global(.zone-card-title-row) span {
   flex: none;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  color: var(--z-accent);
-  background: color-mix(in srgb, var(--z-accent) 13%, transparent);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
 }
 
-.root :global(.zone-mini-meta) {
-  font-size: 11.5px;
+.root :global(.zone-card-sub) {
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.root :global(.zone-hero) {
+/* Open, zero-glass-box Zone Header matching Amber Gallery rhythm */
+.root :global(.zone-open-head) {
   --z-accent: var(--zone-accent, var(--accent));
   display: grid;
-  gap: 12px;
-  padding: clamp(16px, 2.4vw, 22px);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--raised) 74%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 62%, transparent);
-  box-shadow: var(--shadow-sm);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+  gap: 6px;
 }
 
 .root :global(.zone-crumb-row) {
@@ -3040,11 +3049,11 @@
 }
 
 .root :global(.zone-crumb-sep) {
-  opacity: 0.4;
+  opacity: 0.38;
 }
 
 .root :global(.zone-linked-cat) {
-  margin-left: 4px;
+  margin-left: 2px;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 11.5px;
@@ -3057,69 +3066,43 @@
   background: color-mix(in srgb, var(--z-accent) 19%, transparent);
 }
 
-.root :global(.zone-hero-main) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px 20px;
-}
-
-.root :global(.zone-hero-identity) {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-
-.root :global(.zone-hero-cover) {
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
-  object-fit: cover;
-  flex: none;
-  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
-}
-
-.root :global(.zone-hero-text) {
+.root :global(.zone-title-stack) {
   display: grid;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
-.root :global(.zone-hero-text) h1 {
-  font-size: clamp(22px, 2.8vw, 30px);
-  font-weight: 540;
-  line-height: 1.2;
-}
-
-.root :global(.zone-hero-tagline) {
-  font-size: 13.5px;
+.root :global(.zone-inline-note) {
+  margin: 0;
+  font-size: 13px;
   color: var(--muted);
 }
 
-.root :global(.zone-hero-actions) {
+.root :global(.zone-head-tools) {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
-.root :global(.zone-submit-cta) {
+.root :global(.zone-submit-pill) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 36px;
   padding: 0 15px;
   border-radius: 999px;
   font-size: 13px;
+  font-weight: 530;
   white-space: nowrap;
+  color: var(--on-accent);
+  background: var(--z-accent);
+  box-shadow: var(--shadow-sm);
+  transition: opacity 0.18s ease;
 }
 
-.root :global(.zone-notice) {
-  margin: 0;
-  padding: 9px 13px;
-  border-radius: 11px;
-  font-size: 13px;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--z-accent) 9%, transparent);
+.root :global(.zone-submit-pill):hover {
+  opacity: 0.9;
 }
 
 @media (hover: none), (max-width: 720px) {
