@@ -32,6 +32,9 @@ const isolatedPaths = new Set([
   '/products/cyber-amber/gallery',
   '/en/products/cyber-amber/gallery',
   '/ja/products/cyber-amber/gallery',
+  '/products/cyber-amber/zones',
+  '/en/products/cyber-amber/zones',
+  '/ja/products/cyber-amber/zones',
 ])
 
 async function fileIn(baseUrl, path) {

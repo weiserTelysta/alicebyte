@@ -529,16 +529,22 @@ try {
   assert.ok(cards[1].titleScrollWidth > cards[1].titleClientWidth)
   assert.equal(cards[1].textOverflow, 'ellipsis')
 
-  // Dedicated gallery page: wide full showcase with filters, language switcher in top-right, zones BELOW gallery, and COOP/COEP.
+  // Studio page must NOT show themed zones (only tool + compact gallery preview)
+  assert.equal(await gallery.locator('.zones-below-section').count(), 0)
+
+  // Dedicated gallery page: wide full showcase with filters, language switcher in top-right, pure-typography split zones + heatboard BELOW gallery, and COOP/COEP.
   await gallery.locator('.gallery-more-link').click()
   await gallery.waitForURL('**/products/cyber-amber/gallery')
   await gallery.waitForSelector('.amber-card')
-  await gallery.waitForSelector('.zones-below-section .zone-mini-card')
+  await gallery.waitForSelector('.zones-editorial-split .zone-editorial-row')
+  await gallery.waitForSelector('.zones-heat-col .zone-heat-row')
   assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-gallery')
   assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await gallery.locator('h1').textContent(), '琥珀陈列')
   assert.equal(await gallery.locator('.masthead.immersive-head #language').count(), 1)
   assert.equal(await gallery.locator('.community-bar').count(), 1)
+  // Pure typography — no 16:9 thumbnail images inside zones section
+  assert.equal(await gallery.locator('.zones-below-section img').count(), 0)
 
   // Verify themed zones sit strictly BELOW the amber showcase grid
   const stageBox = await gallery.locator('.community-stage').boundingBox()
@@ -564,18 +570,27 @@ try {
   )
   await fits(gallery)
 
-  // Click zone mini-card -> enters open borderless ?zone=sf6 space (zero giant glass box!)
-  await gallery.locator('.zones-below-section .zone-mini-card').first().click()
+  // Click zone editorial row -> enters magazine masthead ?zone=sf6 space (zero giant glass box!)
+  await gallery.locator('.zones-editorial-split .zone-editorial-row').first().click()
   await gallery.waitForURL('**/products/cyber-amber/gallery?zone=sf6')
-  await gallery.waitForSelector('.zone-open-head')
+  await gallery.waitForSelector('.zone-masthead')
   assert.equal(await gallery.locator('.zone-hero').count(), 0)
-  assert.equal(await gallery.locator('.zone-open-head h1').textContent(), '街霸 6')
+  assert.equal(await gallery.locator('.zone-masthead h1').textContent(), '街霸 6')
   assert.ok((await gallery.locator('.zone-inline-note').textContent()).includes('街霸6'))
   assert.ok(
     (await gallery.locator('.zone-submit-pill').getAttribute('href')).includes(
       '/products/cyber-amber?zone=sf6&category=game'
     )
   )
+  await fits(gallery)
+
+  // Dedicated All Zones directory page (/products/cyber-amber/zones)
+  await gallery.locator('.zone-masthead a[href="/products/cyber-amber/zones"]').click()
+  await gallery.waitForURL('**/products/cyber-amber/zones')
+  await gallery.waitForSelector('.zones-page-shell .zone-editorial-row')
+  assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-zones')
+  assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
+  assert.equal(await gallery.locator('h1').textContent(), '全部专题')
   await fits(gallery)
   await gallery.close()
 

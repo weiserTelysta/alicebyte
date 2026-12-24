@@ -310,7 +310,8 @@ export function SiteHeader({ locale }) {
   )
 
   if (isImmersive) {
-    const showAmberSwitch = activeKey === 'cyberAmber' || activeKey === 'cyberAmberGallery'
+    const showAmberSwitch =
+      activeKey === 'cyberAmber' || activeKey === 'cyberAmberGallery' || activeKey === 'cyberAmberZones'
     return (
       <>
         {symbols}
@@ -336,7 +337,11 @@ export function SiteHeader({ locale }) {
                 <Link
                   href={localizedPath('cyberAmberGallery', locale)}
                   prefetch={false}
-                  aria-current={activeKey === 'cyberAmberGallery' ? 'page' : undefined}
+                  aria-current={
+                    activeKey === 'cyberAmberGallery' || activeKey === 'cyberAmberZones'
+                      ? 'page'
+                      : undefined
+                  }
                 >
                   {text.amberGallery}
                 </Link>

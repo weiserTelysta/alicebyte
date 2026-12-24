@@ -1225,36 +1225,64 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 12px;
   font-family: var(--mono);
   font-size: 13px;
   color: var(--muted);
 }
 
-.root :global(.gallery-pager) button {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
-  background: color-mix(in srgb, var(--raised) 68%, transparent);
-  color: var(--ink);
+.root :global(.pager-numbers) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.root :global(.pager-nav-btn),
+.root :global(.pager-num-btn) {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   transition:
     border-color 0.18s ease,
     color 0.18s ease,
     background-color 0.18s ease;
 }
 
-.root :global(.gallery-pager) button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+.root :global(.pager-num-btn) {
+  min-width: 32px;
+  padding: 0 8px;
 }
 
-.root :global(.gallery-pager) button:disabled {
-  opacity: 0.35;
+.root :global(.pager-nav-btn):hover:not(:disabled),
+.root :global(.pager-num-btn):hover:not(:disabled) {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--rule) 75%, transparent);
+}
+
+.root :global(.pager-num-btn.active) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-weight: 560;
+}
+
+.root :global(.pager-nav-btn):disabled {
+  opacity: 0.34;
   cursor: default;
+}
+
+.root :global(.pager-ellipsis) {
+  padding: 0 4px;
+  opacity: 0.5;
 }
 
 .root :global(.offline-steps) {
@@ -2893,140 +2921,338 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Pure-Typography Editorial Split Zones + 7-Day Heatboard + Magazine Masthead */
 .root :global(.zones-below-section) {
-  margin-top: 20px;
-  padding-top: 24px;
-  border-top: 1px solid color-mix(in srgb, var(--rule) 50%, transparent);
+  margin-top: 28px;
+  padding-top: 32px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+}
+
+.root :global(.zones-page-shell) {
+  display: grid;
+  gap: 18px;
+}
+
+.root :global(.zones-editorial-split) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+  gap: clamp(28px, 4vw, 56px);
+  align-items: start;
+}
+
+.root :global(.zones-editorial-page) {
+  padding-top: 6px;
+}
+
+.root :global(.zones-directory-col) {
+  min-width: 0;
   display: grid;
   gap: 14px;
 }
 
-.root :global(.zones-below-head) {
+.root :global(.zones-heat-col) {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  padding-left: clamp(20px, 3vw, 40px);
+  border-left: 1px solid color-mix(in srgb, var(--rule) 48%, transparent);
+}
+
+.root :global(.zones-col-head) {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 52%, transparent);
 }
 
-.root :global(.zones-below-head) h3 {
-  font-size: 14px;
-  font-weight: 540;
-  letter-spacing: 0.04em;
+.root :global(.zones-col-head) h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
-.root :global(.zones-showcase-grid) {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
-  gap: 20px;
+.root :global(.zones-all-link) {
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 0.18s ease;
 }
 
-.root :global(.zone-mini-card) {
+.root :global(.zones-all-link):hover {
+  color: var(--accent);
+}
+
+.root :global(.zones-heat-window) {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  opacity: 0.78;
+}
+
+.root :global(.zones-editorial-list) {
   display: grid;
-  gap: 8px;
-  padding: 0;
+}
+
+.root :global(.zone-editorial-row) {
+  --z-accent: var(--accent);
+  position: relative;
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 18px 0 20px;
   text-align: left;
   background: transparent;
   border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
   cursor: pointer;
   min-width: 0;
+  transition: border-color 0.24s ease;
 }
 
-.root :global(.zone-card-frame) {
-  position: relative;
-  aspect-ratio: 16 / 9;
-  border-radius: 12px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
-  box-shadow: var(--shadow-sm);
-  display: grid;
-  place-items: center;
-  transition:
-    border-color 0.24s ease,
-    box-shadow 0.28s var(--curve);
-}
-
-.root :global(.zone-mini-card):hover :global(.zone-card-frame) {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: var(--shadow-md);
-}
-
-.root :global(.zone-card-frame) img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.45s var(--curve);
-}
-
-.root :global(.zone-mini-card):hover :global(.zone-card-frame) img {
-  transform: scale(1.028);
-}
-
-.root :global(.zone-card-monogram) {
-  font-family: var(--serif);
-  font-size: 16px;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-}
-
-.root :global(.zone-card-linked) {
+.root :global(.zone-editorial-row)::after {
+  content: '';
   position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  background: rgba(12, 18, 34, 0.56);
-  color: rgba(255, 255, 255, 0.92);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--z-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0.85;
+  transition: transform 0.34s var(--curve);
 }
 
-.root :global(.zone-card-foot) {
-  padding: 0 2px;
-  display: grid;
-  gap: 2px;
-  min-width: 0;
+.root :global(.zone-editorial-row):hover::after {
+  transform: scaleX(1);
 }
 
-.root :global(.zone-card-title-row) {
+.root :global(.zone-editorial-kicker) {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.root :global(.zone-card-title-row) strong {
-  font-size: 14px;
-  font-weight: 540;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.root :global(.zone-card-title-row) span {
-  flex: none;
+  gap: 10px;
   font-family: var(--mono);
   font-size: 11.5px;
   color: var(--muted);
 }
 
-.root :global(.zone-card-sub) {
+.root :global(.zone-editorial-kicker-left) {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.root :global(.zone-accent-dot) {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--z-accent, var(--accent));
+  flex: none;
+}
+
+.root :global(.zone-rank-tag) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--z-accent, var(--accent));
+}
+
+.root :global(.zone-pin-word) {
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--z-accent, var(--accent));
+  background: color-mix(in srgb, var(--z-accent, var(--accent)) 12%, transparent);
+  line-height: 1.55;
+}
+
+.root :global(.zone-editorial-count) {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.root :global(.zone-editorial-title) {
+  font-family: var(--serif);
+  font-size: clamp(24px, 2.5vw, 31px);
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  transition: color 0.2s ease;
+  word-break: break-word;
+}
+
+.root :global(.zone-editorial-row):hover :global(.zone-editorial-title) {
+  color: var(--z-accent);
+}
+
+.root :global(.zone-editorial-tagline) {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  max-width: 44em;
+}
+
+.root :global(.zone-editorial-tags) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-top: 2px;
+  font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
+  opacity: 0.78;
+}
+
+.root :global(.zones-heat-list) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.root :global(.zone-heat-row) {
+  --z-accent: var(--accent);
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 13px 0;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 34%, transparent);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.root :global(.zone-heat-top) {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.root :global(.zone-heat-rank) {
+  flex: none;
+  width: 24px;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 0.68;
+}
+
+.root :global(.zone-heat-rank.top) {
+  color: var(--z-accent);
+  opacity: 1;
+  font-weight: 600;
+}
+
+.root :global(.zone-heat-name) {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 0.18s ease;
 }
 
-/* Open, zero-glass-box Zone Header matching Amber Gallery rhythm */
+.root :global(.zone-heat-row):hover :global(.zone-heat-name) {
+  color: var(--z-accent);
+}
+
+.root :global(.zone-heat-val) {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.root :global(.zone-heat-track) {
+  height: 2px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rule) 42%, transparent);
+  overflow: hidden;
+}
+
+.root :global(.zone-heat-fill) {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--z-accent);
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+
+.root :global(.zone-heat-row):hover :global(.zone-heat-fill) {
+  opacity: 1;
+}
+
+.root :global(.zones-empty-note) {
+  padding: 28px 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* Open, zero-glass-box Magazine Masthead Zone Header */
 .root :global(.zone-open-head) {
   --z-accent: var(--zone-accent, var(--accent));
+  position: relative;
   display: grid;
-  gap: 6px;
+  gap: 8px;
+  padding: 6px 0 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 46%, transparent);
+}
+
+.root :global(.zone-masthead)::before {
+  content: '';
+  position: absolute;
+  inset: -24px -32px 0;
+  background: radial-gradient(
+    52% 110% at 14% 20%,
+    color-mix(in srgb, var(--z-accent) 13%, transparent),
+    transparent 70%
+  );
+  pointer-events: none;
+  z-index: -1;
+}
+
+.root :global(.zone-masthead-kicker) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.root :global(.zone-masthead-row) {
+  align-items: flex-end;
+}
+
+.root :global(.zone-masthead-title) {
+  font-family: var(--serif);
+  font-size: clamp(32px, 4.4vw, 48px) !important;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 
 .root :global(.zone-crumb-row) {
@@ -3068,14 +3294,16 @@
 
 .root :global(.zone-title-stack) {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
 .root :global(.zone-inline-note) {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.6;
   color: var(--muted);
+  max-width: 44em;
 }
 
 .root :global(.zone-head-tools) {
@@ -3103,6 +3331,19 @@
 
 .root :global(.zone-submit-pill):hover {
   opacity: 0.9;
+}
+
+@media (max-width: 860px) {
+  .root :global(.zones-editorial-split) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .root :global(.zones-heat-col) {
+    padding-left: 0;
+    border-left: none;
+    padding-top: 20px;
+    border-top: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+  }
 }
 
 @media (hover: none), (max-width: 720px) {

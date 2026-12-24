@@ -866,6 +866,7 @@ async function renderZones() {
                       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
                         <strong>${esc(z.nameZh)}</strong>
                         <span class="badge-pill neutral">/z/${esc(z.slug)}</span>
+                        ${z.isPinned ? `<span class="badge-pill">榜单置顶</span>` : ''}
                         <span class="badge-pill">v${esc(z.currentRev)}</span>
                         ${statusPill(z.status)}
                         ${z.baseCategory ? `<span class="badge-pill neutral">联动·${esc(catLabel(z.baseCategory))}</span>` : ''}
@@ -873,6 +874,7 @@ async function renderZones() {
                       ${z.taglineZh ? `<div class="muted">${esc(z.taglineZh)}</div>` : ''}
                       <div class="meta">
                         <span>已收录 ${z.amberCount} 枚</span>
+                        <span>近 7 日热度 ${z.heatDisplay ?? Math.round(z.heatScore || 0)}</span>
                         ${z.effectiveMatchTags?.length ? `<span>聚合标签：${z.effectiveMatchTags.slice(0, 5).map((x) => `#${esc(x)}`).join(' ')}</span>` : ''}
                       </div>
                     </div>
@@ -1401,13 +1403,14 @@ function openZoneModal(zoneId = null) {
   zoneForm.elements.matchTags.value = z ? (z.matchTags || []).join(' ') : ''
   zoneForm.elements.subTags.value = z ? (z.explicitSubTags || []).join(' ') : ''
   zoneForm.elements.descriptionZh.value = z ? z.descriptionZh || '' : ''
+  zoneForm.elements.isPinned.checked = z ? Boolean(z.isPinned) : false
   zoneForm.elements.isFeatured.checked = z ? Boolean(z.isFeatured) : true
   zoneForm.elements.summary.value = ''
   zoneSummaryWrap.hidden = !z
   const advDetails = document.getElementById('zone-adv-details')
   if (advDetails) {
     advDetails.open = Boolean(
-      z && (z.noticeZh || z.explicitSubTags?.length || z.accentHex || z.descriptionZh)
+      z && (z.noticeZh || z.explicitSubTags?.length || z.accentHex || z.descriptionZh || z.isPinned)
     )
   }
   if (!zoneDialog.open) zoneDialog.showModal()
@@ -1440,6 +1443,7 @@ zoneForm?.addEventListener('submit', async (e) => {
       matchTags: zoneForm.elements.matchTags.value.trim(),
       subTags: zoneForm.elements.subTags.value.trim(),
       descriptionZh: zoneForm.elements.descriptionZh.value.trim(),
+      isPinned: zoneForm.elements.isPinned.checked,
       isFeatured: zoneForm.elements.isFeatured.checked,
       summary: zoneForm.elements.summary.value.trim(),
     }

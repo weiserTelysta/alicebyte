@@ -551,9 +551,10 @@ export async function handleZoneSharePage(
     .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.04em}
     .nav{display:inline-flex;gap:14px;font-size:13.5px;color:var(--muted)}
     .nav a:hover{color:var(--accent)}
-    .hero{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:clamp(20px,3vw,28px);display:grid;gap:12px;margin-bottom:24px}
-    .hero h1{margin:0;font-size:clamp(24px,3vw,32px);font-weight:560}
-    .hero p{margin:0;color:var(--muted)}
+    .hero{padding:clamp(14px,2.4vw,24px) 0 22px;border-bottom:1px solid var(--rule);display:grid;gap:12px;margin-bottom:28px;background:radial-gradient(64% 120% at 12% 0%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 70%)}
+    .hero-kicker{font-size:12px;font-family:ui-monospace,monospace;letter-spacing:.08em;color:var(--muted);display:flex;align-items:center;gap:10px}
+    .hero h1{margin:0;font-family:'Noto Serif SC',Georgia,serif;font-size:clamp(32px,4.8vw,48px);font-weight:500;letter-spacing:-.02em;line-height:1.12}
+    .hero p{margin:0;color:var(--muted);max-width:44em}
     .notice{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,transparent);font-size:13.5px;color:var(--ink)}
     .tags{display:flex;flex-wrap:wrap;gap:6px}
     .pill{font-size:12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent);font-family:ui-monospace,monospace}
@@ -578,11 +579,17 @@ export async function handleZoneSharePage(
     <div class="nav">
       <a href="/products/cyber-amber">工坊</a>
       <a href="/products/cyber-amber/gallery">全部陈列</a>
+      <a href="/products/cyber-amber/zones">全部专题</a>
     </div>
   </header>
   <main>
     <section class="hero">
-      <h1>${escHtml(zone.name_zh)}${catLabel ? ` · <small style="font-size:14px;color:var(--muted);font-weight:400">${escHtml(catLabel)}</small>` : ''}</h1>
+      <div class="hero-kicker">
+        <span>专题${catLabel ? ` · ${escHtml(catLabel)}` : ''}</span>
+        <span>${rows.results.length} 枚作品</span>
+        ${zone.heat_score ? `<span>近 7 日热度 ${Math.round(zone.heat_score)}</span>` : ''}
+      </div>
+      <h1>${escHtml(zone.name_zh)}</h1>
       <p>${escHtml(desc)}</p>
       ${zone.notice_zh ? `<div class="notice">${escHtml(zone.notice_zh)}</div>` : ''}
       ${subTagsHtml ? `<div class="tags">${subTagsHtml}</div>` : ''}

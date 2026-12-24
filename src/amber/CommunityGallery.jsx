@@ -107,6 +107,7 @@ export function CommunityGallery({
   const ui = amberUi[locale] || amberUi.zh
   const isPreview = mode === 'preview'
   const galleryHref = localizedPath('cyberAmberGallery', locale)
+  const zonesHref = localizedPath('cyberAmberZones', locale)
   const studioHref = localizedPath('cyberAmber', locale)
   const PERIODS = ['7d', '30d', '365d', 'all']
   const [sort, setSort] = useState('hot')
@@ -129,7 +130,7 @@ export function CommunityGallery({
   const [total, setTotal] = useState(0)
   const initialFeedKey = isPreview
     ? 'sort=hot&period=all&page=1&limit=6'
-    : 'sort=hot&page=1&limit=16&period=7d'
+    : 'sort=hot&page=1&limit=12&period=7d'
   const cachedInit = swrCache.feeds.get(initialFeedKey)
   const [items, setItems] = useState(() => cachedInit?.items || [])
   const [loading, setLoading] = useState(() => !cachedInit)
@@ -309,7 +310,7 @@ export function CommunityGallery({
   const loadFeed = useCallback(async () => {
     const params = isPreview
       ? new URLSearchParams({ sort: 'hot', period: 'all', page: '1', limit: '6' })
-      : new URLSearchParams({ sort, page: String(page), limit: '16' })
+      : new URLSearchParams({ sort, page: String(page), limit: '12' })
     if (!isPreview) {
       if (sort === 'hot') params.set('period', period)
       if (activeZoneSlug) params.set('zone', activeZoneSlug)
@@ -448,6 +449,7 @@ export function CommunityGallery({
         const initCat = params.get('category') || ''
         const initHashtag = params.get('hashtag') || ''
         const initQ = params.get('q') || ''
+        const initPage = Math.max(1, parseInt(params.get('page') || '1', 10) || 1)
         if (/^[a-z0-9-]{2,32}$/.test(initZone)) {
           setActiveZoneSlug(initZone)
           setTag('')
@@ -459,6 +461,7 @@ export function CommunityGallery({
         setActiveHashtag(initHashtag)
         setSearchInput(initQ)
         setSearchQuery(initQ)
+        setPage(initPage)
       }
     }
     syncFromUrl()
@@ -1395,7 +1398,7 @@ export function CommunityGallery({
 
       {!isPreview && activeZoneSlug && activeZone ? (
         <div
-          className="zone-open-head"
+          className="zone-open-head zone-masthead"
           style={activeZone.accentHex ? { '--zone-accent': activeZone.accentHex } : undefined}
         >
           <div className="zone-crumb-row">
@@ -1405,24 +1408,47 @@ export function CommunityGallery({
             <span className="zone-crumb-sep" aria-hidden="true">
               /
             </span>
-            <span>{localizedZoneName(activeZone)}</span>
+            <Link href={zonesHref} className="zone-crumb-link" prefetch={false}>
+              {ui.zonesAllLink}
+            </Link>
             {activeZone.baseCategory &&
               (() => {
                 const catInfo = copy.tags.find((c) => c.id === activeZone.baseCategory)
                 return catInfo ? (
-                  <button
-                    type="button"
-                    className="zone-linked-cat"
-                    onClick={() => exitZone(activeZone.baseCategory)}
-                  >
-                    {catInfo.label}
-                  </button>
+                  <>
+                    <span className="zone-crumb-sep" aria-hidden="true">
+                      /
+                    </span>
+                    <button
+                      type="button"
+                      className="zone-linked-cat"
+                      onClick={() => exitZone(activeZone.baseCategory)}
+                    >
+                      {catInfo.label}
+                    </button>
+                  </>
                 ) : null
               })()}
           </div>
-          <div className="community-head">
+          <div className="zone-masthead-kicker">
+            <span className="zone-accent-dot" aria-hidden="true" />
+            {activeZone.heatRank ? (
+              <span className="zone-rank-tag">{ui.zoneRankLabel(activeZone.heatRank)}</span>
+            ) : null}
+            {activeZone.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
+            <span>
+              {ui.zoneHeatLabel(activeZone.heatDisplay ?? Math.round(activeZone.heatScore || 0))}
+            </span>
+            <span className="zone-crumb-sep" aria-hidden="true">
+              ·
+            </span>
+            <span>{ui.zoneCount(activeZone.amberCount || total || 0)}</span>
+          </div>
+          <div className="community-head zone-masthead-row">
             <div className="zone-title-stack">
-              <h1 id="community-heading">{localizedZoneName(activeZone)}</h1>
+              <h1 id="community-heading" className="zone-masthead-title">
+                {localizedZoneName(activeZone)}
+              </h1>
               {(activeZone.noticeZh || localizedZoneTagline(activeZone)) && (
                 <p className="zone-inline-note">
                   {activeZone.noticeZh || localizedZoneTagline(activeZone)}
@@ -1932,109 +1958,185 @@ export function CommunityGallery({
         )}
       </div>
 
-      {!isPreview && totalPages > 1 && (
-        <nav className="gallery-pager" aria-label="Pagination">
-          <button
-            type="button"
-            disabled={page <= 1}
-            aria-label="Previous"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-          <span>
-            {page} / {totalPages}
-            {total > 0 ? ` · ${total}` : ''}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            aria-label="Next"
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
-        </nav>
-      )}
+      {!isPreview &&
+        totalPages > 1 &&
+        (() => {
+          const goPage = (target) => {
+            const next = Math.max(1, Math.min(totalPages, target))
+            if (next === page) return
+            setPage(next)
+            try {
+              const u = new URL(window.location.href)
+              if (next <= 1) u.searchParams.delete('page')
+              else u.searchParams.set('page', String(next))
+              window.history.replaceState(null, '', u.pathname + (u.search || '') + u.hash)
+            } catch {}
+            document
+              .getElementById('community-heading')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }
+          const pageNums = []
+          if (totalPages <= 7) {
+            for (let i = 1; i <= totalPages; i++) pageNums.push(i)
+          } else {
+            pageNums.push(1)
+            if (page > 3) pageNums.push('…')
+            for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) {
+              pageNums.push(i)
+            }
+            if (page < totalPages - 2) pageNums.push('…')
+            pageNums.push(totalPages)
+          }
+          return (
+            <nav className="gallery-pager" aria-label="Pagination">
+              <button
+                type="button"
+                className="pager-nav-btn"
+                disabled={page <= 1}
+                onClick={() => goPage(page - 1)}
+              >
+                {ui.pagerPrev}
+              </button>
+              <div className="pager-numbers">
+                {pageNums.map((num, idx) =>
+                  num === '…' ? (
+                    <span key={`e-${idx}`} className="pager-ellipsis" aria-hidden="true">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={num}
+                      type="button"
+                      className={'pager-num-btn' + (num === page ? ' active' : '')}
+                      aria-current={num === page ? 'page' : undefined}
+                      onClick={() => goPage(num)}
+                    >
+                      {num}
+                    </button>
+                  )
+                )}
+              </div>
+              <button
+                type="button"
+                className="pager-nav-btn"
+                disabled={page >= totalPages}
+                onClick={() => goPage(page + 1)}
+              >
+                {ui.pagerNext}
+              </button>
+            </nav>
+          )
+        })()}
 
-      {!activeZoneSlug && zones.length > 0 && (
-        <div className="zones-below-section" aria-label={ui.zonesRailLabel}>
-          <div className="zones-below-head">
-            <h3>{ui.zonesRailLabel}</h3>
-          </div>
-          <div className="zones-showcase-grid">
-            {zones.map((z) => {
-              const name = localizedZoneName(z)
-              const tagline = localizedZoneTagline(z)
-              const cardBody = (
-                <>
-                  <div className="zone-card-frame">
-                    {z.coverUrl ? (
-                      <img src={z.coverUrl} alt={name} loading="lazy" crossOrigin="anonymous" />
-                    ) : (
-                      <span className="zone-card-monogram">{name}</span>
-                    )}
-                    {z.linkedToCategory && <span className="zone-card-linked">{ui.zoneLinkedBadge}</span>}
+      {!isPreview &&
+        !activeZoneSlug &&
+        zones.length > 0 &&
+        (() => {
+          const featuredList = zones.filter((z) => z.isFeatured !== false)
+          const directoryZones = (featuredList.length ? featuredList : zones).slice(0, 6)
+          const heatZones = [...zones]
+            .sort((a, b) => (a.heatRank || 999) - (b.heatRank || 999))
+            .slice(0, 8)
+          const maxHeat = heatZones.reduce((m, z) => Math.max(m, Number(z.heatScore) || 0), 1)
+          const catLabelOf = (id) => copy.tags.find((c) => c.id === id)?.label || ''
+          return (
+            <section className="zones-below-section" aria-label={ui.zonesRailLabel}>
+              <div className="zones-editorial-split">
+                <div className="zones-directory-col">
+                  <div className="zones-col-head">
+                    <h2>{ui.zonesRailLabel}</h2>
+                    <Link href={zonesHref} className="zones-all-link" prefetch={false}>
+                      {ui.zonesAllLink}
+                    </Link>
                   </div>
-                  <div className="zone-card-foot">
-                    <div className="zone-card-title-row">
-                      <strong>{name}</strong>
-                      <span>{ui.zoneCount(z.amberCount || 0)}</span>
-                    </div>
-                    {tagline && <p className="zone-card-sub">{tagline}</p>}
+                  <div className="zones-editorial-list">
+                    {directoryZones.map((z) => {
+                      const name = localizedZoneName(z)
+                      const tagline = localizedZoneTagline(z)
+                      const cat = z.baseCategory ? catLabelOf(z.baseCategory) : ''
+                      return (
+                        <button
+                          key={z.id}
+                          type="button"
+                          className="zone-editorial-row"
+                          style={z.accentHex ? { '--z-accent': z.accentHex } : undefined}
+                          onClick={() => {
+                            enterZone(z)
+                            window.scrollTo({ top: 0, behavior: 'smooth' })
+                          }}
+                        >
+                          <div className="zone-editorial-kicker">
+                            <span className="zone-editorial-kicker-left">
+                              <span className="zone-accent-dot" aria-hidden="true" />
+                              {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
+                              {cat && <span>{cat}</span>}
+                              {!cat && z.heatRank ? (
+                                <span className="zone-rank-tag">{ui.zoneRankLabel(z.heatRank)}</span>
+                              ) : null}
+                            </span>
+                            <span className="zone-editorial-count">
+                              {ui.zoneCount(z.amberCount || 0)}
+                            </span>
+                          </div>
+                          <strong className="zone-editorial-title">{name}</strong>
+                          {tagline && <p className="zone-editorial-tagline">{tagline}</p>}
+                          {Array.isArray(z.subTags) && z.subTags.length > 0 && (
+                            <div className="zone-editorial-tags">
+                              {z.subTags.slice(0, 4).map((st) => (
+                                <span key={st}>#{st}</span>
+                              ))}
+                            </div>
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
-                </>
-              )
-              return isPreview ? (
-                <Link
-                  key={z.id}
-                  href={`${galleryHref}?zone=${encodeURIComponent(z.slug)}`}
-                  className="zone-mini-card"
-                  prefetch={false}
-                >
-                  {cardBody}
-                </Link>
-              ) : (
-                <button
-                  key={z.id}
-                  type="button"
-                  className="zone-mini-card"
-                  onClick={() => {
-                    enterZone(z)
-                    window.scrollTo({ top: 0, behavior: 'smooth' })
-                  }}
-                >
-                  {cardBody}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
+                </div>
+
+                <aside className="zones-heat-col" aria-label={ui.zoneHeatBoardTitle}>
+                  <div className="zones-col-head">
+                    <h2>{ui.zoneHeatBoardTitle}</h2>
+                    <span className="zones-heat-window">{ui.zoneHeatWindow}</span>
+                  </div>
+                  <ol className="zones-heat-list">
+                    {heatZones.map((z, idx) => {
+                      const rank = z.heatRank || idx + 1
+                      const heatVal = Number(z.heatScore) || 0
+                      const pct = Math.max(8, Math.min(100, Math.round((heatVal / maxHeat) * 100)))
+                      return (
+                        <li key={z.id}>
+                          <button
+                            type="button"
+                            className="zone-heat-row"
+                            style={z.accentHex ? { '--z-accent': z.accentHex } : undefined}
+                            onClick={() => {
+                              enterZone(z)
+                              window.scrollTo({ top: 0, behavior: 'smooth' })
+                            }}
+                          >
+                            <div className="zone-heat-top">
+                              <span className={'zone-heat-rank' + (rank <= 3 ? ' top' : '')}>
+                                {String(rank).padStart(2, '0')}
+                              </span>
+                              <span className="zone-heat-name">{localizedZoneName(z)}</span>
+                              {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
+                              <span className="zone-heat-val">
+                                {z.heatDisplay ?? Math.round(heatVal)}
+                              </span>
+                            </div>
+                            <div className="zone-heat-track" aria-hidden="true">
+                              <span className="zone-heat-fill" style={{ width: `${pct}%` }} />
+                            </div>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </aside>
+              </div>
+            </section>
+          )
+        })()}
 
       {authOpen && (
         <div

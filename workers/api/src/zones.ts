@@ -44,6 +44,10 @@ export interface ZoneRow {
   config_json: string
   sort_order: number
   is_featured: number
+  is_pinned?: number
+  heat_score?: number
+  recent_7d_count?: number
+  heat_updated_at?: number
   status: 'draft' | 'active' | 'archived'
   current_rev: number
   created_by: string | null
@@ -149,12 +153,22 @@ export function formatZonePublic(
   mediaBase: string,
   amberCount = 0,
   fallbackPosterKey: string | null = null,
-  discoveredSubTags: string[] = []
+  discoveredSubTags: string[] = [],
+  heatMeta?: { heatScore?: number; recent7dCount?: number; heatRank?: number }
 ) {
   const base = mediaBase.replace(/\/+$/, '')
   const explicitMatch = parseStringArray(row.match_tags_json, 16, 16)
   const explicitSub = parseStringArray(row.sub_tags_json, 16, 12)
   const coverKey = row.cover_key || fallbackPosterKey
+  const heatScore = Number(
+    (heatMeta?.heatScore !== undefined ? heatMeta.heatScore : row.heat_score ?? 0).toFixed(1)
+  )
+  const recent7dCount = Math.max(
+    0,
+    Math.floor(
+      heatMeta?.recent7dCount !== undefined ? heatMeta.recent7dCount : row.recent_7d_count ?? 0
+    )
+  )
   return {
     id: row.id,
     slug: row.slug,
@@ -177,6 +191,11 @@ export function formatZonePublic(
     config: parseConfigJson(row.config_json),
     sortOrder: row.sort_order,
     isFeatured: Boolean(row.is_featured),
+    isPinned: Boolean(row.is_pinned),
+    heatScore,
+    heatDisplay: Math.round(heatScore),
+    recent7dCount,
+    heatRank: heatMeta?.heatRank ?? null,
     status: row.status,
     currentRev: row.current_rev,
     amberCount,
@@ -204,7 +223,150 @@ function zoneSnapshot(row: ZoneRow): Record<string, unknown> {
     config_json: row.config_json,
     sort_order: row.sort_order,
     is_featured: row.is_featured,
+    is_pinned: row.is_pinned ?? 0,
     status: row.status,
+  }
+}
+
+const ZONE_HEAT_WINDOW_SEC = 7 * 86400
+const MAX_PINNED_ZONES = 2
+
+export async function computeZoneHeatMetrics(
+  env: ApiEnv,
+  zone: ZoneRow,
+  now = nowSeconds()
+): Promise<{ heatScore: number; recent7dCount: number }> {
+  const cutoff = now - ZONE_HEAT_WINDOW_SEC
+  const amberBinds: Array<string | number> = []
+  const amberClause = buildZoneFilterClause(zone, amberBinds)
+  const likeBinds: Array<string | number> = []
+  const likeClause = buildZoneFilterClause(zone, likeBinds)
+  likeBinds.push(cutoff)
+  const likeCutoffIdx = likeBinds.length
+  const cmtBinds: Array<string | number> = []
+  const cmtClause = buildZoneFilterClause(zone, cmtBinds)
+  cmtBinds.push(cutoff)
+  const cmtCutoffIdx = cmtBinds.length
+
+  const [amberRows, likeRows, cmtRows] = await Promise.all([
+    env.DB.prepare(
+      `SELECT a.approved_at, a.like_count, a.comment_count
+         FROM ambers a
+        WHERE a.status = 'approved' AND ${amberClause}`
+    )
+      .bind(...amberBinds)
+      .all<{ approved_at: number | null; like_count: number; comment_count: number }>(),
+    env.DB.prepare(
+      `SELECT l.created_at
+         FROM amber_likes l
+         JOIN ambers a ON a.id = l.amber_id
+        WHERE a.status = 'approved' AND ${likeClause} AND l.created_at >= ?${likeCutoffIdx}`
+    )
+      .bind(...likeBinds)
+      .all<{ created_at: number }>(),
+    env.DB.prepare(
+      `SELECT c.created_at
+         FROM amber_comments c
+         JOIN ambers a ON a.id = c.amber_id
+        WHERE a.status = 'approved' AND c.status = 'visible' AND ${cmtClause} AND c.created_at >= ?${cmtCutoffIdx}`
+    )
+      .bind(...cmtBinds)
+      .all<{ created_at: number }>(),
+  ])
+
+  let totalAmbers = 0
+  let totalLikes = 0
+  let totalComments = 0
+  let recent7dCount = 0
+  let recentPostHeat = 0
+
+  for (const r of amberRows.results) {
+    totalAmbers++
+    totalLikes += Math.max(0, Number(r.like_count) || 0)
+    totalComments += Math.max(0, Number(r.comment_count) || 0)
+    const approvedAt = Number(r.approved_at) || 0
+    if (approvedAt >= cutoff) {
+      recent7dCount++
+      const ageDays = Math.max(0, (now - approvedAt) / 86400)
+      recentPostHeat += 18 / Math.pow(ageDays + 1, 0.85)
+    }
+  }
+
+  let recentLikeHeat = 0
+  for (const l of likeRows.results) {
+    const ageDays = Math.max(0, (now - (Number(l.created_at) || now)) / 86400)
+    recentLikeHeat += 10 / Math.pow(ageDays + 1, 0.65)
+  }
+
+  let recentCommentHeat = 0
+  for (const c of cmtRows.results) {
+    const ageDays = Math.max(0, (now - (Number(c.created_at) || now)) / 86400)
+    recentCommentHeat += 15 / Math.pow(ageDays + 1, 0.65)
+  }
+
+  const baseline =
+    totalAmbers > 0
+      ? Math.log1p(totalAmbers) * 6 + Math.log1p(totalLikes) * 4 + Math.log1p(totalComments) * 5
+      : 0
+
+  const heatScore = Number((recentPostHeat + recentLikeHeat + recentCommentHeat + baseline).toFixed(1))
+  return { heatScore, recent7dCount }
+}
+
+export async function recomputeAllZoneHeatScores(env: ApiEnv, now = nowSeconds()): Promise<number> {
+  const active = await env.DB.prepare(
+    `SELECT * FROM zones WHERE status = 'active' ORDER BY sort_order ASC LIMIT 100`
+  ).all<ZoneRow>()
+  if (!active.results.length) return 0
+
+  const metrics = await Promise.all(active.results.map((z) => computeZoneHeatMetrics(env, z, now)))
+  const stmts: D1PreparedStatement[] = []
+  let changed = false
+
+  for (let i = 0; i < active.results.length; i++) {
+    const z = active.results[i]
+    const m = metrics[i]
+    const prevHeat = Number(z.heat_score ?? 0)
+    const prevRecent = Number(z.recent_7d_count ?? 0)
+    if (
+      Math.abs(m.heatScore - prevHeat) >= 0.1 ||
+      m.recent7dCount !== prevRecent ||
+      !z.heat_updated_at
+    ) {
+      changed = true
+      stmts.push(
+        env.DB.prepare(
+          'UPDATE zones SET heat_score = ?1, recent_7d_count = ?2, heat_updated_at = ?3 WHERE id = ?4'
+        ).bind(m.heatScore, m.recent7dCount, now, z.id)
+      )
+    }
+  }
+
+  for (let i = 0; i < stmts.length; i += 50) {
+    await env.DB.batch(stmts.slice(i, i + 50))
+  }
+  if (changed) {
+    await bumpSystemGen(env, 'zones_gen')
+  }
+  return stmts.length
+}
+
+async function assertZonePinCapacity(env: ApiEnv, excludeZoneId?: string): Promise<void> {
+  const row = excludeZoneId
+    ? await env.DB.prepare(
+        `SELECT count(*) AS n FROM zones WHERE status = 'active' AND is_pinned = 1 AND id != ?1`
+      )
+        .bind(excludeZoneId)
+        .first<{ n: number }>()
+    : await env.DB.prepare(`SELECT count(*) AS n FROM zones WHERE status = 'active' AND is_pinned = 1`).first<{
+        n: number
+      }>()
+  if ((row?.n ?? 0) >= MAX_PINNED_ZONES) {
+    throw new HttpError(
+      400,
+      `最多只能同时置顶 ${MAX_PINNED_ZONES} 个专题，请先取消其他专题的置顶。`,
+      'ZONE_PIN_LIMIT'
+    )
   }
 }
 
@@ -457,40 +619,112 @@ export async function handlePublicZoneRoutes(
   if (pathname === '/api/zones' && request.method === 'GET') {
     const catParam = (url.searchParams.get('category') || '').trim()
     const category = VALID_BASE_CATEGORIES.has(catParam) ? catParam : ''
+    const sortParam = (url.searchParams.get('sort') || 'heat').trim().toLowerCase()
+    const sortMode: 'heat' | 'count' | 'latest' =
+      sortParam === 'count' || sortParam === 'latest' ? sortParam : 'heat'
+    const qParam = (url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 48)
     const gen = await getSystemGen(env, 'zones_gen')
     const cache =
       typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
     const cacheKey = new Request(
-      `${url.origin}/api/zones?v=${gen}&cat=${encodeURIComponent(category)}`,
+      `${url.origin}/api/zones?v=${gen}&cat=${encodeURIComponent(category)}&sort=${sortMode}&q=${encodeURIComponent(qParam)}`,
       { method: 'GET' }
     )
     const cached = cache ? await cache.match(cacheKey) : undefined
     if (cached) return cached
 
     const rows = await env.DB.prepare(
-      `SELECT * FROM zones WHERE status = 'active' ORDER BY is_featured DESC, sort_order ASC, created_at DESC LIMIT 40`
+      `SELECT * FROM zones WHERE status = 'active' ORDER BY is_pinned DESC, heat_score DESC, sort_order ASC, created_at DESC LIMIT 100`
     ).all<ZoneRow>()
 
-    // When filtering by a Bilibili base category, prioritize linked zones first
-    const ordered = category
-      ? [
-          ...rows.results.filter((z) => z.base_category === category),
-          ...rows.results.filter((z) => z.base_category !== category && z.is_featured === 1),
-        ]
-      : rows.results
+    const now = nowSeconds()
+    const enriched = await Promise.all(
+      rows.results.map(async (z) => {
+        const display = await enrichZoneDisplay(env, z, true)
+        const needLiveHeat = !z.heat_updated_at || now - z.heat_updated_at > 600
+        const heat = needLiveHeat
+          ? await computeZoneHeatMetrics(env, z, now)
+          : { heatScore: Number(z.heat_score ?? 0), recent7dCount: Number(z.recent_7d_count ?? 0) }
+        return { z, display, heat, needLiveHeat }
+      })
+    )
 
-    const enriched = await Promise.all(ordered.map((z) => enrichZoneDisplay(env, z, false)))
-    const items = ordered.map((z, i) => ({
+    // Opportunistically persist freshly calculated cold-start heat scores
+    const staleUpdates = enriched
+      .filter((e) => e.needLiveHeat)
+      .map((e) =>
+        env.DB.prepare(
+          'UPDATE zones SET heat_score = ?1, recent_7d_count = ?2, heat_updated_at = ?3 WHERE id = ?4'
+        ).bind(e.heat.heatScore, e.heat.recent7dCount, now, e.z.id)
+      )
+    if (staleUpdates.length) {
+      const persist = env.DB.batch(staleUpdates).catch(() => {})
+      if (ctx?.waitUntil) ctx.waitUntil(persist)
+      else await persist
+    }
+
+    // Assign global heat rank (pinned zones first, then 7-day rolling heat score)
+    const rankedAll = [...enriched].sort((a, b) => {
+      const pinDiff = (b.z.is_pinned ? 1 : 0) - (a.z.is_pinned ? 1 : 0)
+      if (pinDiff !== 0) return pinDiff
+      if (b.heat.heatScore !== a.heat.heatScore) return b.heat.heatScore - a.heat.heatScore
+      if (b.display.count !== a.display.count) return b.display.count - a.display.count
+      if (a.z.sort_order !== b.z.sort_order) return a.z.sort_order - b.z.sort_order
+      return b.z.created_at - a.z.created_at
+    })
+    const rankById = new Map<string, number>()
+    rankedAll.forEach((e, idx) => rankById.set(e.z.id, idx + 1))
+
+    let filtered = rankedAll
+    if (category) {
+      filtered = [
+        ...filtered.filter((e) => e.z.base_category === category),
+        ...filtered.filter((e) => e.z.base_category !== category && e.z.is_featured === 1),
+      ]
+    }
+    if (qParam) {
+      filtered = filtered.filter((e) => {
+        const hay = [
+          e.z.name_zh,
+          e.z.name_en,
+          e.z.name_ja,
+          e.z.slug,
+          e.z.tagline_zh,
+          ...effectiveZoneMatchTags(e.z),
+          ...e.display.discoveredSubTags,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return hay.includes(qParam)
+      })
+    }
+
+    if (sortMode === 'count') {
+      filtered = [...filtered].sort((a, b) => {
+        if (b.display.count !== a.display.count) return b.display.count - a.display.count
+        return b.heat.heatScore - a.heat.heatScore
+      })
+    } else if (sortMode === 'latest') {
+      filtered = [...filtered].sort((a, b) => b.z.created_at - a.z.created_at)
+    }
+
+    const items = filtered.map((e) => ({
       ...formatZonePublic(
-        z,
+        e.z,
         env.MEDIA_PUBLIC_BASE,
-        enriched[i].count,
-        enriched[i].fallbackPosterKey,
-        enriched[i].discoveredSubTags
+        e.display.count,
+        e.display.fallbackPosterKey,
+        e.display.discoveredSubTags,
+        {
+          heatScore: e.heat.heatScore,
+          recent7dCount: e.heat.recent7dCount,
+          heatRank: rankById.get(e.z.id) ?? undefined,
+        }
       ),
-      linkedToCategory: Boolean(category && z.base_category === category),
+      linkedToCategory: Boolean(category && e.z.base_category === category),
     }))
-    const res = json({ items })
+    const maxHeatScore = rankedAll.reduce((m, e) => Math.max(m, e.heat.heatScore), 0)
+    const res = json({ items, maxHeatScore: Number(maxHeatScore.toFixed(1)) })
     res.headers.set('Cache-Control', 'public, max-age=60')
     if (cache) {
       const p = cache.put(cacheKey, res.clone())
@@ -505,14 +739,38 @@ export async function handlePublicZoneRoutes(
     const slug = singleMatch[1].toLowerCase()
     const zone = await getActiveZoneBySlug(env, slug)
     if (!zone) throw new HttpError(404, '该专题分区不存在或未开放。', 'NOT_FOUND')
-    const info = await enrichZoneDisplay(env, zone, true)
+    const now = nowSeconds()
+    const [info, heat, allActive] = await Promise.all([
+      enrichZoneDisplay(env, zone, true),
+      !zone.heat_updated_at || now - zone.heat_updated_at > 600
+        ? computeZoneHeatMetrics(env, zone, now)
+        : Promise.resolve({
+            heatScore: Number(zone.heat_score ?? 0),
+            recent7dCount: Number(zone.recent_7d_count ?? 0),
+          }),
+      env.DB.prepare(
+        `SELECT id, is_pinned, heat_score, sort_order, created_at FROM zones WHERE status = 'active' LIMIT 100`
+      ).all<{ id: string; is_pinned: number; heat_score: number; sort_order: number; created_at: number }>(),
+    ])
+    const sorted = [...allActive.results].sort((a, b) => {
+      const pa = a.id === zone.id ? (zone.is_pinned ? 1 : 0) : a.is_pinned ? 1 : 0
+      const pb = b.id === zone.id ? (zone.is_pinned ? 1 : 0) : b.is_pinned ? 1 : 0
+      if (pb !== pa) return pb - pa
+      const ha = a.id === zone.id ? heat.heatScore : Number(a.heat_score ?? 0)
+      const hb = b.id === zone.id ? heat.heatScore : Number(b.heat_score ?? 0)
+      if (hb !== ha) return hb - ha
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order
+      return b.created_at - a.created_at
+    })
+    const heatRank = Math.max(1, sorted.findIndex((r) => r.id === zone.id) + 1)
     const res = json({
       item: formatZonePublic(
         zone,
         env.MEDIA_PUBLIC_BASE,
         info.count,
         info.fallbackPosterKey,
-        info.discoveredSubTags
+        info.discoveredSubTags,
+        { heatScore: heat.heatScore, recent7dCount: heat.recent7dCount, heatRank }
       ),
     })
     res.headers.set('Cache-Control', 'public, max-age=30')
@@ -570,9 +828,13 @@ export async function handleConsoleZoneRoutes(
     const subTags = sanitizeTagList(body.subTags, 16, 12)
     const sortOrder = Math.max(0, Math.min(9999, Math.floor(Number(body.sortOrder) || 100)))
     const isFeatured = body.isFeatured === false ? 0 : 1
+    const isPinned = body.isPinned === true ? 1 : 0
     const statusRaw = String(body.status || 'active')
     const status: 'draft' | 'active' | 'archived' =
       statusRaw === 'draft' || statusRaw === 'archived' ? statusRaw : 'active'
+    if (isPinned === 1 && status === 'active') {
+      await assertZonePinCapacity(env)
+    }
     const configObj =
       body.config && typeof body.config === 'object' && !Array.isArray(body.config) ? body.config : {}
 
@@ -602,6 +864,10 @@ export async function handleConsoleZoneRoutes(
       config_json: JSON.stringify(configObj),
       sort_order: sortOrder,
       is_featured: isFeatured,
+      is_pinned: isPinned,
+      heat_score: 0,
+      recent_7d_count: 0,
+      heat_updated_at: 0,
       status,
       current_rev: 1,
       created_by: admin.id,
@@ -614,9 +880,9 @@ export async function handleConsoleZoneRoutes(
         `INSERT INTO zones(
           id, slug, name_zh, name_en, name_ja, tagline_zh, tagline_en, tagline_ja,
           description_zh, notice_zh, base_category, cover_key, accent_hex,
-          match_tags_json, sub_tags_json, config_json, sort_order, is_featured,
+          match_tags_json, sub_tags_json, config_json, sort_order, is_featured, is_pinned,
           status, current_rev, created_by, created_at, updated_at
-        ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,?14,?15,?16,?17,?18,1,?19,?20,?20)`
+        ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,NULL,?12,?13,?14,?15,?16,?17,?18,?19,1,?20,?21,?21)`
       ).bind(
         row.id,
         row.slug,
@@ -635,6 +901,7 @@ export async function handleConsoleZoneRoutes(
         row.config_json,
         row.sort_order,
         row.is_featured,
+        row.is_pinned ?? 0,
         row.status,
         admin.id,
         now
@@ -745,6 +1012,11 @@ export async function handleConsoleZoneRoutes(
         : existing.sort_order
     const nextFeatured =
       typeof body.isFeatured === 'boolean' ? (body.isFeatured ? 1 : 0) : existing.is_featured
+    const nextPinned =
+      typeof body.isPinned === 'boolean' ? (body.isPinned ? 1 : 0) : existing.is_pinned ?? 0
+    if (nextPinned === 1 && nextStatus === 'active') {
+      await assertZonePinCapacity(env, zoneId)
+    }
 
     const now = nowSeconds()
     const nextRev = (existing.current_rev || 1) + 1
@@ -766,6 +1038,7 @@ export async function handleConsoleZoneRoutes(
       config_json: nextConfigJson,
       sort_order: nextSortOrder,
       is_featured: nextFeatured,
+      is_pinned: nextPinned,
       status: nextStatus,
       current_rev: nextRev,
       updated_at: now,
@@ -783,9 +1056,9 @@ export async function handleConsoleZoneRoutes(
                 tagline_zh = ?5, tagline_en = ?6, tagline_ja = ?7,
                 description_zh = ?8, notice_zh = ?9, base_category = ?10,
                 accent_hex = ?11, match_tags_json = ?12, sub_tags_json = ?13,
-                config_json = ?14, sort_order = ?15, is_featured = ?16,
-                status = ?17, current_rev = ?18, updated_at = ?19
-          WHERE id = ?20`
+                config_json = ?14, sort_order = ?15, is_featured = ?16, is_pinned = ?17,
+                status = ?18, current_rev = ?19, updated_at = ?20
+          WHERE id = ?21`
       ).bind(
         updated.slug,
         updated.name_zh,
@@ -803,6 +1076,7 @@ export async function handleConsoleZoneRoutes(
         updated.config_json,
         updated.sort_order,
         updated.is_featured,
+        updated.is_pinned ?? 0,
         updated.status,
         nextRev,
         now,
@@ -999,6 +1273,7 @@ export async function handleConsoleZoneRoutes(
       config_json: String(snap.config_json || '{}'),
       sort_order: Number(snap.sort_order ?? 100),
       is_featured: Number(snap.is_featured ?? 1),
+      is_pinned: Number(snap.is_pinned ?? 0),
       status:
         snap.status === 'draft' || snap.status === 'archived' || snap.status === 'active'
           ? snap.status
@@ -1015,8 +1290,8 @@ export async function handleConsoleZoneRoutes(
                 description_zh = ?8, notice_zh = ?9, base_category = ?10,
                 cover_key = ?11, accent_hex = ?12, match_tags_json = ?13,
                 sub_tags_json = ?14, config_json = ?15, sort_order = ?16,
-                is_featured = ?17, status = ?18, current_rev = ?19, updated_at = ?20
-          WHERE id = ?21`
+                is_featured = ?17, is_pinned = ?18, status = ?19, current_rev = ?20, updated_at = ?21
+          WHERE id = ?22`
       ).bind(
         restored.slug,
         restored.name_zh,
@@ -1035,6 +1310,7 @@ export async function handleConsoleZoneRoutes(
         restored.config_json,
         restored.sort_order,
         restored.is_featured,
+        restored.is_pinned ?? 0,
         restored.status,
         nextRev,
         now,

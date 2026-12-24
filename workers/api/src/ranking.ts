@@ -1,5 +1,6 @@
 import { nowSeconds } from './http'
 import type { ApiEnv } from './types'
+import { recomputeAllZoneHeatScores } from './zones'
 
 // Rolling 7-day exposure-debiased ranking formula:
 //   I_eff = max(weightedImpressions, likes)    <- prevents impression-blocking gaming
@@ -87,6 +88,7 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
   for (let i = 0; i < statements.length; i += 50) {
     await env.DB.batch(statements.slice(i, i + 50))
   }
+  await recomputeAllZoneHeatScores(env, now)
   return statements.length
 }
 

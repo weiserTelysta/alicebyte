@@ -136,6 +136,7 @@ before(async () => {
   const sql8 = await readFile('migrations/0008_threads_tags_notifications.sql', 'utf8')
   const sql9 = await readFile('migrations/0009_error_logs.sql', 'utf8')
   const sql10 = await readFile('migrations/0010_zones_security_revisions.sql', 'utf8')
+  const sql11 = await readFile('migrations/0011_zone_heat.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -146,6 +147,7 @@ before(async () => {
   await db.exec(stripComments(sql8))
   await db.exec(stripComments(sql9))
   await db.exec(stripComments(sql10))
+  await db.exec(stripComments(sql11))
 })
 
 after(async () => {
@@ -1176,6 +1178,42 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
     headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
   })
   assert.equal(disableMfa.status, 200)
+
+  // 7-day rolling zone heat ranking + superadmin 2-zone pin cap
+  const pinZ1 = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'pin-heat-1', nameZh: '热度置顶一', isPinned: true }),
+  })
+  assert.equal(pinZ1.status, 201)
+  const pinZ2 = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'pin-heat-2', nameZh: '热度置顶二', isPinned: true }),
+  })
+  assert.equal(pinZ2.status, 201)
+  const pinZ3 = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'pin-heat-3', nameZh: '超限置顶三', isPinned: true }),
+  })
+  assert.equal(pinZ3.status, 400)
+  assert.equal((await pinZ3.json()).code, 'ZONE_PIN_LIMIT')
+
+  const rankedZonesRes = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/zones?sort=heat')
+  ).json()
+  assert.ok(rankedZonesRes.items.length >= 2)
+  assert.equal(rankedZonesRes.items[0].heatRank, 1)
+  assert.equal(rankedZonesRes.items[0].isPinned, true)
+  assert.equal(rankedZonesRes.items[1].isPinned, true)
+  assert.equal(typeof rankedZonesRes.items[0].heatScore, 'number')
+
+  const searchZonesRes = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/zones?q=%E7%83%AD%E5%BA%A6%E7%BD%AE%E9%A1%B6%E4%B8%80')
+  ).json()
+  assert.equal(searchZonesRes.items.length, 1)
+  assert.equal(searchZonesRes.items[0].slug, 'pin-heat-1')
 
   // Hourly destructive circuit breaker: 4th zone archive in 1 hour -> 429 CIRCUIT_BREAKER_TRIGGERED
   for (let i = 1; i <= 4; i++) {

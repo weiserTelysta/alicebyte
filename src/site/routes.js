@@ -156,6 +156,28 @@ export const routes = [
       en: 'Browse community-submitted high-compression Bilibili GIFs in the Cyber Amber gallery, filterable by rolling popularity, categories, and tags.',
     },
   },
+  {
+    key: 'cyberAmberZones',
+    segment: 'products/cyber-amber/zones',
+    inNav: false,
+    immersive: true,
+    parentKey: 'cyberAmberGallery',
+    bodyPage: 'cyber-amber-zones',
+    ogImage: 'cyber-amber',
+    zh: '全部专题',
+    ja: 'すべての特集',
+    en: 'All Zones',
+    titles: {
+      zh: '全部专题与近 7 日热度榜 — 赛博琥珀｜AliceByte',
+      ja: '特集一覧・直近7日人気ランキング — サイバーアンバー｜AliceByte',
+      en: 'All Themed Zones & 7-Day Heatboard — Cyber Amber｜AliceByte',
+    },
+    descriptions: {
+      zh: '按近 7 日滚动热度、收录作品数与 B 站原分区检索 AliceByte 赛博琥珀社区的全部主题专题。',
+      ja: 'AliceByte サイバーアンバーのすべての特集を直近7日間の人気・作品数・カテゴリ別に探索できます。',
+      en: 'Explore all Cyber Amber themed zones ranked by 7-day rolling heat, clip count, and Bilibili partitions.',
+    },
+  },
 ]
 
 export const navRoutes = routes.filter((route) => route.inNav)

@@ -84,14 +84,17 @@ for (const icon of ['aster-tab-v2.ico', 'aster-tab-v2.png', 'aster-tab-v2.svg', 
   await access('out/' + icon)
 
 const sitemap = await readFile('out/sitemap.xml', 'utf8')
-assert.equal((sitemap.match(/<url>/g) || []).length, 18)
-assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 72)
+assert.equal((sitemap.match(/<url>/g) || []).length, 21)
+assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 84)
 assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber'))
 assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber'))
 assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber'))
 assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber/gallery'))
 assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber/gallery'))
 assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber/gallery'))
+assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber/zones'))
+assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber/zones'))
+assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber/zones'))
 const robots = await readFile('out/robots.txt', 'utf8')
 assert.ok(robots.includes('Sitemap: https://alicebyte.com/sitemap.xml'))
 
@@ -107,6 +110,7 @@ assert.ok(headers.includes('immutable'))
 assert.ok(headers.includes('/products\n  Cross-Origin-Opener-Policy: same-origin'))
 assert.ok(headers.includes('/products/cyber-amber\n  Cross-Origin-Opener-Policy: same-origin'))
 assert.ok(headers.includes('/products/cyber-amber/gallery\n  Cross-Origin-Opener-Policy: same-origin'))
+assert.ok(headers.includes('/products/cyber-amber/zones\n  Cross-Origin-Opener-Policy: same-origin'))
 assert.ok(headers.includes('Cross-Origin-Embedder-Policy: require-corp'))
 
 // Verify same-origin ffmpeg JS worker/core assets exist in out/vendor/ffmpeg and no >25MB .wasm leaked into out/
@@ -137,7 +141,12 @@ try {
       const response = await fetch(server.url + path)
       assert.equal(response.status, 200, path)
       assert.match(response.headers.get('content-type'), /^text\/html/)
-      if (route.key === 'products' || route.key === 'cyberAmber' || route.key === 'cyberAmberGallery') {
+      if (
+        route.key === 'products' ||
+        route.key === 'cyberAmber' ||
+        route.key === 'cyberAmberGallery' ||
+        route.key === 'cyberAmberZones'
+      ) {
         assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin')
         assert.equal(response.headers.get('cross-origin-embedder-policy'), 'require-corp')
       }
@@ -151,6 +160,7 @@ try {
     '/en/color/',
     '/products/cyber-amber/',
     '/products/cyber-amber/gallery/',
+    '/products/cyber-amber/zones/',
   ]) {
     const response = await fetch(server.url + path, { redirect: 'manual' })
     assert.equal(response.status, 307)
