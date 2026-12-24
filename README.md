@@ -1,15 +1,18 @@
 # 绮境数语 AliceByte
 
-独立软件与创意科技工作室官网。使用 Next.js App Router 全静态导出：构建时生成完整的中英文 HTML，访问后在语言版本内进行不刷新整页的客户端导航。
+独立软件与创意科技工作室官网：[alicebyte.com](https://alicebyte.com)。使用 Next.js App Router 全静态导出：构建时生成完整的中英日三语 HTML，访问后在语言版本内进行不刷新整页的客户端导航。
+
+主打在线工具：**[AliceByte 赛博琥珀（Cyber Amber）— B站视频在线切片转 GIF 工具](https://alicebyte.com/products/cyber-amber)**（纯浏览器本地 `ffmpeg.wasm` 压制，不下载整片）。
 
 ## 页面
 
-| 页面 | 中文        | 英文           | 维护位置                      |
-| ---- | ----------- | -------------- | ----------------------------- |
-| 首页 | `/`         | `/en`          | `src/home/`、`src/sculpture/` |
-| 产品 | `/products` | `/en/products` | `src/products/`               |
-| 色板 | `/color`    | `/en/color`    | `src/palette/`                |
-| 关于 | `/about`    | `/en/about`    | `app/*/about/page.jsx`        |
+| 页面     | 中文                    | 英文                       | 日文                       | 维护位置                      |
+| -------- | ----------------------- | -------------------------- | -------------------------- | ----------------------------- |
+| 首页     | `/`                     | `/en`                      | `/ja`                      | `src/home/`、`src/sculpture/` |
+| 产品     | `/products`             | `/en/products`             | `/ja/products`             | `src/products/`               |
+| 赛博琥珀 | `/products/cyber-amber` | `/en/products/cyber-amber` | `/ja/products/cyber-amber` | `src/amber/`                  |
+| 色板     | `/color`                | `/en/color`                | `/ja/color`                | `src/palette/`                |
+| 关于     | `/about`                | `/en/about`                | `/ja/about`                | `app/*/about/page.jsx`        |
 
 每个页面都有自己的 title、description、canonical、Open Graph 图片和互指的 `hreflang`。中英文各有一个 Root Layout，切换语言会整页加载一次；同一语言内导航不会刷新文档。主题和色板 hash 的行为见[维护手册](docs/maintenance.md)。
 

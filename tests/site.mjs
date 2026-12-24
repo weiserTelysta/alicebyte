@@ -334,28 +334,44 @@ try {
   assert.equal(await page.locator('h1').textContent(), '产品')
   assert.equal(await page.locator('#nav a[aria-current="page"]').getAttribute('href'), '/products')
 
-  // Click flagship Cyber Amber card -> immersive page with Logo-only header, COOP/COEP isolation, and reserved dock.
+  // Click flagship Cyber Amber card -> immersive page with Home logo, Studio/Gallery switcher, COOP/COEP isolation, and reserved dock.
   await page.locator('.product-card').first().click()
   await page.waitForURL('**/products/cyber-amber')
   await page.waitForSelector('h1')
   assert.equal(await page.evaluate(() => document.body.dataset.page), 'cyber-amber')
   assert.equal(await page.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await page.locator('.masthead.immersive-head .brand').count(), 1)
+  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/')
+  assert.deepEqual(
+    await page
+      .locator('.immersive-switch a')
+      .evaluateAll((links) => links.map((l) => l.getAttribute('href'))),
+    ['/products/cyber-amber', '/products/cyber-amber/gallery']
+  )
   assert.equal(
-    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    await page.locator('.immersive-switch a[aria-current="page"]').getAttribute('href'),
     '/products/cyber-amber'
   )
   assert.equal(await page.locator('#nav').count(), 0)
+  assert.equal(await page.locator('.community-bar').count(), 0)
+  assert.equal(
+    await page.locator('.gallery-more-link').getAttribute('href'),
+    '/products/cyber-amber/gallery'
+  )
   assert.ok((await page.locator('.output-dock').boundingBox()).height >= 340)
   await fits(page)
 
   await page.getByRole('button', { name: '安装插件' }).click()
   await page.waitForSelector('dialog[open]')
+  assert.equal(await page.locator('dialog[open] use[href="#diagonal"]').count(), 0)
   const installStoreLinks = page.locator('dialog[open] a.install-card-store')
   assert.deepEqual(
     await installStoreLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
     [BRIDGE_LINKS.edgeStore]
   )
+  const storeBox = await page.locator('dialog[open]').boundingBox()
+  assert.ok(storeBox.height <= 768 && storeBox.width <= 560)
+  await page.locator('dialog[open] .install-tabs button').nth(1).click()
   const installLocalLinks = page.locator('dialog[open] a.install-card-local')
   assert.equal(await installLocalLinks.count(), 3)
   assert.deepEqual(
@@ -364,7 +380,7 @@ try {
   )
   assert.equal(await page.locator('dialog[open] details').evaluate((details) => details.open), false)
   const dialogBox = await page.locator('dialog[open]').boundingBox()
-  assert.ok(dialogBox.height <= 768 && dialogBox.width <= 720)
+  assert.ok(dialogBox.height <= 768 && dialogBox.width <= 560)
   await page.locator('dialog[open] .dialog-close').click()
   await page.waitForSelector('dialog[open]', { state: 'detached' })
 
@@ -469,6 +485,20 @@ try {
   assert.ok(cards.every((card) => card.titleRight <= card.cardRight + 0.5))
   assert.ok(cards[1].titleScrollWidth > cards[1].titleClientWidth)
   assert.equal(cards[1].textOverflow, 'ellipsis')
+
+  // Dedicated gallery page: wide full showcase with filters, search and isolated COOP/COEP context.
+  await gallery.locator('.gallery-more-link').click()
+  await gallery.waitForURL('**/products/cyber-amber/gallery')
+  await gallery.waitForSelector('.amber-card')
+  assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-gallery')
+  assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
+  assert.equal(await gallery.locator('h1').textContent(), '琥珀陈列')
+  assert.equal(await gallery.locator('.community-bar').count(), 1)
+  assert.equal(
+    await gallery.locator('.immersive-switch a[aria-current="page"]').getAttribute('href'),
+    '/products/cyber-amber/gallery'
+  )
+  await fits(gallery)
   await gallery.close()
 
   assert.deepEqual(errors, [])
@@ -518,16 +548,17 @@ try {
   await page.getByText('ページが見つかりません').waitFor()
   assert.equal(await page.locator('main a').getAttribute('href'), '/ja')
 
-  // The 360px class of Android phones must not get a horizontal scrollbar from
-  // the Cyber Amber filter bar, and the logo must stay on the locale's page.
+  // The 360px class of Android phones must not get a horizontal scrollbar on
+  // either Cyber Amber Studio or Gallery, and the logo must return to locale Home.
   await page.setViewportSize({ width: 360, height: 844 })
   await page.goto('/en/products/cyber-amber')
   await page.waitForSelector('h1')
   await fits(page)
-  assert.equal(
-    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
-    '/en/products/cyber-amber'
-  )
+  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/en')
+  await page.goto('/en/products/cyber-amber/gallery')
+  await page.waitForSelector('h1')
+  await fits(page)
+  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/en')
   console.log('WebKit mobile navigation passed')
 } finally {
   await mobileBrowser.close()

@@ -55,6 +55,35 @@
   gap: clamp(32px, 5vw, 56px);
 }
 
+.galleryMain {
+  max-width: 1240px;
+  padding-top: clamp(24px, 4.5vh, 48px);
+  gap: clamp(28px, 4vw, 44px);
+}
+
+.galleryFoot {
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 50%, transparent);
+}
+
+/* Crisp single-rim secondary buttons inside Cyber Amber surfaces */
+.root :global(.button.secondary) {
+  border: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
+  background: color-mix(in srgb, var(--raised) 72%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+
+.root :global(.button.secondary)::before {
+  display: none;
+}
+
+.root :global(.button.secondary):hover {
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+  background: var(--raised);
+  color: var(--ink);
+}
+
 /* Open canvas hero — NO giant white window covering the particle backdrop */
 .stage {
   display: grid;
@@ -134,21 +163,24 @@
   gap: 10px;
   padding: 8px;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--paper) 46%, transparent);
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  background: color-mix(in srgb, var(--paper) 54%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
   box-shadow:
     inset 0 1px 0 var(--shine),
-    0 14px 36px -18px var(--shade);
+    var(--shadow-md);
   -webkit-backdrop-filter: blur(14px) saturate(135%);
   backdrop-filter: blur(14px) saturate(135%);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.22s ease;
 }
 
 .commandRow:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
   box-shadow:
     inset 0 1px 0 var(--shine),
-    0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent),
-    0 16px 38px -16px var(--shade);
+    0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent),
+    var(--shadow-md);
 }
 
 .commandRow input[type='text'] {
@@ -172,29 +204,36 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   min-height: 48px;
   padding: 0 26px;
   border-radius: 10px;
-  font-size: 15px;
-  font-weight: 580;
-  letter-spacing: 0.02em;
+  font-size: 14.5px;
+  font-weight: 560;
+  letter-spacing: 0.03em;
   color: var(--on-accent);
   background: var(--accent);
   box-shadow:
-    inset 0 1px 0 #ffffff34,
-    0 10px 24px -10px color-mix(in srgb, var(--accent) 65%, transparent);
+    inset 0 1px 0 #ffffff2e,
+    0 2px 6px -2px color-mix(in srgb, var(--accent) 44%, transparent),
+    0 10px 24px -12px color-mix(in srgb, var(--accent) 56%, transparent);
   transition:
-    filter 0.2s ease,
+    filter 0.18s ease,
     box-shadow 0.22s ease,
+    transform 0.2s var(--curve),
     scale 0.14s ease;
 }
 
 .forgeButton:hover:not(:disabled) {
-  filter: brightness(1.07);
+  filter: brightness(1.05);
+  transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 #ffffff48,
-    0 14px 28px -10px color-mix(in srgb, var(--accent) 75%, transparent);
+    inset 0 1px 0 #ffffff3c,
+    0 4px 10px -2px color-mix(in srgb, var(--accent) 48%, transparent),
+    0 14px 28px -12px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.forgeButton:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 .forgeButton:disabled {
@@ -366,7 +405,8 @@
   min-height: 360px;
   border-radius: 20px;
   border: 1px solid color-mix(in srgb, var(--rule) 58%, transparent);
-  background: color-mix(in srgb, var(--paper) 22%, transparent);
+  background: color-mix(in srgb, var(--paper) 28%, transparent);
+  box-shadow: var(--shadow-sm);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   padding: clamp(20px, 3vw, 28px);
@@ -522,6 +562,43 @@
 
 .root :global(.community-head) h2 {
   font-size: clamp(22px, 2.4vw, 30px);
+}
+
+.root :global(.community-full) :global(.community-head) h1 {
+  font-size: clamp(26px, 2.8vw, 36px);
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.root :global(.gallery-more-link) {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--raised) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s var(--curve);
+}
+
+.root :global(.gallery-more-link):hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  background: var(--raised);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
 }
 
 .root :global(.gallery-search-box) {
@@ -682,7 +759,7 @@
   background: var(--raised);
   border: 1px solid var(--edge);
   box-shadow:
-    0 14px 40px -12px var(--shade),
+    var(--shadow-md),
     inset 0 1px 0 var(--shine);
   display: grid;
   gap: 2px;
@@ -767,6 +844,11 @@
   gap: 26px 22px;
 }
 
+.root :global(.community-full) :global(.community-grid) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr));
+  gap: 28px 22px;
+}
+
 .root :global(.amber-card) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -789,12 +871,18 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--paper) 45%, transparent);
   border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
-  transition: border-color 0.22s ease;
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.26s var(--curve),
+    transform 0.26s var(--curve);
 }
 
 .root :global(.amber-card):hover :global(.amber-media) {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
 }
 
 .root :global(.amber-media) img {
@@ -1149,11 +1237,15 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
+  display: grid;
+  place-items: center;
   border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  background: color-mix(in srgb, var(--raised) 68%, transparent);
   color: var(--ink);
   transition:
     border-color 0.18s ease,
-    color 0.18s ease;
+    color 0.18s ease,
+    background-color 0.18s ease;
 }
 
 .root :global(.gallery-pager) button:hover:not(:disabled) {
@@ -1216,20 +1308,27 @@
 .root :global(.amber-dialog) {
   padding: 0;
   border: 1px solid var(--edge);
-  border-radius: 20px;
-  max-width: min(720px, 92vw);
-  max-height: min(92svh, 860px);
+  border-radius: 22px;
+  max-width: min(540px, 92vw);
+  max-height: min(90svh, 740px);
   overflow-y: auto;
   overscroll-behavior: contain;
   width: 100%;
   background: var(--raised);
   color: var(--ink);
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 var(--shine);
 }
 
 .root :global(.amber-dialog)::backdrop {
-  background: rgba(12, 18, 34, 0.5);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(12, 18, 34, 0.36);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+:global([data-theme='dark']) .root :global(.amber-dialog)::backdrop {
+  background: rgba(4, 7, 16, 0.62);
 }
 
 .root :global(.modal-backdrop) {
@@ -1239,26 +1338,34 @@
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(12, 18, 34, 0.5);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(12, 18, 34, 0.36);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+:global([data-theme='dark']) .root :global(.modal-backdrop) {
+  background: rgba(4, 7, 16, 0.62);
 }
 
 .root :global(.modal-card) {
   width: min(440px, 100%);
   max-height: 90svh;
   overflow-y: auto;
-  border-radius: 20px;
+  border-radius: 22px;
   padding: 24px;
   background: var(--raised);
+  border: 1px solid var(--edge);
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 var(--shine);
   display: grid;
   gap: 16px;
 }
 
 .root :global(.dialog-body) {
-  padding: clamp(20px, 3vw, 28px);
+  padding: clamp(22px, 3vw, 28px);
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
 .root :global(.dialog-head) {
@@ -1276,70 +1383,183 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
+  display: grid;
+  place-items: center;
   font-size: 20px;
   line-height: 1;
   color: var(--muted);
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease;
 }
 
 .root :global(.dialog-close):hover {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
   color: var(--ink);
 }
 
 .root :global(.dialog-lead) {
   font-size: 13.5px;
   color: var(--muted);
-  line-height: 1.65;
+  line-height: 1.6;
+  margin-top: -6px;
 }
 
-.root :global(.install-group) {
+.root :global(.install-tabs) {
   display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.root :global(.install-tabs) button {
+  height: 34px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    color 0.18s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.root :global(.install-tabs) button:hover {
+  color: var(--ink);
+}
+
+.root :global(.install-tabs) button:global(.active) {
+  color: var(--ink);
+  font-weight: 560;
+  background: var(--raised);
+  box-shadow: var(--shadow-sm);
+}
+
+:global([data-theme='dark']) .root :global(.install-tabs) button:global(.active) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--raised));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    var(--shadow-sm);
+}
+
+.root :global(.install-local-panel) {
+  display: grid;
+  gap: 14px;
+}
+
+.root :global(.install-list) {
+  display: grid;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+}
+
+.root :global(.install-row) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+}
+
+.root :global(.install-row-info) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.root :global(.install-row-title) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.root :global(.install-group-label) {
-  font-size: 12px;
+.root :global(.install-row-title) strong {
+  font-size: 14.5px;
   font-weight: 560;
-  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
+.root :global(.install-row-info) p {
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
-.root :global(.install-store-grid) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.root :global(.install-grid) {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.root :global(.install-card) {
-  padding: 13px 14px;
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
-  background: color-mix(in srgb, var(--paper) 68%, transparent);
-  display: grid;
-  gap: 4px;
-  align-content: start;
-  transition: border-color 0.2s ease;
-}
-
-.root :global(.install-card-soon) {
-  opacity: 0.62;
-  cursor: default;
-}
-
-.root :global(.install-card-soon):hover {
-  border-color: color-mix(in srgb, var(--rule) 75%, transparent);
-}
-
-.root :global(.install-cta-muted) {
-  margin-top: 4px;
-  font-size: 12px;
+.root :global(.install-status) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.root :global(.install-status.live) {
+  color: var(--success, #238659);
+  background: color-mix(in srgb, var(--success, #238659) 12%, transparent);
+}
+
+.root :global(.install-status.live) i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.root :global(.install-version) {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.root :global(.install-action) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 520;
+  white-space: nowrap;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.2s ease,
+    filter 0.18s ease;
+}
+
+.root :global(.install-action-primary) {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow:
+    inset 0 1px 0 #ffffff2c,
+    0 2px 6px -2px color-mix(in srgb, var(--accent) 45%, transparent),
+    0 8px 18px -8px color-mix(in srgb, var(--accent) 52%, transparent);
+}
+
+.root :global(.install-action-primary):hover {
+  filter: brightness(1.06);
+}
+
+.root :global(.install-action-subtle) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 80%, transparent);
+}
+
+.root :global(.install-action-subtle):hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--raised));
 }
 
 .root :global(.dialog-foot-row) {
@@ -1348,86 +1568,60 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.root :global(.install-card):hover {
-  border-color: var(--accent);
-}
-
-.root :global(.install-card-primary) {
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--rule));
-  background: color-mix(in srgb, var(--accent) 5%, var(--paper));
-}
-
-.root :global(.install-card-meta) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.root :global(.install-badge) {
-  font-size: 11px;
-  font-family: var(--mono);
-  color: var(--accent);
-}
-
-.root :global(.install-version) {
-  font-family: var(--mono);
-  font-size: 10px;
-  white-space: nowrap;
-  color: var(--muted);
-}
-
-.root :global(.install-card) strong {
-  font-size: 15px;
-  line-height: 1.4;
-}
-
-.root :global(.install-card) p {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.root :global(.install-cta) {
-  margin-top: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 540;
-  color: var(--link);
-}
-
-.root :global(.install-cta) .icon {
-  width: 14px;
-  height: 14px;
-}
-
-.root :global(.install-foot) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--muted);
+  padding-top: 4px;
 }
 
 .root :global(.install-source) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--link);
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 0.18s ease;
 }
 
 .root :global(.install-source):hover {
-  text-decoration: underline;
+  color: var(--accent);
 }
 
-.root :global(.install-source) .icon {
-  width: 14px;
-  height: 14px;
+.root :global(.dialog-btn-ghost),
+.root :global(.dialog-btn-primary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 520;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.2s ease,
+    filter 0.18s ease;
+}
+
+.root :global(.dialog-btn-ghost) {
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--rule) 78%, transparent);
+  background: transparent;
+}
+
+.root :global(.dialog-btn-ghost):hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 28%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+.root :global(.dialog-btn-primary) {
+  color: var(--on-accent);
+  background: var(--accent);
+  box-shadow:
+    inset 0 1px 0 #ffffff2a,
+    0 2px 6px -2px color-mix(in srgb, var(--accent) 44%, transparent),
+    0 8px 18px -8px color-mix(in srgb, var(--accent) 52%, transparent);
+}
+
+.root :global(.dialog-btn-primary):hover {
+  filter: brightness(1.06);
 }
 
 .root :global(.offline-steps) summary {
@@ -2481,17 +2675,89 @@
   color: var(--accent);
 }
 
-/* Whisper-quiet collapsible SEO FAQ + minimal footer */
+/* Whisper-quiet editorial guide + collapsible SEO FAQ + minimal footer */
 .seoFooter {
   margin-top: 12px;
-  padding-top: 20px;
+  padding-top: 28px;
   border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  display: grid;
+  gap: 24px;
+}
+
+.seoGuide {
   display: grid;
   gap: 20px;
 }
 
+.seoIntroBlock {
+  display: grid;
+  gap: 6px;
+}
+
+.seoTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 540;
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--ink) 78%, var(--muted));
+}
+
+.seoLead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--muted);
+  max-width: 60em;
+}
+
+.seoCols {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 24px;
+}
+
+.seoFeatureCols {
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 32%, transparent);
+}
+
+.seoCol {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.seoStepIndex {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0.58;
+}
+
+.seoCol h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 520;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--ink) 76%, var(--muted));
+}
+
+.seoCol p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.68;
+  color: var(--muted);
+  opacity: 0.88;
+}
+
 .faqCompact {
   display: grid;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 38%, transparent);
 }
 
 .faqItem {
@@ -2653,9 +2919,15 @@
   .root :global(.dock-actions) :global(.button.primary) {
     grid-column: 1 / -1;
   }
-  .root :global(.install-store-grid),
-  .root :global(.install-grid),
-  .root :global(.refine-panel) {
+  .root :global(.refine-panel),
+  .seoCols {
     grid-template-columns: 1fr;
+  }
+  .root :global(.install-row) {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .root :global(.gallery-search-box) {
+    width: 100%;
   }
 }

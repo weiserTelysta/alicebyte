@@ -265,19 +265,38 @@ export function SiteHeader({ locale }) {
   )
 
   if (isImmersive) {
+    const showAmberSwitch = activeKey === 'cyberAmber' || activeKey === 'cyberAmberGallery'
     return (
       <>
         {symbols}
         <header ref={header} className="masthead immersive-head">
-          <div className="wrap navbar-immersive">
+          <div className={'wrap navbar-immersive' + (showAmberSwitch ? ' navbar-immersive-split' : '')}>
             <Link
               className="brand"
-              href={localizedPath(targetKey, locale)}
+              href={localizedPath('home', locale)}
               aria-label="AliceByte"
               prefetch={false}
             >
               <BrandArtwork />
             </Link>
+            {showAmberSwitch && (
+              <nav className="immersive-switch" aria-label={text.navigation}>
+                <Link
+                  href={localizedPath('cyberAmber', locale)}
+                  prefetch={false}
+                  aria-current={activeKey === 'cyberAmber' ? 'page' : undefined}
+                >
+                  {text.amberStudio}
+                </Link>
+                <Link
+                  href={localizedPath('cyberAmberGallery', locale)}
+                  prefetch={false}
+                  aria-current={activeKey === 'cyberAmberGallery' ? 'page' : undefined}
+                >
+                  {text.amberGallery}
+                </Link>
+              </nav>
+            )}
             <div className="immersive-utilities">
               {themeSwitcher}
               <div id="immersive-account-slot" className="immersive-account-slot" />

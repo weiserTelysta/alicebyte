@@ -256,7 +256,7 @@ export async function handleAmberSharePage(
     ? row.caption
     : `${row.title} — ${catLabel}分区高压缩 B 站动图（${row.width}×${row.height}，${fmtBytes(row.gif_bytes)}），由 ${row.author_name} 制作于 AliceByte 赛博琥珀。`
   const biliUrl = `https://www.bilibili.com/video/${encodeURIComponent(row.bvid)}?p=${row.bili_page || 1}&t=${Math.floor(row.start_sec || 0)}`
-  const studioUrl = `/products/cyber-amber?amber=${encodeURIComponent(row.id)}`
+  const studioUrl = `/products/cyber-amber/gallery?amber=${encodeURIComponent(row.id)}`
   const dlUrl = `${gifUrl}?dl=1&name=${encodeURIComponent(`${row.bvid}-${row.id}.gif`)}`
   const publishedIso = new Date((row.approved_at || row.updated_at || 0) * 1000).toISOString()
 
@@ -345,10 +345,11 @@ export async function handleAmberSharePage(
     a{color:inherit;text-decoration:none}
     header{max-width:860px;width:92%;margin:0 auto;padding:20px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
     .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.04em}
+    .back-links{display:inline-flex;align-items:center;gap:14px}
     .back{font-size:13.5px;color:var(--muted)}
     .back:hover{color:var(--accent)}
     main{max-width:860px;width:92%;margin:6px auto 48px}
-    .card{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:clamp(18px,3vw,28px);backdrop-filter:blur(16px);display:grid;gap:16px}
+    .card{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:clamp(18px,3vw,28px);backdrop-filter:blur(16px);box-shadow:0 4px 12px -2px rgba(25,56,94,.06),0 20px 44px -18px rgba(25,56,94,.12);display:grid;gap:16px}
     h1{margin:0;font-size:clamp(20px,2.4vw,26px);font-weight:560;line-height:1.3}
     .stage{border-radius:14px;overflow:hidden;background:#0a0f1c;display:grid;place-items:center;max-height:64svh}
     .stage img{max-width:100%;max-height:64svh;object-fit:contain;display:block}
@@ -369,11 +370,14 @@ export async function handleAmberSharePage(
 </head>
 <body>
   <header>
-    <a class="brand" href="/products/cyber-amber">
+    <a class="brand" href="/">
       <img src="/brand/AliceByte_Emblem_Color.svg" width="26" height="24" alt="" />
       <span>ALICEBYTE</span>
     </a>
-    <a class="back" href="/products/cyber-amber">进入赛博琥珀工坊 →</a>
+    <div class="back-links">
+      <a class="back" href="/products/cyber-amber">工坊</a>
+      <a class="back" href="/products/cyber-amber/gallery">陈列</a>
+    </div>
   </header>
   <main>
     <article class="card">
@@ -384,12 +388,12 @@ export async function handleAmberSharePage(
       ${row.caption ? `<p class="caption">${escHtml(row.caption)}</p>` : ''}
       <div class="meta">
         <span>${escHtml(row.author_name)} <span class="mono">#${row.author_uid}</span></span>
-        <span class="mono">${row.width}×${row.height} · ${fmtBytes(row.gif_bytes)} · <a href="${escHtml(biliUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(row.bvid)} · ${fmtSec(row.start_sec)} ↗</a></span>
+        <span class="mono">${row.width}×${row.height} · ${fmtBytes(row.gif_bytes)} · <a href="${escHtml(biliUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(row.bvid)} · ${fmtSec(row.start_sec)}</a></span>
       </div>
       <div class="tags">${tagHtml}</div>
       <div class="actions">
         <a class="btn primary" href="${escHtml(dlUrl)}" download="${escHtml(`${row.bvid}-${row.id}.gif`)}">下载 GIF</a>
-        <a class="btn" href="${escHtml(studioUrl)}">评论与标签投票 (${row.comment_count ?? 0}) →</a>
+        <a class="btn" href="${escHtml(studioUrl)}">评论与标签 (${row.comment_count ?? 0})</a>
       </div>
     </article>
   </main>

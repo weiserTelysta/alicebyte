@@ -8,13 +8,18 @@ import { BRIDGE_LINKS, BRIDGE_VERSION } from './links'
 export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy }) {
   const ui = amberUi[locale] || amberUi.zh
   const dialogRef = useRef(null)
+  const [tab, setTab] = useState('store')
   const [copiedUrl, setCopiedUrl] = useState('')
 
   useEffect(() => {
     const el = dialogRef.current
     if (!el) return
-    if (open && !el.open) el.showModal()
-    else if (!open && el.open) el.close()
+    if (open && !el.open) {
+      setTab('store')
+      el.showModal()
+    } else if (!open && el.open) {
+      el.close()
+    }
   }, [open])
 
   if (!open) return null
@@ -32,7 +37,7 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
   return (
     <dialog
       ref={dialogRef}
-      className="amber-dialog glass"
+      className="amber-dialog"
       onCancel={(e) => {
         e.preventDefault()
         onClose()
@@ -51,109 +56,118 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
 
         <p className="dialog-lead">{copy.installLead}</p>
 
-        {storeChannels.length > 0 && (
-          <div className="install-group">
-            <span className="install-group-label">{copy.installStoreHeading}</span>
-            <div className="install-store-grid">
-              {storeChannels.map((ch) => {
-                const href = BRIDGE_LINKS[ch.id]
-                const isPrimary = ch.id === 'edgeStore' && Boolean(href)
-                if (!href) {
-                  return (
-                    <div key={ch.id} className="install-card install-card-soon" aria-disabled="true">
-                      <span className="install-card-meta">
-                        <span className="install-badge">{ch.badge}</span>
-                      </span>
-                      <strong>{ch.name}</strong>
-                      <p>{ch.desc}</p>
-                      <span className="install-cta-muted">{ch.cta}</span>
-                    </div>
-                  )
-                }
-                return (
-                  <a
-                    key={ch.id}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={
-                      isPrimary
-                        ? 'install-card install-card-store install-card-primary'
-                        : 'install-card install-card-store'
-                    }
-                  >
-                    <span className="install-card-meta">
-                      <span className="install-badge">{ch.badge}</span>
-                    </span>
-                    <strong>{ch.name}</strong>
-                    <p>{ch.desc}</p>
-                    <span className="install-cta">
-                      {ch.cta}
-                      <svg className="icon" aria-hidden="true">
-                        <use href="#diagonal" />
-                      </svg>
-                    </span>
-                  </a>
-                )
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="install-group">
-          <span className="install-group-label">{copy.installLocalHeading}</span>
-          <div className="install-grid">
-            {copy.installChannels.map((ch) => (
-              <a
-                key={ch.id}
-                href={BRIDGE_LINKS[ch.id]}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="install-card install-card-local"
-              >
-                <span className="install-card-meta">
-                  <span className="install-badge">{ch.badge}</span>
-                  <span className="install-version">v{BRIDGE_VERSION}</span>
-                </span>
-                <strong>{ch.name}</strong>
-                <p>{ch.desc}</p>
-                <span className="install-cta">
-                  {ch.cta}
-                  <svg className="icon" aria-hidden="true">
-                    <use href="#diagonal" />
-                  </svg>
-                </span>
-              </a>
-            ))}
-          </div>
+        <div className="install-tabs" role="tablist" aria-label={copy.installTitle}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'store'}
+            className={tab === 'store' ? 'active' : ''}
+            onClick={() => setTab('store')}
+          >
+            {copy.installTabStore}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'local'}
+            className={tab === 'local' ? 'active' : ''}
+            onClick={() => setTab('local')}
+          >
+            {copy.installTabLocal}
+          </button>
         </div>
 
-        <details className="offline-steps">
-          <summary>{ui.offlineTitle}</summary>
-          <ol>
-            <li>{ui.offlineStep1}</li>
-            <li>
-              {ui.offlineStep2Prefix}
-              <button
-                type="button"
-                className="inline-copy-btn"
-                onClick={() => copyExtAddr('chrome://extensions')}
-              >
-                chrome://extensions {copiedUrl === 'chrome://extensions' ? '✓' : ui.copyBtn}
-              </button>
-              {ui.offlineStep2Or}
-              <button
-                type="button"
-                className="inline-copy-btn"
-                onClick={() => copyExtAddr('edge://extensions')}
-              >
-                edge://extensions {copiedUrl === 'edge://extensions' ? '✓' : ui.copyBtn}
-              </button>
-            </li>
-            <li>{ui.offlineStep3}</li>
-          </ol>
-          <p className="offline-firefox-note">{ui.offlineFirefox}</p>
-        </details>
+        {tab === 'store' ? (
+          <div className="install-list" role="tabpanel">
+            {storeChannels.map((ch) => {
+              const href = BRIDGE_LINKS[ch.id]
+              const isLive = Boolean(href)
+              return (
+                <div key={ch.id} className="install-row">
+                  <div className="install-row-info">
+                    <div className="install-row-title">
+                      <strong>{ch.name}</strong>
+                      <span className={'install-status' + (isLive ? ' live' : '')}>
+                        {isLive && <i aria-hidden="true" />}
+                        {ch.status}
+                      </span>
+                    </div>
+                    <p>{ch.desc}</p>
+                  </div>
+                  {isLive ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="install-action install-action-primary install-card-store"
+                    >
+                      {ch.liveCta || ch.cta}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="install-action install-action-subtle"
+                      onClick={() => setTab('local')}
+                    >
+                      {ch.cta}
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="install-local-panel" role="tabpanel">
+            <div className="install-list">
+              {copy.installChannels.map((ch) => (
+                <div key={ch.id} className="install-row">
+                  <div className="install-row-info">
+                    <div className="install-row-title">
+                      <strong>{ch.name}</strong>
+                      <span className="install-version">v{BRIDGE_VERSION}</span>
+                    </div>
+                    <p>{ch.desc}</p>
+                  </div>
+                  <a
+                    href={BRIDGE_LINKS[ch.id]}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="install-action install-action-subtle install-card-local"
+                  >
+                    {ch.cta}
+                  </a>
+                </div>
+              ))}
+            </div>
+
+            <details className="offline-steps">
+              <summary>{ui.offlineTitle}</summary>
+              <ol>
+                <li>{ui.offlineStep1}</li>
+                <li>
+                  {ui.offlineStep2Prefix}
+                  <button
+                    type="button"
+                    className="inline-copy-btn"
+                    onClick={() => copyExtAddr('chrome://extensions')}
+                  >
+                    chrome://extensions {copiedUrl === 'chrome://extensions' ? '✓' : ui.copyBtn}
+                  </button>
+                  {ui.offlineStep2Or}
+                  <button
+                    type="button"
+                    className="inline-copy-btn"
+                    onClick={() => copyExtAddr('edge://extensions')}
+                  >
+                    edge://extensions {copiedUrl === 'edge://extensions' ? '✓' : ui.copyBtn}
+                  </button>
+                </li>
+                <li>{ui.offlineStep3}</li>
+              </ol>
+              <p className="offline-firefox-note">{ui.offlineFirefox}</p>
+            </details>
+          </div>
+        )}
 
         <div className="dialog-foot-row">
           <a
@@ -163,17 +177,14 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
             rel="noopener noreferrer"
           >
             {copy.installSource}
-            <svg className="icon" aria-hidden="true">
-              <use href="#diagonal" />
-            </svg>
           </a>
           <div className="dialog-actions">
-            <button type="button" className="button secondary" onClick={onClose}>
+            <button type="button" className="dialog-btn-ghost" onClick={onClose}>
               {copy.close}
             </button>
             <button
               type="button"
-              className="button primary"
+              className="dialog-btn-primary"
               onClick={async () => {
                 await onRecheck()
                 onClose()

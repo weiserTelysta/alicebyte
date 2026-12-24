@@ -10,13 +10,21 @@ export default function Page() {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'SoftwareApplication',
+        '@type': ['WebApplication', 'SoftwareApplication'],
         name: 'サイバーアンバー Cyber Amber',
+        alternateName: ['サイバーアンバー', 'Cyber Amber', 'AliceByte サイバーアンバー'],
         applicationCategory: 'MultimediaApplication',
-        operatingSystem: 'Web, Chrome, Edge, Firefox',
+        operatingSystem: 'Web, Chrome, Edge, Firefox, Safari',
+        browserRequirements: 'WebAssembly 対応のモダンブラウザが必要です',
+        isAccessibleForFree: true,
         url: absoluteUrl('cyberAmber', 'ja'),
         inLanguage: 'ja',
         description: routeByKey.cyberAmber.descriptions.ja,
+        featureList: [
+          '動画全体をダウンロードせず DASH sidx 索引から必要な数秒のバイト範囲のみ取得',
+          'ブラウザ内の ffmpeg.wasm で完全ローカル処理、動画や Cookie をサーバー送信しない',
+          '2パス 256 色パレットと Bayer ディザによる高画質・高圧縮 GIF 出力',
+        ],
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' },
         publisher: { '@id': SITE_URL + '/#studio' },
       },

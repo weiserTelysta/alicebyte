@@ -13,16 +13,19 @@ try {
     '/',
     '/products',
     '/products/cyber-amber',
+    '/products/cyber-amber/gallery',
     '/color',
     '/about',
     '/en',
     '/en/products',
     '/en/products/cyber-amber',
+    '/en/products/cyber-amber/gallery',
     '/en/color',
     '/en/about',
     '/ja',
     '/ja/products',
     '/ja/products/cyber-amber',
+    '/ja/products/cyber-amber/gallery',
     '/ja/color',
     '/ja/about',
   ]
@@ -50,7 +53,7 @@ try {
       assert.ok(fits, [path, width].join(' '))
     }
   }
-  console.log('Local fonts blocked, WebGL disabled: 75 trilingual responsive cases passed')
+  console.log('Local fonts blocked, WebGL disabled: 90 trilingual responsive cases passed')
 } finally {
   await browser.close()
   if (server) await server.stop()

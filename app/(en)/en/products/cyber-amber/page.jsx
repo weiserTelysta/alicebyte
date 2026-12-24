@@ -10,13 +10,21 @@ export default function Page() {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'SoftwareApplication',
+        '@type': ['WebApplication', 'SoftwareApplication'],
         name: 'Cyber Amber',
+        alternateName: ['AliceByte Cyber Amber', '赛博琥珀'],
         applicationCategory: 'MultimediaApplication',
-        operatingSystem: 'Web, Chrome, Edge, Firefox',
+        operatingSystem: 'Web, Chrome, Edge, Firefox, Safari',
+        browserRequirements: 'Requires WebAssembly and a modern browser',
+        isAccessibleForFree: true,
         url: absoluteUrl('cyberAmber', 'en'),
         inLanguage: 'en',
         description: routeByKey.cyberAmber.descriptions.en,
+        featureList: [
+          'Slice exact seconds via DASH sidx byte-range requests without downloading the full video',
+          '100% local in-browser ffmpeg.wasm encoding with zero video or cookie uploads',
+          'Two-pass 256-color palette generation with Bayer dithering for sharp, compact GIFs',
+        ],
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         publisher: { '@id': SITE_URL + '/#studio' },
       },

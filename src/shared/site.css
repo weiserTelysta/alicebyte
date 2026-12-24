@@ -6,6 +6,15 @@
   --glass: color-mix(in oklch, var(--surface) 65%, transparent);
   --shine: #ffffffdf;
   --shade: #25376818;
+  --shadow-sm:
+    0 1px 2px color-mix(in srgb, var(--shade) 72%, transparent),
+    0 4px 12px -4px color-mix(in srgb, var(--shade) 62%, transparent);
+  --shadow-md:
+    0 2px 6px -1px color-mix(in srgb, var(--shade) 64%, transparent),
+    0 14px 32px -10px color-mix(in srgb, var(--shade) 110%, transparent);
+  --shadow-lg:
+    0 4px 14px -2px color-mix(in srgb, var(--shade) 68%, transparent),
+    0 26px 60px -18px color-mix(in srgb, var(--shade) 150%, transparent);
   --edge: #5d6d9130;
   --nav: 86px;
   --curve: cubic-bezier(0.16, 1, 0.3, 1);
@@ -42,6 +51,9 @@
   --rim: linear-gradient(172deg, #ffffff30, #ffffff1a 36%, #ffffff09);
   --grain: 0.022;
   --shade: #00040e29;
+  --shadow-sm: 0 1px 2px #00040e52, 0 5px 14px -4px #00040e44;
+  --shadow-md: 0 2px 8px -1px #00040e60, 0 16px 36px -10px #00040e78;
+  --shadow-lg: 0 6px 18px -2px #00040e70, 0 28px 68px -16px #00040e98;
   color-scheme: dark;
 }
 * {
@@ -183,7 +195,62 @@ a {
   justify-content: space-between;
   gap: 12px;
 }
+.navbar-immersive-split {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+.navbar-immersive-split .immersive-utilities {
+  justify-self: end;
+}
+.immersive-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--shine),
+    var(--shadow-sm);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+.immersive-switch a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+  transition:
+    color 0.18s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.immersive-switch a:hover {
+  color: var(--ink);
+}
+.immersive-switch a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 580;
+  background: var(--raised);
+  box-shadow: var(--shadow-sm);
+}
+[data-theme='dark'] .immersive-switch a[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--raised));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    var(--shadow-sm);
+}
 .navbar-immersive .brand,
+.immersive-switch,
 .immersive-utilities,
 .immersive-account-slot {
   pointer-events: auto;
@@ -260,7 +327,7 @@ a {
   background: var(--raised);
   border: 1px solid var(--edge);
   box-shadow:
-    0 16px 46px -12px var(--shade),
+    var(--shadow-md),
     inset 0 1px 0 var(--shine);
   overflow: hidden;
   animation: arrive 0.2s var(--curve);
@@ -343,16 +410,21 @@ a {
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);
-  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
-  background: color-mix(in srgb, var(--raised) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 72%, transparent);
+  background: color-mix(in srgb, var(--raised) 74%, transparent);
+  box-shadow: var(--shadow-sm);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+  white-space: nowrap;
   transition:
     border-color 0.2s ease,
-    color 0.2s ease;
+    color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 .top-login-btn:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--raised);
   color: var(--accent);
 }
 .avatar-trigger {
@@ -362,14 +434,16 @@ a {
   padding: 3px 10px 3px 3px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
-  background: color-mix(in srgb, var(--raised) 64%, transparent);
+  background: color-mix(in srgb, var(--raised) 74%, transparent);
+  box-shadow: var(--shadow-sm);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   color: var(--ink);
   font-size: 13px;
   transition:
     border-color 0.2s ease,
-    background-color 0.2s ease;
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 .avatar-trigger:hover {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
@@ -409,7 +483,7 @@ a {
   background: var(--raised);
   border: 1px solid var(--edge);
   box-shadow:
-    0 16px 46px -12px var(--shade),
+    var(--shadow-md),
     inset 0 1px 0 var(--shine);
   display: grid;
   gap: 2px;
@@ -454,6 +528,42 @@ a {
 }
 .account-dropdown button.danger:hover {
   color: var(--danger, #c43d4b);
+}
+@media (max-width: 640px) {
+  .navbar-immersive-split {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .immersive-switch {
+    padding: 2px;
+  }
+  .immersive-switch a {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+  .immersive-utilities {
+    gap: 6px;
+  }
+  .top-login-btn {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 480px) {
+  .navbar-immersive-split .brand {
+    width: auto;
+    flex: none;
+  }
+  .navbar-immersive-split .brand .emblem {
+    width: 30px;
+  }
+  .navbar-immersive-split .brand .original,
+  .navbar-immersive-split .brand .reverse {
+    display: none;
+  }
 }
 @media (max-width: 600px) {
   .avatar-trigger {
@@ -649,7 +759,7 @@ a {
   background: var(--raised);
   border: 1px solid var(--edge);
   box-shadow:
-    0 14px 45px -12px var(--shade),
+    var(--shadow-md),
     inset 0 1px 0 var(--shine);
   border-radius: 16px;
   animation: arrive 0.22s var(--curve);
@@ -745,7 +855,7 @@ a {
   background: var(--raised);
   border: 1px solid var(--edge);
   box-shadow:
-    0 14px 45px -12px var(--shade),
+    var(--shadow-md),
     inset 0 1px 0 var(--shine);
   border-radius: 16px;
   animation: arrive 0.24s var(--curve);
@@ -809,7 +919,10 @@ a {
   --rim: linear-gradient(180deg, #ffffff30, #ffffff0b 45%, #0000000d);
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: inset 0 1px 0 #ffffff29;
+  box-shadow:
+    inset 0 1px 0 #ffffff2a,
+    0 2px 6px -2px color-mix(in srgb, var(--accent) 40%, transparent),
+    0 8px 20px -10px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 .secondary {
   --rim: linear-gradient(
@@ -850,8 +963,7 @@ a {
   transition: transform 0.4s var(--curve);
 }
 .button:active {
-  scale: 0.98;
-  box-shadow: inset 0 2px 4px #070d241c;
+  scale: 0.985;
   transition-duration: 0.08s;
 }
 button:active:not(.tile):not(.language-trigger):not(.button) {
@@ -915,10 +1027,13 @@ button,
   height: 38px;
   padding: 0 5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--raised) 76%, transparent);
+  background: color-mix(in srgb, var(--raised) 82%, transparent);
+  border: 1px solid var(--edge);
+  box-shadow:
+    var(--shadow-md),
+    inset 0 1px 0 var(--shine);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   transition:
     padding 0.3s var(--curve),
     box-shadow 0.24s ease;
@@ -1016,9 +1131,12 @@ button,
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(12, 18, 34, 0.5);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(12, 18, 34, 0.36);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+[data-theme='dark'] .island-modal-backdrop {
+  background: rgba(4, 7, 16, 0.62);
 }
 
 .island-modal-card {
@@ -1028,6 +1146,10 @@ button,
   border-radius: 20px;
   padding: 22px 24px;
   background: var(--raised);
+  border: 1px solid var(--edge);
+  box-shadow:
+    var(--shadow-lg),
+    inset 0 1px 0 var(--shine);
   display: grid;
   gap: 14px;
 }

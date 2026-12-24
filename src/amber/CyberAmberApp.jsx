@@ -500,11 +500,6 @@ export function CyberAmberApp({ locale }) {
               />
               <button type="submit" className={styles.forgeButton} disabled={busy}>
                 <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
-                {!busy && (
-                  <svg className="icon" aria-hidden="true">
-                    <use href="#arrow" />
-                  </svg>
-                )}
               </button>
               {busy && (
                 <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
@@ -660,11 +655,43 @@ export function CyberAmberApp({ locale }) {
         <CommunityGallery
           locale={locale}
           copy={copy}
+          mode="preview"
           uploadTriggerResult={uploadTriggerResult}
           onClearUploadTrigger={() => setUploadTriggerResult(null)}
         />
 
-        <section className={styles.seoFooter} aria-label={copy.seoHeading}>
+        <section className={styles.seoFooter} aria-labelledby="amber-guide-heading">
+          <div className={styles.seoGuide}>
+            <div className={styles.seoIntroBlock}>
+              <h2 id="amber-guide-heading" className={styles.seoTitle}>
+                {copy.seoHeading}
+              </h2>
+              <p className={styles.seoLead}>{copy.seoIntro}</p>
+            </div>
+            <ol className={styles.seoCols} aria-label={copy.seoStepsHeading}>
+              {copy.seoSteps.map((step, idx) => (
+                <li key={step.title} className={styles.seoCol}>
+                  <span className={styles.seoStepIndex} aria-hidden="true">
+                    0{idx + 1}
+                  </span>
+                  <h3>{step.title}</h3>
+                  <p>{step.desc}</p>
+                </li>
+              ))}
+            </ol>
+            <ul
+              className={`${styles.seoCols} ${styles.seoFeatureCols}`}
+              aria-label={copy.seoFeaturesHeading}
+            >
+              {copy.seoFeatures.map((feat) => (
+                <li key={feat.title} className={styles.seoCol}>
+                  <h3>{feat.title}</h3>
+                  <p>{feat.desc}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           <div className={styles.faqCompact}>
             {copy.seoItems.map((item, idx) => {
               const isOpen = openFaq.has(idx)
@@ -698,7 +725,7 @@ export function CyberAmberApp({ locale }) {
                       <path d="M7 2.5v9M2.5 7h9" />
                     </svg>
                   </button>
-                  <div className={styles.faqPanel} aria-hidden={!isOpen}>
+                  <div className={styles.faqPanel}>
                     <div className={styles.faqPanelInner}>
                       <p>{item.a}</p>
                     </div>

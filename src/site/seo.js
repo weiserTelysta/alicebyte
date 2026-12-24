@@ -38,7 +38,7 @@ export function pageMetadata(key, locale) {
     alternates: {
       canonical: path,
       languages: languageAlternates(key),
-      ...(key === 'cyberAmber'
+      ...(key === 'cyberAmber' || key === 'cyberAmberGallery'
         ? {
             types: {
               'application/rss+xml': SITE_URL + '/feed.xml',

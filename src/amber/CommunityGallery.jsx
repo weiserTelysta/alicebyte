@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
@@ -84,8 +86,16 @@ function useTurnstile(containerRef, active, action) {
   return [token, setToken]
 }
 
-export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onClearUploadTrigger }) {
+export function CommunityGallery({
+  locale = 'zh',
+  copy,
+  mode = 'full',
+  uploadTriggerResult,
+  onClearUploadTrigger,
+}) {
   const ui = amberUi[locale] || amberUi.zh
+  const isPreview = mode === 'preview'
+  const galleryHref = localizedPath('cyberAmberGallery', locale)
   const PERIODS = ['7d', '30d', '365d', 'all']
   const [sort, setSort] = useState('hot')
   const [period, setPeriod] = useState('7d')
@@ -211,11 +221,15 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
     setLoading(true)
     setOffline(false)
     try {
-      const params = new URLSearchParams({ sort, page: String(page), limit: '12' })
-      if (sort === 'hot') params.set('period', period)
-      if (tag) params.set('category', tag)
-      if (activeHashtag) params.set('hashtag', activeHashtag)
-      if (searchQuery) params.set('q', searchQuery)
+      const params = isPreview
+        ? new URLSearchParams({ sort: 'hot', period: 'all', page: '1', limit: '6' })
+        : new URLSearchParams({ sort, page: String(page), limit: '16' })
+      if (!isPreview) {
+        if (sort === 'hot') params.set('period', period)
+        if (tag) params.set('category', tag)
+        if (activeHashtag) params.set('hashtag', activeHashtag)
+        if (searchQuery) params.set('q', searchQuery)
+      }
       const res = await fetch(`/api/amber/feed?${params.toString()}`, {
         credentials: 'same-origin',
       })
@@ -235,7 +249,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       setLoading(false)
       setHasLoadedOnce(true)
     }
-  }, [sort, period, tag, activeHashtag, searchQuery, page])
+  }, [isPreview, sort, period, tag, activeHashtag, searchQuery, page])
 
   const loadHotTags = useCallback(async () => {
     try {
@@ -267,9 +281,20 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
 
   useEffect(() => {
     loadSession()
-    loadHotTags()
+    if (!isPreview) loadHotTags()
     setAccountSlot(document.getElementById('immersive-account-slot'))
     const params = new URLSearchParams(window.location.search)
+    if (!isPreview) {
+      const initCat = params.get('category')
+      const initHashtag = params.get('hashtag')
+      const initQ = params.get('q')
+      if (initCat) setTag(initCat)
+      if (initHashtag) setActiveHashtag(initHashtag)
+      if (initQ) {
+        setSearchInput(initQ)
+        setSearchQuery(initQ)
+      }
+    }
     const sharedId = params.get('amber')
     if (sharedId && /^[a-zA-Z0-9_-]{8,32}$/.test(sharedId)) {
       fetch(`/api/amber/${encodeURIComponent(sharedId)}`, { credentials: 'same-origin' })
@@ -279,7 +304,11 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         })
         .catch(() => {})
     }
-  }, [loadSession])
+  }, [isPreview, loadSession, loadHotTags])
+
+  useEffect(() => {
+    if (uploadOpen && !hotHashtags.length) loadHotTags()
+  }, [uploadOpen, hotHashtags.length, loadHotTags])
 
   const loadComments = useCallback(async (amberId, targetPage = 1, append = false, sortMode = 'hot') => {
     setCommentsLoading(true)
@@ -981,16 +1010,13 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                 </div>
                 <a href={`/alicebyte-console/?tab=mine&lang=${locale}`} role="menuitem">
                   <span>{ui.myAmbers}</span>
-                  <span>↗</span>
                 </a>
                 <a href={`/alicebyte-console/?tab=profile&lang=${locale}`} role="menuitem">
                   <span>{ui.accountProfile}</span>
-                  <span>↗</span>
                 </a>
                 {(user.role === 'admin' || user.role === 'superadmin') && (
                   <a href={`/alicebyte-console/?tab=pending&lang=${locale}`} role="menuitem">
                     <span>{ui.consoleLink}</span>
-                    <span>↗</span>
                   </a>
                 )}
                 <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
@@ -1016,215 +1042,231 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   )
 
   return (
-    <section className="community-section" aria-labelledby="community-heading">
+    <section
+      className={'community-section' + (isPreview ? ' community-preview' : ' community-full')}
+      aria-labelledby="community-heading"
+    >
       {accountSlot && createPortal(topRightAccount, accountSlot)}
 
       <div className="community-head">
-        <h2 id="community-heading">{copy.communityTitle}</h2>
-        <div className="gallery-search-box">
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder={ui.searchPlaceholder}
-            aria-label={ui.searchPlaceholder}
-          />
-          {searchInput && (
-            <button
-              type="button"
-              className="gallery-search-clear"
-              aria-label={ui.clearSearch}
-              onClick={() => {
-                setSearchInput('')
-                setSearchQuery('')
-                setPage(1)
-              }}
-            >
-              ×
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="community-bar">
-        <div className="sort-tabs" role="tablist">
-          <div className="filter-dropdown-wrap" ref={periodWrapRef}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sort === 'hot'}
-              aria-expanded={periodMenuOpen}
-              aria-haspopup="menu"
-              className={
-                'period-trigger' + (sort === 'hot' ? ' active' : '') + (periodMenuOpen ? ' open' : '')
-              }
-              onClick={() => {
-                if (sort !== 'hot') {
-                  setSort('hot')
-                  setPage(1)
-                }
-                setPeriodMenuOpen((v) => !v)
-                setMoreCatOpen(false)
-              }}
-            >
-              <span>{copy.periodLabels?.[period] || copy.sortRolling}</span>
+        {isPreview ? (
+          <>
+            <h2 id="community-heading">{copy.communityTitle}</h2>
+            <Link href={galleryHref} className="gallery-more-link" prefetch={false}>
+              {copy.galleryViewAll}
+            </Link>
+          </>
+        ) : (
+          <>
+            <h1 id="community-heading">{copy.communityTitle}</h1>
+            <div className="gallery-search-box">
               <svg
-                className="filter-chevron"
+                width="14"
+                height="14"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="1.8"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="m6 9 6 6 6-6" />
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
               </svg>
-            </button>
-            {periodMenuOpen && (
-              <div className="filter-menu" role="menu">
-                {PERIODS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={sort === 'hot' && period === p}
-                    className={sort === 'hot' && period === p ? 'active' : ''}
-                    onClick={() => {
-                      setSort('hot')
-                      setPeriod(p)
-                      setPage(1)
-                      setPeriodMenuOpen(false)
-                    }}
-                  >
-                    <span>{copy.periodLabels?.[p] || p}</span>
-                    {sort === 'hot' && period === p && <span className="menu-check">✓</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {[
-            ['latest', copy.sortLatest],
-            ['featured', copy.sortAllTime],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={sort === key}
-              className={sort === key ? 'active' : ''}
-              onClick={() => {
-                setSort(key)
-                setPeriodMenuOpen(false)
-                setPage(1)
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="tag-bar-wrap">
-          <div className="tag-chips">
-            <button
-              type="button"
-              className={!tag ? 'active' : ''}
-              onClick={() => {
-                setTag('')
-                setMoreCatOpen(false)
-                setPage(1)
-              }}
-            >
-              {copy.allTags}
-            </button>
-            {copy.tags.slice(0, 7).map((item) => (
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={ui.searchPlaceholder}
+                aria-label={ui.searchPlaceholder}
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  className="gallery-search-clear"
+                  aria-label={ui.clearSearch}
+                  onClick={() => {
+                    setSearchInput('')
+                    setSearchQuery('')
+                    setPage(1)
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      {!isPreview && (
+        <div className="community-bar">
+          <div className="sort-tabs" role="tablist">
+            <div className="filter-dropdown-wrap" ref={periodWrapRef}>
               <button
-                key={item.id}
                 type="button"
-                className={tag === item.id ? 'active' : ''}
+                role="tab"
+                aria-selected={sort === 'hot'}
+                aria-expanded={periodMenuOpen}
+                aria-haspopup="menu"
+                className={
+                  'period-trigger' + (sort === 'hot' ? ' active' : '') + (periodMenuOpen ? ' open' : '')
+                }
                 onClick={() => {
-                  setTag(item.id)
+                  if (sort !== 'hot') {
+                    setSort('hot')
+                    setPage(1)
+                  }
+                  setPeriodMenuOpen((v) => !v)
+                  setMoreCatOpen(false)
+                }}
+              >
+                <span>{copy.periodLabels?.[period] || copy.sortRolling}</span>
+                <svg
+                  className="filter-chevron"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {periodMenuOpen && (
+                <div className="filter-menu" role="menu">
+                  {PERIODS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={sort === 'hot' && period === p}
+                      className={sort === 'hot' && period === p ? 'active' : ''}
+                      onClick={() => {
+                        setSort('hot')
+                        setPeriod(p)
+                        setPage(1)
+                        setPeriodMenuOpen(false)
+                      }}
+                    >
+                      <span>{copy.periodLabels?.[p] || p}</span>
+                      {sort === 'hot' && period === p && <span className="menu-check">✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {[
+              ['latest', copy.sortLatest],
+              ['featured', copy.sortAllTime],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={sort === key}
+                className={sort === key ? 'active' : ''}
+                onClick={() => {
+                  setSort(key)
+                  setPeriodMenuOpen(false)
+                  setPage(1)
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="tag-bar-wrap">
+            <div className="tag-chips">
+              <button
+                type="button"
+                className={!tag ? 'active' : ''}
+                onClick={() => {
+                  setTag('')
                   setMoreCatOpen(false)
                   setPage(1)
                 }}
               >
-                {item.label}
+                {copy.allTags}
               </button>
-            ))}
-          </div>
-          {copy.tags.length > 7 &&
-            (() => {
-              const extraTags = copy.tags.slice(7)
-              const activeExtra = extraTags.find((x) => x.id === tag)
-              return (
-                <div className="filter-dropdown-wrap" ref={moreCatWrapRef}>
-                  <button
-                    type="button"
-                    aria-expanded={moreCatOpen}
-                    aria-haspopup="menu"
-                    className={
-                      'more-cat-trigger' + (activeExtra ? ' active' : '') + (moreCatOpen ? ' open' : '')
-                    }
-                    onClick={() => {
-                      setMoreCatOpen((v) => !v)
-                      setPeriodMenuOpen(false)
-                    }}
-                  >
-                    <span>{activeExtra ? activeExtra.label : copy.moreCategories || '更多'}</span>
-                    <svg
-                      className="filter-chevron"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+              {copy.tags.slice(0, 7).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={tag === item.id ? 'active' : ''}
+                  onClick={() => {
+                    setTag(item.id)
+                    setMoreCatOpen(false)
+                    setPage(1)
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            {copy.tags.length > 7 &&
+              (() => {
+                const extraTags = copy.tags.slice(7)
+                const activeExtra = extraTags.find((x) => x.id === tag)
+                return (
+                  <div className="filter-dropdown-wrap" ref={moreCatWrapRef}>
+                    <button
+                      type="button"
+                      aria-expanded={moreCatOpen}
+                      aria-haspopup="menu"
+                      className={
+                        'more-cat-trigger' + (activeExtra ? ' active' : '') + (moreCatOpen ? ' open' : '')
+                      }
+                      onClick={() => {
+                        setMoreCatOpen((v) => !v)
+                        setPeriodMenuOpen(false)
+                      }}
                     >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </button>
-                  {moreCatOpen && (
-                    <div className="filter-menu filter-menu-grid" role="menu">
-                      {extraTags.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={tag === item.id}
-                          className={tag === item.id ? 'active' : ''}
-                          onClick={() => {
-                            setTag(item.id)
-                            setPage(1)
-                            setMoreCatOpen(false)
-                          }}
-                        >
-                          <span>{item.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
+                      <span>{activeExtra ? activeExtra.label : copy.moreCategories || '更多'}</span>
+                      <svg
+                        className="filter-chevron"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    {moreCatOpen && (
+                      <div className="filter-menu filter-menu-grid" role="menu">
+                        {extraTags.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={tag === item.id}
+                            className={tag === item.id ? 'active' : ''}
+                            onClick={() => {
+                              setTag(item.id)
+                              setPage(1)
+                              setMoreCatOpen(false)
+                            }}
+                          >
+                            <span>{item.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+          </div>
         </div>
-      </div>
+      )}
 
-      {(hotHashtags.length > 0 || activeHashtag) && (
+      {!isPreview && (hotHashtags.length > 0 || activeHashtag) && (
         <div className="trending-tags-bar">
           {activeHashtag && (
             <span className="active-hashtag-pill">
@@ -1354,7 +1396,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                           title={copy.sourceJump}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {formatSeconds(item.startSec)} ↗
+                          {formatSeconds(item.startSec)}
                         </a>
                         {Array.isArray(item.tags) &&
                           item.tags.slice(0, 2).map((t) => (
@@ -1364,8 +1406,14 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                               className="meta-tag"
                               onClick={(e) => {
                                 e.stopPropagation()
-                                setActiveHashtag(t)
-                                setPage(1)
+                                if (isPreview) {
+                                  window.location.assign(
+                                    `${galleryHref}?hashtag=${encodeURIComponent(t)}`
+                                  )
+                                } else {
+                                  setActiveHashtag(t)
+                                  setPage(1)
+                                }
                               }}
                             >
                               #{t}
@@ -1406,10 +1454,27 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         )}
       </div>
 
-      {totalPages > 1 && (
+      {!isPreview && totalPages > 1 && (
         <nav className="gallery-pager" aria-label="Pagination">
-          <button type="button" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-            ←
+          <button
+            type="button"
+            disabled={page <= 1}
+            aria-label="Previous"
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
           </button>
           <span>
             {page} / {totalPages}
@@ -1418,9 +1483,22 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
           <button
             type="button"
             disabled={page >= totalPages}
+            aria-label="Next"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
           >
-            →
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m9 18 6-6-6-6" />
+            </svg>
           </button>
         </nav>
       )}
@@ -1437,7 +1515,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
             }
           }}
         >
-          <div className="modal-card glass">
+          <div className="modal-card">
             <div className="dialog-head">
               <h2>{ui.authTitle}</h2>
               <button
@@ -1556,7 +1634,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
             }
           }}
         >
-          <div className="modal-card glass">
+          <div className="modal-card">
             <div className="dialog-head">
               <h2>{ui.uploadTitle}</h2>
               <button
@@ -1705,7 +1783,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                 if (e.target === e.currentTarget) closeDetail()
               }}
             >
-              <div className="modal-card glass detail-split-card">
+              <div className="modal-card detail-split-card">
                 <div className="detail-top-bar">
                   <h2 id="detail-modal-title">{detailItem.title}</h2>
                   <button type="button" className="dialog-close" onClick={closeDetail}>
@@ -1744,7 +1822,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
+                          {detailItem.bvid} · {formatSeconds(detailItem.startSec)}
                         </a>
                       </div>
                     </div>
@@ -1756,8 +1834,14 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                           className="detail-cat-badge"
                           onClick={() => {
                             closeDetail()
-                            setTag(catMeta.id)
-                            setPage(1)
+                            if (isPreview) {
+                              window.location.assign(
+                                `${galleryHref}?category=${encodeURIComponent(catMeta.id)}`
+                              )
+                            } else {
+                              setTag(catMeta.id)
+                              setPage(1)
+                            }
                           }}
                         >
                           {catMeta.label}
@@ -1770,8 +1854,12 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                             type="button"
                             onClick={() => {
                               closeDetail()
-                              setActiveHashtag(t)
-                              setPage(1)
+                              if (isPreview) {
+                                window.location.assign(`${galleryHref}?hashtag=${encodeURIComponent(t)}`)
+                              } else {
+                                setActiveHashtag(t)
+                                setPage(1)
+                              }
                             }}
                           >
                             #{t}
@@ -2217,7 +2305,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
             if (e.target === e.currentTarget) setReportTarget(null)
           }}
         >
-          <div className="modal-card glass">
+          <div className="modal-card">
             <div className="dialog-head">
               <h2>{ui.reportTitle}</h2>
               <button type="button" className="dialog-close" onClick={() => setReportTarget(null)}>
