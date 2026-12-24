@@ -67,20 +67,23 @@ export function ParticleBackdrop({ className }) {
     }
 
     function resize() {
-      const mobile = window.innerWidth < 720 || window.matchMedia('(pointer: coarse)').matches
-      dpr = Math.min(window.devicePixelRatio || 1, mobile ? 2 : 3)
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
       width = window.innerWidth
       height = window.innerHeight
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       seedNodes()
-      if (reduced) drawFrame(false)
+      if (reduced) drawFrame(false, 1)
     }
 
-    function drawFrame(advance = true) {
+    let edgeCounts = new Uint8Array(64)
+
+    function drawFrame(advance = true, dtScale = 1) {
       ctx.clearRect(0, 0, width, height)
       const count = nodes.length
+      if (edgeCounts.length < count) edgeCounts = new Uint8Array(count)
+      else edgeCounts.fill(0, 0, count)
       const maxDist = Math.min(200, Math.max(140, width * 0.135))
       const maxDistSq = maxDist * maxDist
       const minSep = 88
@@ -98,7 +101,7 @@ export function ParticleBackdrop({ className }) {
             const d2 = dx * dx + dy * dy
             if (d2 > 1 && d2 < minSepSq) {
               const d = Math.sqrt(d2)
-              const push = ((minSep - d) / minSep) * 0.012
+              const push = ((minSep - d) / minSep) * 0.012 * dtScale
               const nx = (dx / d) * push
               const ny = (dy / d) * push
               a.vx += nx
@@ -116,7 +119,7 @@ export function ParticleBackdrop({ className }) {
             const ptrR = 130
             if (d2 > 4 && d2 < ptrR * ptrR) {
               const d = Math.sqrt(d2)
-              const push = ((ptrR - d) / ptrR) * 0.022
+              const push = ((ptrR - d) / ptrR) * 0.022 * dtScale
               a.vx += (dx / d) * push
               a.vy += (dy / d) * push
             }
@@ -132,8 +135,8 @@ export function ParticleBackdrop({ className }) {
             a.vy *= 1.03
           }
 
-          a.x += a.vx
-          a.y += a.vy
+          a.x += a.vx * dtScale
+          a.y += a.vy * dtScale
           if (a.x < -30) a.x = width + 30
           else if (a.x > width + 30) a.x = -30
           if (a.y < -30) a.y = height + 30
@@ -143,7 +146,6 @@ export function ParticleBackdrop({ className }) {
 
       // Limit each node to its closest 3 neighbors -> clean, refined geometric filaments
       const maxEdgesPerNode = 3
-      const edgeCounts = new Uint8Array(count)
       const candidates = []
 
       for (let i = 0; i < count; i++) {
@@ -226,10 +228,17 @@ export function ParticleBackdrop({ className }) {
       ctx.globalAlpha = 1
     }
 
-    function loop() {
+    let lastTime = 0
+    const MIN_FRAME_MS = 24 // ~40fps keeps gentle drift buttery while cutting 120Hz GPU load by 65%
+
+    function loop(now) {
       if (!alive) return
-      if (!document.hidden) drawFrame(true)
       rafId = requestAnimationFrame(loop)
+      if (document.hidden) return
+      if (lastTime && now - lastTime < MIN_FRAME_MS) return
+      const dtScale = lastTime ? Math.min(2.4, (now - lastTime) / 16.67) : 1
+      lastTime = now
+      drawFrame(true, dtScale)
     }
 
     const onPointerMove = (e) => {

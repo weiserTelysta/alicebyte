@@ -400,15 +400,13 @@
   transition: width 0.2s ease;
 }
 
-/* Pre-allocated translucent Output Stage — keeps zero layout shift without blocking particles */
+/* Pre-allocated translucent Output Stage — keeps zero layout shift without heavy real-time blur over particles */
 .root :global(.output-dock) {
   min-height: 360px;
   border-radius: 20px;
   border: 1px solid color-mix(in srgb, var(--rule) 58%, transparent);
-  background: color-mix(in srgb, var(--paper) 28%, transparent);
+  background: color-mix(in srgb, var(--paper) 44%, transparent);
   box-shadow: var(--shadow-sm);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   padding: clamp(20px, 3vw, 28px);
   display: grid;
   align-content: center;
@@ -1321,10 +1319,15 @@
     inset 0 1px 0 var(--shine);
 }
 
+.root :global(.amber-dialog)[open] {
+  animation: modalPop 0.24s var(--curve);
+}
+
 .root :global(.amber-dialog)::backdrop {
   background: rgba(12, 18, 34, 0.36);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  animation: backdropFade 0.2s ease;
 }
 
 :global([data-theme='dark']) .root :global(.amber-dialog)::backdrop {
@@ -1341,6 +1344,7 @@
   background: rgba(12, 18, 34, 0.36);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  animation: backdropFade 0.2s ease;
 }
 
 :global([data-theme='dark']) .root :global(.modal-backdrop) {
@@ -1360,6 +1364,7 @@
     inset 0 1px 0 var(--shine);
   display: grid;
   gap: 16px;
+  animation: modalPop 0.24s var(--curve);
 }
 
 .root :global(.dialog-body) {
@@ -1447,11 +1452,13 @@
 .root :global(.install-local-panel) {
   display: grid;
   gap: 14px;
+  animation: arrive 0.2s var(--curve);
 }
 
 .root :global(.install-list) {
   display: grid;
   border-top: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+  animation: arrive 0.2s var(--curve);
 }
 
 .root :global(.install-row) {

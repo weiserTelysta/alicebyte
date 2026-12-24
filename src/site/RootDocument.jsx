@@ -1,3 +1,4 @@
+import { ImmersiveBackdrop } from '../amber/ImmersiveBackdrop'
 import { BRIDGE_REPO, EDGE_STORE_URL } from '../amber/links'
 import { bodyBootScript, themeBootScript } from './bootScripts'
 import { BrowserBridge } from './BrowserBridge'
@@ -44,6 +45,7 @@ export function RootDocument({ locale, children }) {
       <body id="top" suppressHydrationWarning>
         <script dangerouslySetInnerHTML={{ __html: bodyBootScript }} />
         <BrowserBridge />
+        <ImmersiveBackdrop />
         <SiteHeader locale={locale} />
         {children}
         <SiteFooter locale={locale} />

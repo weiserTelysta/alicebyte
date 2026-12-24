@@ -8,6 +8,13 @@ import { amberUi } from './amberI18n'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
+const SWR_TTL_MS = 30_000
+const swrCache = {
+  session: { data: undefined, at: 0 },
+  tags: { data: null, at: 0 },
+  feeds: new Map(),
+}
+
 function HeartIcon({ filled }) {
   return (
     <svg
@@ -105,15 +112,19 @@ export function CommunityGallery({
   const moreCatWrapRef = useRef(null)
   const [tag, setTag] = useState('')
   const [activeHashtag, setActiveHashtag] = useState('')
-  const [hotHashtags, setHotHashtags] = useState([])
+  const [hotHashtags, setHotHashtags] = useState(() => swrCache.tags.data || [])
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
-  const [items, setItems] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const initialFeedKey = isPreview
+    ? 'sort=hot&period=all&page=1&limit=6'
+    : 'sort=hot&page=1&limit=16&period=7d'
+  const cachedInit = swrCache.feeds.get(initialFeedKey)
+  const [items, setItems] = useState(() => cachedInit?.items || [])
+  const [loading, setLoading] = useState(() => !cachedInit)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(cachedInit))
   const [offline, setOffline] = useState(false)
   const [hoveredId, setHoveredId] = useState(null)
   const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
@@ -137,7 +148,9 @@ export function CommunityGallery({
   const [proposeTagText, setProposeTagText] = useState('')
   const [proposeTagBusy, setProposeTagBusy] = useState(false)
   const [proposeTagMsg, setProposeTagMsg] = useState('')
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState(() =>
+    swrCache.session.data !== undefined ? swrCache.session.data : null
+  )
   const [accountSlot, setAccountSlot] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
@@ -191,6 +204,7 @@ export function CommunityGallery({
       if (!res.ok) return
       const data = await res.json()
       if (data.user) {
+        swrCache.session = { data: data.user, at: Date.now() }
         setUser(data.user)
         return
       }
@@ -198,10 +212,12 @@ export function CommunityGallery({
         const ref = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
         if (ref.ok) {
           const refData = await ref.json().catch(() => ({}))
+          swrCache.session = { data: refData.user || null, at: Date.now() }
           setUser(refData.user || null)
           return
         }
       }
+      swrCache.session = { data: null, at: Date.now() }
       setUser(null)
     } catch {}
   }, [])
@@ -218,33 +234,56 @@ export function CommunityGallery({
   }, [searchInput])
 
   const loadFeed = useCallback(async () => {
-    setLoading(true)
+    const params = isPreview
+      ? new URLSearchParams({ sort: 'hot', period: 'all', page: '1', limit: '6' })
+      : new URLSearchParams({ sort, page: String(page), limit: '16' })
+    if (!isPreview) {
+      if (sort === 'hot') params.set('period', period)
+      if (tag) params.set('category', tag)
+      if (activeHashtag) params.set('hashtag', activeHashtag)
+      if (searchQuery) params.set('q', searchQuery)
+    }
+    const qs = params.toString()
+    const cached = swrCache.feeds.get(qs)
+    if (cached && Date.now() - cached.at < SWR_TTL_MS) {
+      setItems(cached.items)
+      setTotal(cached.total)
+      setTotalPages(cached.totalPages)
+      setHasLoadedOnce(true)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     setOffline(false)
     try {
-      const params = isPreview
-        ? new URLSearchParams({ sort: 'hot', period: 'all', page: '1', limit: '6' })
-        : new URLSearchParams({ sort, page: String(page), limit: '16' })
-      if (!isPreview) {
-        if (sort === 'hot') params.set('period', period)
-        if (tag) params.set('category', tag)
-        if (activeHashtag) params.set('hashtag', activeHashtag)
-        if (searchQuery) params.set('q', searchQuery)
-      }
-      const res = await fetch(`/api/amber/feed?${params.toString()}`, {
+      const res = await fetch(`/api/amber/feed?${qs}`, {
         credentials: 'same-origin',
       })
       if (!res.ok) {
-        setOffline(true)
-        setItems([])
+        if (!cached) {
+          setOffline(true)
+          setItems([])
+        }
         return
       }
       const data = await res.json()
-      setItems(Array.isArray(data.items) ? data.items : [])
-      setTotal(Number(data.total) || 0)
-      setTotalPages(Math.max(1, Number(data.totalPages) || 1))
+      const nextItems = Array.isArray(data.items) ? data.items : []
+      const nextTotal = Number(data.total) || 0
+      const nextTotalPages = Math.max(1, Number(data.totalPages) || 1)
+      swrCache.feeds.set(qs, {
+        items: nextItems,
+        total: nextTotal,
+        totalPages: nextTotalPages,
+        at: Date.now(),
+      })
+      setItems(nextItems)
+      setTotal(nextTotal)
+      setTotalPages(nextTotalPages)
     } catch {
-      setOffline(true)
-      setItems([])
+      if (!cached) {
+        setOffline(true)
+        setItems([])
+      }
     } finally {
       setLoading(false)
       setHasLoadedOnce(true)
@@ -256,7 +295,9 @@ export function CommunityGallery({
       const res = await fetch('/api/amber/tags?limit=12', { credentials: 'same-origin' })
       if (!res.ok) return
       const data = await res.json()
-      setHotHashtags(Array.isArray(data.items) ? data.items : [])
+      const list = Array.isArray(data.items) ? data.items : []
+      swrCache.tags = { data: list, at: Date.now() }
+      setHotHashtags(list)
     } catch {}
   }, [])
 
@@ -740,6 +781,7 @@ export function CommunityGallery({
         item.id === amberId ? { ...item, liked: Boolean(data.liked), likeCount: data.likeCount } : item
       setItems((prev) => prev.map(sync))
       setDetailItem((cur) => (cur ? sync(cur) : cur))
+      swrCache.feeds.clear()
     } catch {
       loadFeed()
     }
@@ -799,6 +841,7 @@ export function CommunityGallery({
         setAuthTab('login')
         setAuthMsg(ui.resetDoneMsg)
       } else {
+        swrCache.session = { data: data.user, at: Date.now() }
         setUser(data.user)
         setAuthOpen(false)
         setPassword('')
@@ -814,6 +857,7 @@ export function CommunityGallery({
   async function handleLogout() {
     setMenuOpen(false)
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {})
+    swrCache.session = { data: null, at: Date.now() }
     setUser(null)
   }
 
@@ -864,6 +908,7 @@ export function CommunityGallery({
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '上传失败')
       setUploadMsg(data.status === 'approved' ? ui.uploadApprovedMsg : ui.uploadPendingMsg)
+      swrCache.feeds.clear()
       setTimeout(() => {
         setUploadOpen(false)
         onClearUploadTrigger?.()

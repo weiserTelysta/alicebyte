@@ -33,18 +33,26 @@ export function BrowserBridge() {
     exit.current?.cancel()
     entrance.current?.cancel()
     if (previous !== pathname && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const home = match?.route.key === 'home'
+      const prevKey = routeFromPathname(previous)?.route.key
+      const nextKey = match?.route.key
+      const home = nextKey === 'home'
       const main = document.querySelector('main')
+      let fromTransform = home ? 'scale(.988)' : 'translateY(10px)'
+      if (prevKey === 'cyberAmber' && nextKey === 'cyberAmberGallery') {
+        fromTransform = 'translateX(16px)'
+      } else if (prevKey === 'cyberAmberGallery' && nextKey === 'cyberAmber') {
+        fromTransform = 'translateX(-16px)'
+      }
       entrance.current = main?.animate?.(
         [
           {
-            opacity: 0.55,
-            transform: home ? 'scale(.993)' : 'translateY(6px)',
+            opacity: 0,
+            transform: fromTransform,
             transformOrigin: '50% 24vh',
           },
           { opacity: 1, transform: 'none', transformOrigin: '50% 24vh' },
         ],
-        { duration: home ? 240 : 200, easing: 'cubic-bezier(.22,1,.36,1)' }
+        { duration: home ? 280 : 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
       )
     }
     syncFromLocation()
@@ -58,13 +66,20 @@ export function BrowserBridge() {
     let idle
     if (match?.locale && !limited) {
       const prime = () => {
-        for (const key of ['products', 'about']) {
+        const currentKey = match.route.key
+        const targets =
+          currentKey === 'cyberAmber'
+            ? ['cyberAmberGallery']
+            : currentKey === 'cyberAmberGallery'
+              ? ['cyberAmber']
+              : ['products', 'about']
+        for (const key of targets) {
           const path = localizedPath(key, match.locale)
           if (location.pathname !== path) router.prefetch(path)
         }
       }
       idle = window.requestIdleCallback
-        ? requestIdleCallback(prime, { timeout: 700 })
+        ? requestIdleCallback(prime, { timeout: 600 })
         : setTimeout(prime, 80)
     }
     function destination(event) {
@@ -79,7 +94,10 @@ export function BrowserBridge() {
       )
         return
       const next = routeFromPathname(link.pathname)
-      if (next && next.locale === match?.locale && !next.route.immersive) return link.pathname
+      if (!next || next.locale !== match?.locale) return
+      const curImmersive = Boolean(match?.route.immersive)
+      const nextImmersive = Boolean(next.route.immersive)
+      if (curImmersive === nextImmersive) return link.pathname
     }
     function warm(event) {
       if (limited) return

@@ -2,7 +2,6 @@
 
 import { cyberAmberCopy } from '../site/content'
 import { CommunityGallery } from './CommunityGallery'
-import { ParticleBackdrop } from './ParticleBackdrop'
 import styles from './amber.module.css'
 
 export function CyberAmberGalleryApp({ locale }) {
@@ -10,8 +9,6 @@ export function CyberAmberGalleryApp({ locale }) {
 
   return (
     <div className={styles.root}>
-      <ParticleBackdrop className={styles.backdrop} />
-
       <main className={`${styles.main} ${styles.galleryMain} wrap`}>
         <CommunityGallery locale={locale} copy={copy} mode="full" />
 

@@ -203,10 +203,53 @@ a {
 .navbar-immersive-split .immersive-utilities {
   justify-self: end;
 }
+.immersive-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+.immersive-backdrop .amber-mesh {
+  position: absolute;
+  inset: -12%;
+  will-change: transform;
+  background:
+    radial-gradient(
+      48% 44% at 18% 16%,
+      color-mix(in srgb, var(--accent) 20%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(44% 48% at 84% 22%, color-mix(in srgb, #f2b46a 17%, transparent), transparent 72%),
+    radial-gradient(52% 46% at 54% 90%, color-mix(in srgb, var(--link) 16%, transparent), transparent 74%);
+  animation: meshDrift 24s ease-in-out infinite alternate;
+}
+[data-theme='dark'] .immersive-backdrop .amber-mesh {
+  opacity: 0.72;
+}
+.immersive-backdrop .amber-particles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+@keyframes meshDrift {
+  from {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(1.5%, 1.5%, 0) scale(1.04);
+  }
+}
+
 .immersive-switch {
-  display: inline-flex;
+  --tab: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
-  gap: 2px;
   padding: 3px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--surface) 58%, transparent);
@@ -214,10 +257,36 @@ a {
   box-shadow:
     inset 0 1px 0 var(--shine),
     var(--shadow-sm);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
-  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
+}
+.immersive-switch:has(a:nth-child(2)[aria-current='page']) {
+  --tab: 1;
+}
+.immersive-switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--raised);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(calc(var(--tab) * 100%));
+  transition: transform 0.32s var(--curve);
+  pointer-events: none;
+  z-index: 0;
+}
+[data-theme='dark'] .immersive-switch::before {
+  background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    var(--shadow-sm);
 }
 .immersive-switch a {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -229,10 +298,7 @@ a {
   letter-spacing: 0.02em;
   color: var(--muted);
   white-space: nowrap;
-  transition:
-    color 0.18s ease,
-    background-color 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: color 0.2s ease;
 }
 .immersive-switch a:hover {
   color: var(--ink);
@@ -240,14 +306,6 @@ a {
 .immersive-switch a[aria-current='page'] {
   color: var(--ink);
   font-weight: 580;
-  background: var(--raised);
-  box-shadow: var(--shadow-sm);
-}
-[data-theme='dark'] .immersive-switch a[aria-current='page'] {
-  background: color-mix(in srgb, var(--accent) 16%, var(--raised));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    var(--shadow-sm);
 }
 .navbar-immersive .brand,
 .immersive-switch,
@@ -537,6 +595,12 @@ a {
   }
   .immersive-switch {
     padding: 2px;
+  }
+  .immersive-switch::before {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
   }
   .immersive-switch a {
     height: 28px;
@@ -1134,6 +1198,7 @@ button,
   background: rgba(12, 18, 34, 0.36);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  animation: backdropFade 0.2s ease;
 }
 [data-theme='dark'] .island-modal-backdrop {
   background: rgba(4, 7, 16, 0.62);
@@ -1152,6 +1217,7 @@ button,
     inset 0 1px 0 var(--shine);
   display: grid;
   gap: 14px;
+  animation: modalPop 0.24s var(--curve);
 }
 
 .island-modal-head {
@@ -1349,6 +1415,17 @@ button,
   from {
     opacity: 0;
     transform: translateY(7px);
+  }
+}
+@keyframes backdropFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.972);
   }
 }
 @keyframes expand {

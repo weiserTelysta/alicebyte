@@ -5,7 +5,6 @@ import { reportClientError, setBridgeDiag } from '../shared/clientDiagnostics'
 import { cyberAmberCopy } from '../site/content'
 import { CommunityGallery } from './CommunityGallery'
 import { OutputDock } from './OutputDock'
-import { ParticleBackdrop } from './ParticleBackdrop'
 import { PluginGuideModal } from './PluginGuideModal'
 import { fetchMediaRange, getPlayInfo, getVideoMeta, pingBridge, resolveB23 } from './engine/bridgeClient'
 import { encodeClipToGif, terminateEncoder } from './engine/gifEncoder'
@@ -431,8 +430,6 @@ export function CyberAmberApp({ locale }) {
 
   return (
     <div className={styles.root}>
-      <ParticleBackdrop className={styles.backdrop} />
-
       <main className={`${styles.main} wrap`}>
         <section className={styles.stage} style={{ viewTransitionName: 'cyber-amber-card' }}>
           <div className={styles.titleBlock}>
