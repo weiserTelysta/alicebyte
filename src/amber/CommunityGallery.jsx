@@ -410,9 +410,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       if (rootId) {
         setComments((prev) =>
           prev.map((c) =>
-            c.id === rootId
-              ? { ...c, replies: (c.replies || []).filter((r) => r.id !== commentId) }
-              : c
+            c.id === rootId ? { ...c, replies: (c.replies || []).filter((r) => r.id !== commentId) } : c
           )
         )
       } else {
@@ -893,9 +891,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                         <time>{formatCommentTime(n.createdAt, ui)}</time>
                       </div>
                       {(n.preview || n.amberTitle) && (
-                        <span className="notif-item-preview">
-                          {n.preview || n.amberTitle}
-                        </span>
+                        <span className="notif-item-preview">{n.preview || n.amberTitle}</span>
                       )}
                     </button>
                   ))}
@@ -1646,484 +1642,483 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         </div>
       )}
 
-      {detailItem && (() => {
-        const catMeta = copy.tags.find((x) => x.id === detailItem.category)
-        return (
-          <div
-            className="modal-backdrop detail-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="detail-modal-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) closeDetail()
-            }}
-          >
-            <div className="modal-card glass detail-split-card">
-              <div className="detail-top-bar">
-                <h2 id="detail-modal-title">{detailItem.title}</h2>
-                <button type="button" className="dialog-close" onClick={closeDetail}>
-                  ×
-                </button>
-              </div>
+      {detailItem &&
+        (() => {
+          const catMeta = copy.tags.find((x) => x.id === detailItem.category)
+          return (
+            <div
+              className="modal-backdrop detail-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="detail-modal-title"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) closeDetail()
+              }}
+            >
+              <div className="modal-card glass detail-split-card">
+                <div className="detail-top-bar">
+                  <h2 id="detail-modal-title">{detailItem.title}</h2>
+                  <button type="button" className="dialog-close" onClick={closeDetail}>
+                    ×
+                  </button>
+                </div>
 
-              <div className="detail-split-body">
-                <div className="detail-left">
-                  <div className="detail-media-stage">
-                    <img src={detailItem.gifUrl} alt={detailItem.title} />
-                  </div>
+                <div className="detail-split-body">
+                  <div className="detail-left">
+                    <div className="detail-media-stage">
+                      <img src={detailItem.gifUrl} alt={detailItem.title} />
+                    </div>
 
-                  {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
+                    {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
 
-                  <div className="detail-meta-row">
-                    <div className="detail-author">
-                      {detailItem.authorAvatarUrl ? (
-                        <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
-                      ) : (
-                        <span className="detail-avatar-fallback">
-                          {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
+                    <div className="detail-meta-row">
+                      <div className="detail-author">
+                        {detailItem.authorAvatarUrl ? (
+                          <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
+                        ) : (
+                          <span className="detail-avatar-fallback">
+                            {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                        <span>
+                          {detailItem.authorName} <small>#{detailItem.authorUid}</small>
                         </span>
-                      )}
-                      <span>
-                        {detailItem.authorName} <small>#{detailItem.authorUid}</small>
-                      </span>
+                      </div>
+                      <div className="detail-specs">
+                        <span>
+                          {detailItem.width}×{detailItem.height}
+                        </span>
+                        <span>{formatBytes(detailItem.gifBytes)}</span>
+                        <a
+                          href={`https://www.bilibili.com/video/${detailItem.bvid}?p=${detailItem.biliPage || 1}&t=${Math.floor(detailItem.startSec || 0)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
+                        </a>
+                      </div>
                     </div>
-                    <div className="detail-specs">
-                      <span>
-                        {detailItem.width}×{detailItem.height}
-                      </span>
-                      <span>{formatBytes(detailItem.gifBytes)}</span>
-                      <a
-                        href={`https://www.bilibili.com/video/${detailItem.bvid}?p=${detailItem.biliPage || 1}&t=${Math.floor(detailItem.startSec || 0)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {detailItem.bvid} · {formatSeconds(detailItem.startSec)} ↗
-                      </a>
-                    </div>
-                  </div>
 
-                  <div className="detail-tags">
-                    {catMeta && (
-                      <button
-                        type="button"
-                        className="detail-cat-badge"
-                        onClick={() => {
-                          closeDetail()
-                          setTag(catMeta.id)
-                          setPage(1)
-                        }}
-                      >
-                        {catMeta.label}
-                      </button>
-                    )}
-                    {Array.isArray(detailItem.tags) &&
-                      detailItem.tags.map((t) => (
+                    <div className="detail-tags">
+                      {catMeta && (
                         <button
-                          key={t}
                           type="button"
+                          className="detail-cat-badge"
                           onClick={() => {
                             closeDetail()
-                            setActiveHashtag(t)
+                            setTag(catMeta.id)
                             setPage(1)
                           }}
                         >
-                          #{t}
+                          {catMeta.label}
                         </button>
-                      ))}
-                    <button
-                      type="button"
-                      className="detail-tag-add"
-                      title={ui.addTagBtn}
-                      onClick={() => setDetailTab('tags')}
-                    >
-                      + {ui.tabTags}
-                    </button>
-                  </div>
-
-                  <div className="detail-actions">
-                    <a
-                      href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
-                      download={`${detailItem.bvid}-${detailItem.id}.gif`}
-                      className="button primary"
-                    >
-                      {copy.dockDownload} GIF
-                    </a>
-                    <button
-                      type="button"
-                      className={'button secondary' + (detailItem.liked ? ' liked-pill' : '')}
-                      onClick={() => toggleLike(detailItem.id)}
-                    >
-                      ♥ {detailItem.likeCount}
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary"
-                      onClick={() => {
-                        const shareUrl = `${window.location.origin}${window.location.pathname}?amber=${encodeURIComponent(detailItem.id)}`
-                        navigator.clipboard?.writeText(shareUrl).catch(() => {})
-                        setCopiedLink(true)
-                        setTimeout(() => setCopiedLink(false), 1600)
-                      }}
-                    >
-                      {copiedLink ? ui.linkCopied : ui.shareLink}
-                    </button>
-                    <button
-                      type="button"
-                      className="detail-report-link"
-                      onClick={() => {
-                        const target = detailItem
-                        closeDetail()
-                        setReportTarget(target)
-                      }}
-                    >
-                      <svg
-                        viewBox="0 0 16 16"
-                        width="13"
-                        height="13"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M3 2.5v11M3 3.5h8.5l-1.8 3 1.8 3H3" />
-                      </svg>
-                      <span>{copy.reportAction}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="detail-right">
-                  <div className="detail-right-head">
-                    <div className="detail-panel-tabs" role="tablist">
+                      )}
+                      {Array.isArray(detailItem.tags) &&
+                        detailItem.tags.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => {
+                              closeDetail()
+                              setActiveHashtag(t)
+                              setPage(1)
+                            }}
+                          >
+                            #{t}
+                          </button>
+                        ))}
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={detailTab === 'comments'}
-                        className={detailTab === 'comments' ? 'active' : ''}
-                        onClick={() => setDetailTab('comments')}
-                      >
-                        {ui.tabComments}
-                        {commentsTotal > 0 ? ` (${commentsTotal})` : ''}
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={detailTab === 'tags'}
-                        className={detailTab === 'tags' ? 'active' : ''}
+                        className="detail-tag-add"
+                        title={ui.addTagBtn}
                         onClick={() => setDetailTab('tags')}
                       >
-                        {ui.tabTags}
-                        {tagVotes.length > 0 ? ` (${tagVotes.length})` : ''}
+                        + {ui.tabTags}
                       </button>
                     </div>
-                    {detailTab === 'comments' && (
-                      <div className="comment-sort-switch">
-                        <button
-                          type="button"
-                          className={commentsSort === 'hot' ? 'active' : ''}
-                          onClick={() => setCommentsSort('hot')}
+
+                    <div className="detail-actions">
+                      <a
+                        href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
+                        download={`${detailItem.bvid}-${detailItem.id}.gif`}
+                        className="button primary"
+                      >
+                        {copy.dockDownload} GIF
+                      </a>
+                      <button
+                        type="button"
+                        className={'button secondary' + (detailItem.liked ? ' liked-pill' : '')}
+                        onClick={() => toggleLike(detailItem.id)}
+                      >
+                        ♥ {detailItem.likeCount}
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={() => {
+                          const shareUrl = `${window.location.origin}/g/${encodeURIComponent(detailItem.id)}`
+                          navigator.clipboard?.writeText(shareUrl).catch(() => {})
+                          setCopiedLink(true)
+                          setTimeout(() => setCopiedLink(false), 1600)
+                        }}
+                      >
+                        {copiedLink ? ui.linkCopied : ui.shareLink}
+                      </button>
+                      <button
+                        type="button"
+                        className="detail-report-link"
+                        onClick={() => {
+                          const target = detailItem
+                          closeDetail()
+                          setReportTarget(target)
+                        }}
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          width="13"
+                          height="13"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
                         >
-                          {ui.sortHot}
-                        </button>
-                        <button
-                          type="button"
-                          className={commentsSort === 'time' ? 'active' : ''}
-                          onClick={() => setCommentsSort('time')}
-                        >
-                          {ui.sortTime}
-                        </button>
-                      </div>
-                    )}
+                          <path d="M3 2.5v11M3 3.5h8.5l-1.8 3 1.8 3H3" />
+                        </svg>
+                        <span>{copy.reportAction}</span>
+                      </button>
+                    </div>
                   </div>
 
-                  {detailTab === 'comments' ? (
-                    <>
-                      <div className="detail-panel-body">
-                        {commentsLoading && !comments.length ? (
-                          <p className="dialog-lead">{ui.loadingComments}</p>
-                        ) : !comments.length ? (
-                          <p className="comment-empty">{ui.noComments}</p>
-                        ) : (
-                          <ul className="comment-list">
-                            {comments.map((c) => (
-                              <li key={c.id} className="comment-thread">
-                                <div className="comment-item">
-                                  <div className="comment-avatar">
-                                    {c.authorAvatarUrl ? (
-                                      <img src={c.authorAvatarUrl} alt="" />
-                                    ) : (
-                                      (c.authorName || 'A').slice(0, 1).toUpperCase()
-                                    )}
-                                  </div>
-                                  <div className="comment-main">
-                                    <div className="comment-meta">
-                                      <strong>{c.authorName}</strong>
-                                      {c.isAmberAuthor && (
-                                        <span className="comment-badge">{ui.authorBadge}</span>
-                                      )}
-                                      {c.isPinned && (
-                                        <span className="comment-pin-badge">{ui.pinnedBadge}</span>
-                                      )}
-                                      <time>{formatCommentTime(c.createdAt, ui)}</time>
-                                    </div>
-                                    <p className="comment-body">{c.body}</p>
-                                    <div className="comment-action-bar">
-                                      <button
-                                        type="button"
-                                        className={'comment-like-btn' + (c.liked ? ' liked' : '')}
-                                        onClick={() => handleToggleCommentLike(c.id)}
-                                      >
-                                        ♥ {c.likeCount || 0}
-                                      </button>
-                                      {user && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setReplyTarget(c)
-                                            commentInputRef.current?.focus()
-                                          }}
-                                        >
-                                          {ui.reply}
-                                        </button>
-                                      )}
-                                      {c.canPin && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleToggleCommentPin(c.id)}
-                                        >
-                                          {c.isPinned ? ui.unpin : ui.pin}
-                                        </button>
-                                      )}
-                                      {c.canDelete && (
-                                        <button
-                                          type="button"
-                                          className="danger"
-                                          onClick={() => handleDeleteComment(c.id)}
-                                        >
-                                          {ui.del}
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {Array.isArray(c.replies) && c.replies.length > 0 && (
-                                  <ul className="comment-replies">
-                                    {c.replies.map((r) => (
-                                      <li key={r.id} className="comment-item comment-reply-item">
-                                        <div className="comment-avatar comment-avatar-sm">
-                                          {r.authorAvatarUrl ? (
-                                            <img src={r.authorAvatarUrl} alt="" />
-                                          ) : (
-                                            (r.authorName || 'A').slice(0, 1).toUpperCase()
-                                          )}
-                                        </div>
-                                        <div className="comment-main">
-                                          <div className="comment-meta">
-                                            <strong>{r.authorName}</strong>
-                                            {r.isAmberAuthor && (
-                                              <span className="comment-badge">{ui.authorBadge}</span>
-                                            )}
-                                            <time>{formatCommentTime(r.createdAt, ui)}</time>
-                                          </div>
-                                          <p className="comment-body">
-                                            {r.replyToName && r.replyToId !== c.id && (
-                                              <span className="comment-reply-ref">
-                                                @{r.replyToName}{' '}
-                                              </span>
-                                            )}
-                                            {r.body}
-                                          </p>
-                                          <div className="comment-action-bar">
-                                            <button
-                                              type="button"
-                                              className={
-                                                'comment-like-btn' + (r.liked ? ' liked' : '')
-                                              }
-                                              onClick={() => handleToggleCommentLike(r.id, c.id)}
-                                            >
-                                              ♥ {r.likeCount || 0}
-                                            </button>
-                                            {user && (
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setReplyTarget(r)
-                                                  commentInputRef.current?.focus()
-                                                }}
-                                              >
-                                                {ui.reply}
-                                              </button>
-                                            )}
-                                            {r.canDelete && (
-                                              <button
-                                                type="button"
-                                                className="danger"
-                                                onClick={() => handleDeleteComment(r.id, c.id)}
-                                              >
-                                                {ui.del}
-                                              </button>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {commentsHasMore && (
+                  <div className="detail-right">
+                    <div className="detail-right-head">
+                      <div className="detail-panel-tabs" role="tablist">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={detailTab === 'comments'}
+                          className={detailTab === 'comments' ? 'active' : ''}
+                          onClick={() => setDetailTab('comments')}
+                        >
+                          {ui.tabComments}
+                          {commentsTotal > 0 ? ` (${commentsTotal})` : ''}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={detailTab === 'tags'}
+                          className={detailTab === 'tags' ? 'active' : ''}
+                          onClick={() => setDetailTab('tags')}
+                        >
+                          {ui.tabTags}
+                          {tagVotes.length > 0 ? ` (${tagVotes.length})` : ''}
+                        </button>
+                      </div>
+                      {detailTab === 'comments' && (
+                        <div className="comment-sort-switch">
                           <button
                             type="button"
-                            className="comment-more-btn"
-                            disabled={commentsLoading}
-                            onClick={() =>
-                              loadComments(detailItem.id, commentsPage + 1, true, commentsSort)
-                            }
+                            className={commentsSort === 'hot' ? 'active' : ''}
+                            onClick={() => setCommentsSort('hot')}
                           >
-                            {commentsLoading ? ui.loading : ui.loadMoreComments}
+                            {ui.sortHot}
                           </button>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            className={commentsSort === 'time' ? 'active' : ''}
+                            onClick={() => setCommentsSort('time')}
+                          >
+                            {ui.sortTime}
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                      <div className="detail-panel-foot">
-                        {user ? (
-                          <form className="comment-form" onSubmit={handleCommentSubmit}>
-                            {replyTarget && (
-                              <div className="reply-chip">
-                                <span>{ui.replyTo(replyTarget.authorName)}</span>
-                                <button type="button" onClick={() => setReplyTarget(null)}>
-                                  ×
+                    {detailTab === 'comments' ? (
+                      <>
+                        <div className="detail-panel-body">
+                          {commentsLoading && !comments.length ? (
+                            <p className="dialog-lead">{ui.loadingComments}</p>
+                          ) : !comments.length ? (
+                            <p className="comment-empty">{ui.noComments}</p>
+                          ) : (
+                            <ul className="comment-list">
+                              {comments.map((c) => (
+                                <li key={c.id} className="comment-thread">
+                                  <div className="comment-item">
+                                    <div className="comment-avatar">
+                                      {c.authorAvatarUrl ? (
+                                        <img src={c.authorAvatarUrl} alt="" />
+                                      ) : (
+                                        (c.authorName || 'A').slice(0, 1).toUpperCase()
+                                      )}
+                                    </div>
+                                    <div className="comment-main">
+                                      <div className="comment-meta">
+                                        <strong>{c.authorName}</strong>
+                                        {c.isAmberAuthor && (
+                                          <span className="comment-badge">{ui.authorBadge}</span>
+                                        )}
+                                        {c.isPinned && (
+                                          <span className="comment-pin-badge">{ui.pinnedBadge}</span>
+                                        )}
+                                        <time>{formatCommentTime(c.createdAt, ui)}</time>
+                                      </div>
+                                      <p className="comment-body">{c.body}</p>
+                                      <div className="comment-action-bar">
+                                        <button
+                                          type="button"
+                                          className={'comment-like-btn' + (c.liked ? ' liked' : '')}
+                                          onClick={() => handleToggleCommentLike(c.id)}
+                                        >
+                                          ♥ {c.likeCount || 0}
+                                        </button>
+                                        {user && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setReplyTarget(c)
+                                              commentInputRef.current?.focus()
+                                            }}
+                                          >
+                                            {ui.reply}
+                                          </button>
+                                        )}
+                                        {c.canPin && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleCommentPin(c.id)}
+                                          >
+                                            {c.isPinned ? ui.unpin : ui.pin}
+                                          </button>
+                                        )}
+                                        {c.canDelete && (
+                                          <button
+                                            type="button"
+                                            className="danger"
+                                            onClick={() => handleDeleteComment(c.id)}
+                                          >
+                                            {ui.del}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {Array.isArray(c.replies) && c.replies.length > 0 && (
+                                    <ul className="comment-replies">
+                                      {c.replies.map((r) => (
+                                        <li key={r.id} className="comment-item comment-reply-item">
+                                          <div className="comment-avatar comment-avatar-sm">
+                                            {r.authorAvatarUrl ? (
+                                              <img src={r.authorAvatarUrl} alt="" />
+                                            ) : (
+                                              (r.authorName || 'A').slice(0, 1).toUpperCase()
+                                            )}
+                                          </div>
+                                          <div className="comment-main">
+                                            <div className="comment-meta">
+                                              <strong>{r.authorName}</strong>
+                                              {r.isAmberAuthor && (
+                                                <span className="comment-badge">{ui.authorBadge}</span>
+                                              )}
+                                              <time>{formatCommentTime(r.createdAt, ui)}</time>
+                                            </div>
+                                            <p className="comment-body">
+                                              {r.replyToName && r.replyToId !== c.id && (
+                                                <span className="comment-reply-ref">
+                                                  @{r.replyToName}{' '}
+                                                </span>
+                                              )}
+                                              {r.body}
+                                            </p>
+                                            <div className="comment-action-bar">
+                                              <button
+                                                type="button"
+                                                className={'comment-like-btn' + (r.liked ? ' liked' : '')}
+                                                onClick={() => handleToggleCommentLike(r.id, c.id)}
+                                              >
+                                                ♥ {r.likeCount || 0}
+                                              </button>
+                                              {user && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setReplyTarget(r)
+                                                    commentInputRef.current?.focus()
+                                                  }}
+                                                >
+                                                  {ui.reply}
+                                                </button>
+                                              )}
+                                              {r.canDelete && (
+                                                <button
+                                                  type="button"
+                                                  className="danger"
+                                                  onClick={() => handleDeleteComment(r.id, c.id)}
+                                                >
+                                                  {ui.del}
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+
+                          {commentsHasMore && (
+                            <button
+                              type="button"
+                              className="comment-more-btn"
+                              disabled={commentsLoading}
+                              onClick={() =>
+                                loadComments(detailItem.id, commentsPage + 1, true, commentsSort)
+                              }
+                            >
+                              {commentsLoading ? ui.loading : ui.loadMoreComments}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="detail-panel-foot">
+                          {user ? (
+                            <form className="comment-form" onSubmit={handleCommentSubmit}>
+                              {replyTarget && (
+                                <div className="reply-chip">
+                                  <span>{ui.replyTo(replyTarget.authorName)}</span>
+                                  <button type="button" onClick={() => setReplyTarget(null)}>
+                                    ×
+                                  </button>
+                                </div>
+                              )}
+                              <div className="comment-input-row">
+                                <input
+                                  ref={commentInputRef}
+                                  type="text"
+                                  maxLength={300}
+                                  required
+                                  value={commentText}
+                                  onChange={(e) => setCommentText(e.target.value)}
+                                  placeholder={
+                                    replyTarget
+                                      ? ui.replyPlaceholder(replyTarget.authorName)
+                                      : ui.commentPlaceholder
+                                  }
+                                />
+                                <button
+                                  type="submit"
+                                  className="button primary"
+                                  disabled={commentBusy || !commentText.trim()}
+                                >
+                                  {commentBusy ? '…' : ui.send}
                                 </button>
                               </div>
-                            )}
-                            <div className="comment-input-row">
-                              <input
-                                ref={commentInputRef}
-                                type="text"
-                                maxLength={300}
-                                required
-                                value={commentText}
-                                onChange={(e) => setCommentText(e.target.value)}
-                                placeholder={
-                                  replyTarget
-                                    ? ui.replyPlaceholder(replyTarget.authorName)
-                                    : ui.commentPlaceholder
-                                }
-                              />
-                              <button
-                                type="submit"
-                                className="button primary"
-                                disabled={commentBusy || !commentText.trim()}
-                              >
-                                {commentBusy ? '…' : ui.send}
-                              </button>
-                            </div>
-                            {commentMsg && <p className="form-msg">{commentMsg}</p>}
-                          </form>
-                        ) : (
-                          <button
-                            type="button"
-                            className="comment-login-hint"
-                            onClick={() => {
-                              setAuthTab('login')
-                              setAuthOpen(true)
-                            }}
-                          >
-                            {ui.loginToComment}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="detail-panel-body">
-                        <p className="tag-vote-hint">{ui.tagThresholdHint(tagVoteThreshold)}</p>
-                        {tagVoteLoading && !tagVotes.length ? (
-                          <p className="dialog-lead">{ui.loading}</p>
-                        ) : !tagVotes.length ? (
-                          <p className="comment-empty">{ui.noTagVotes}</p>
-                        ) : (
-                          <ul className="tag-vote-list">
-                            {tagVotes.map((tv) => (
-                              <li key={tv.tag} className="tag-vote-row">
-                                <div className="tag-vote-info">
-                                  <strong>#{tv.tag}</strong>
-                                  {tv.promoted ? (
-                                    <span className="tag-promoted-badge">{ui.tagPromoted}</span>
-                                  ) : (
-                                    <span className="tag-vote-progress">
-                                      {tv.votes} / {tagVoteThreshold}
-                                    </span>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={proposeTagBusy}
-                                  className={'tag-vote-btn' + (tv.voted ? ' voted' : '')}
-                                  onClick={() => handleVoteTag(tv.tag)}
-                                >
-                                  {tv.voted ? `✓ ${tv.votes}` : `+1 · ${tv.votes}`}
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
+                              {commentMsg && <p className="form-msg">{commentMsg}</p>}
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              className="comment-login-hint"
+                              onClick={() => {
+                                setAuthTab('login')
+                                setAuthOpen(true)
+                              }}
+                            >
+                              {ui.loginToComment}
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="detail-panel-body">
+                          <p className="tag-vote-hint">{ui.tagThresholdHint(tagVoteThreshold)}</p>
+                          {tagVoteLoading && !tagVotes.length ? (
+                            <p className="dialog-lead">{ui.loading}</p>
+                          ) : !tagVotes.length ? (
+                            <p className="comment-empty">{ui.noTagVotes}</p>
+                          ) : (
+                            <ul className="tag-vote-list">
+                              {tagVotes.map((tv) => (
+                                <li key={tv.tag} className="tag-vote-row">
+                                  <div className="tag-vote-info">
+                                    <strong>#{tv.tag}</strong>
+                                    {tv.promoted ? (
+                                      <span className="tag-promoted-badge">{ui.tagPromoted}</span>
+                                    ) : (
+                                      <span className="tag-vote-progress">
+                                        {tv.votes} / {tagVoteThreshold}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={proposeTagBusy}
+                                    className={'tag-vote-btn' + (tv.voted ? ' voted' : '')}
+                                    onClick={() => handleVoteTag(tv.tag)}
+                                  >
+                                    {tv.voted ? `✓ ${tv.votes}` : `+1 · ${tv.votes}`}
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
 
-                      <div className="detail-panel-foot">
-                        {user ? (
-                          <form
-                            className="comment-form"
-                            onSubmit={(e) => {
-                              e.preventDefault()
-                              handleVoteTag(proposeTagText)
-                            }}
-                          >
-                            <div className="comment-input-row">
-                              <input
-                                type="text"
-                                maxLength={16}
-                                value={proposeTagText}
-                                onChange={(e) => setProposeTagText(e.target.value)}
-                                placeholder={ui.proposeTagPlaceholder}
-                              />
-                              <button
-                                type="submit"
-                                className="button primary"
-                                disabled={proposeTagBusy || !proposeTagText.trim()}
-                              >
-                                {proposeTagBusy ? '…' : ui.proposeTagBtn}
-                              </button>
-                            </div>
-                            {proposeTagMsg && <p className="form-msg">{proposeTagMsg}</p>}
-                          </form>
-                        ) : (
-                          <button
-                            type="button"
-                            className="comment-login-hint"
-                            onClick={() => {
-                              setAuthTab('login')
-                              setAuthOpen(true)
-                            }}
-                          >
-                            {ui.loginToVoteTag}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
+                        <div className="detail-panel-foot">
+                          {user ? (
+                            <form
+                              className="comment-form"
+                              onSubmit={(e) => {
+                                e.preventDefault()
+                                handleVoteTag(proposeTagText)
+                              }}
+                            >
+                              <div className="comment-input-row">
+                                <input
+                                  type="text"
+                                  maxLength={16}
+                                  value={proposeTagText}
+                                  onChange={(e) => setProposeTagText(e.target.value)}
+                                  placeholder={ui.proposeTagPlaceholder}
+                                />
+                                <button
+                                  type="submit"
+                                  className="button primary"
+                                  disabled={proposeTagBusy || !proposeTagText.trim()}
+                                >
+                                  {proposeTagBusy ? '…' : ui.proposeTagBtn}
+                                </button>
+                              </div>
+                              {proposeTagMsg && <p className="form-msg">{proposeTagMsg}</p>}
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              className="comment-login-hint"
+                              onClick={() => {
+                                setAuthTab('login')
+                                setAuthOpen(true)
+                              }}
+                            >
+                              {ui.loginToVoteTag}
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )
-      })()}
+          )
+        })()}
 
       {reportTarget && (
         <div

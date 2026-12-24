@@ -14,6 +14,33 @@ let mineFilter = 'all'
 let mineQuery = ''
 let amberFilter = 'all'
 let amberQuery = ''
+const amberCache = new Map()
+
+const CATEGORIES = [
+  ['anime', '番剧', 'Anime', 'アニメ'],
+  ['douga', '动画', 'Animation', '動画'],
+  ['game', '游戏', 'Games', 'ゲーム'],
+  ['kichiku', '鬼畜', 'YTPMV', '音MAD'],
+  ['dance', '舞蹈', 'Dance', 'ダンス'],
+  ['film', '影视', 'Film', '映画・ドラマ'],
+  ['music', '音乐', 'Music', '音楽'],
+  ['ent', '娱乐', 'Variety', 'エンタメ'],
+  ['tech', '科技', 'Tech', 'テクノロジー'],
+  ['knowledge', '知识', 'Knowledge', '知識'],
+  ['food', '美食', 'Food', 'グルメ'],
+  ['pet', '动物圈', 'Pets', '動物'],
+  ['sports', '运动', 'Sports', 'スポーツ'],
+  ['life', '生活', 'Life', '生活'],
+  ['fashion', '时尚', 'Fashion', 'ファッション'],
+  ['car', '汽车', 'Auto', '車'],
+  ['other', '其他', 'Other', 'その他'],
+]
+
+function catLabel(id) {
+  const found = CATEGORIES.find((c) => c[0] === id)
+  if (!found) return id || 'other'
+  return lang === 'en' ? found[2] : lang === 'ja' ? found[3] : found[1]
+}
 
 const ROLE_LABELS = {
   superadmin: '超级管理员',
@@ -119,7 +146,16 @@ const CONSOLE_I18N = {
     all: '全部',
     searchPh: '搜索标题或 BV 号…',
     view: '查看',
+    edit: '编辑',
     del: '删除',
+    cancel: '取消',
+    save: '保存修改',
+    editTitle: '编辑赛博琥珀',
+    fieldTitle: '标题',
+    fieldCategory: '分区',
+    fieldTags: '标签（空格或逗号分隔，最多 8 个）',
+    fieldCaption: '推荐词（选填，最多 120 字）',
+    indexnowSync: '同步推送 IndexNow',
     loading: '加载中…',
     changeAvatar: '更换头像',
     saveName: '保存昵称',
@@ -168,7 +204,16 @@ const CONSOLE_I18N = {
     all: 'All',
     searchPh: 'Search title or BV…',
     view: 'View',
+    edit: 'Edit',
     del: 'Delete',
+    cancel: 'Cancel',
+    save: 'Save changes',
+    editTitle: 'Edit Cyber Amber',
+    fieldTitle: 'Title',
+    fieldCategory: 'Category',
+    fieldTags: 'Tags (space or comma separated, up to 8)',
+    fieldCaption: 'Caption (optional, max 120 chars)',
+    indexnowSync: 'Push all to IndexNow',
     loading: 'Loading…',
     changeAvatar: 'Change avatar',
     saveName: 'Save name',
@@ -217,7 +262,16 @@ const CONSOLE_I18N = {
     all: 'すべて',
     searchPh: 'タイトルまたは BV を検索…',
     view: '見る',
+    edit: '編集',
     del: '削除',
+    cancel: 'キャンセル',
+    save: '変更を保存',
+    editTitle: 'サイバーアンバーを編集',
+    fieldTitle: 'タイトル',
+    fieldCategory: 'カテゴリ',
+    fieldTags: 'タグ（スペースまたはカンマ区切り・最大8個）',
+    fieldCaption: '紹介コメント（任意・120文字以内）',
+    indexnowSync: 'IndexNow へ一括送信',
     loading: '読み込み中…',
     changeAvatar: 'アイコン変更',
     saveName: '名前を保存',
@@ -300,6 +354,8 @@ async function cropAvatarWebp(file) {
 
 async function renderMine() {
   const { items } = await req('/api/amber/mine')
+  items.forEach((i) => amberCache.set(i.id, i))
+  const dict = t()
   const q = mineQuery.trim().toLowerCase()
   const filtered = items.filter((i) => {
     if (mineFilter !== 'all' && i.status !== mineFilter) return false
@@ -314,18 +370,18 @@ async function renderMine() {
       <div class="toolbar">
         <div class="seg-group">
           ${[
-            ['all', `全部 ${items.length}`],
-            ['approved', '已陈列'],
-            ['pending', '审核中'],
-            ['rejected', '已驳回'],
+            ['all', `${dict.all} ${items.length}`],
+            ['approved', dict.status.approved],
+            ['pending', dict.status.pending],
+            ['rejected', dict.status.rejected],
           ]
             .map(
               ([k, label]) =>
-                `<button type="button" class="seg-btn ${mineFilter === k ? 'active' : ''}" data-mine-filter="${k}">${label}</button>`
+                `<button type="button" class="seg-btn ${mineFilter === k ? 'active' : ''}" data-mine-filter="${k}">${esc(label)}</button>`
             )
             .join('')}
         </div>
-        <input type="search" id="mine-search" class="search-input" value="${esc(mineQuery)}" placeholder="搜索标题或 BV 号…" />
+        <input type="search" id="mine-search" class="search-input" value="${esc(mineQuery)}" placeholder="${esc(dict.searchPh)}" />
       </div>
       ${
         !filtered.length
@@ -343,6 +399,7 @@ async function renderMine() {
                       <strong>${esc(i.title)}</strong>
                       <div class="meta">
                         ${statusPill(i.status)}
+                        <span>${esc(catLabel(i.category || 'other'))}</span>
                         <span>${esc(i.bvid)}</span>
                         <span>${fmtBytes(i.gif_bytes)}</span>
                         <span>♥ ${i.like_count}</span>
@@ -351,8 +408,9 @@ async function renderMine() {
                     </div>
                   </div>
                   <div class="actions">
-                    ${i.status === 'approved' ? `<a class="btn" href="/products/cyber-amber?amber=${esc(i.id)}">查看</a>` : ''}
-                    <button type="button" class="btn danger" data-act="delete-mine" data-id="${esc(i.id)}">删除</button>
+                    ${i.status === 'approved' ? `<a class="btn" href="/g/${esc(i.id)}">${esc(dict.view)}</a>` : ''}
+                    <button type="button" class="btn" data-act="edit-amber" data-id="${esc(i.id)}">${esc(dict.edit)}</button>
+                    <button type="button" class="btn danger" data-act="delete-mine" data-id="${esc(i.id)}">${esc(dict.del)}</button>
                   </div>
                 </div>`
               )
@@ -474,6 +532,8 @@ async function renderPending() {
 
 async function renderAmbers() {
   const { items, mediaBase } = await req(`${API}/ambers`)
+  items.forEach((i) => amberCache.set(i.id, i))
+  const dict = t()
   const base = String(mediaBase || '/api/media').replace(/\/+$/, '')
   const q = amberQuery.trim().toLowerCase()
   const filtered = items.filter((i) => {
@@ -520,6 +580,7 @@ async function renderAmbers() {
                       <strong>${esc(i.title)}</strong>
                       <div class="meta">
                         ${statusPill(i.status)}
+                        <span>${esc(catLabel(i.category || 'other'))}</span>
                         <span>${esc(i.author_name)} #${esc(i.author_uid)}</span>
                         <span>${esc(i.bvid)}</span>
                         <span>♥ ${i.like_count} · 👁 ${i.raw_impressions}</span>
@@ -529,13 +590,18 @@ async function renderAmbers() {
                   </div>
                   <div class="actions">
                     ${
+                      i.status !== 'removed'
+                        ? `<button type="button" class="btn" data-act="edit-amber" data-id="${esc(i.id)}">${esc(dict.edit)}</button>`
+                        : ''
+                    }
+                    ${
                       i.status === 'approved'
-                        ? `<button type="button" class="btn ${featured ? 'primary' : ''}" data-act="toggle-feature" data-id="${esc(i.id)}" data-boost="${featured ? '1' : '2'}">${featured ? '已精选' : '设为精选'}</button>
-                           <button type="button" class="btn" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="1">隐藏</button>
-                           <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>`
+                        ? `<button type="button" class="btn ${featured ? 'primary' : ''}" data-act="toggle-feature" data-id="${esc(i.id)}" data-boost="${featured ? '1' : '2'}">${featured ? esc(dict.featured) : esc(dict.setFeatured)}</button>
+                           <button type="button" class="btn" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="1">${esc(dict.hide)}</button>
+                           <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">${esc(dict.takedown)}</button>`
                         : i.status === 'hidden'
-                          ? `<button type="button" class="btn ok" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="0">恢复公开</button>
-                             <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">物理下架</button>`
+                          ? `<button type="button" class="btn ok" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="0">${esc(dict.restore)}</button>
+                             <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">${esc(dict.takedown)}</button>`
                           : ''
                     }
                   </div>
@@ -679,7 +745,8 @@ async function renderOverview() {
       ${
         isSuper
           ? `<div class="actions">
-              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">导出脱敏元数据备份 JSON</a>
+              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">${esc(t().exportBackup)}</a>
+              <button type="button" class="btn" data-act="indexnow-sync">${esc(t().indexnowSync)}</button>
             </div>`
           : ''
       }
@@ -769,6 +836,13 @@ tabBody.addEventListener('click', async (e) => {
     } else if (act === 'delete-comment') {
       if (!confirm('确认删除该条评论？')) { btn.disabled = false; return }
       await req(`/api/amber/${btn.dataset.amber}/comments/${id}`, { method: 'DELETE' })
+    } else if (act === 'edit-amber') {
+      btn.disabled = false
+      openEditAmberModal(id)
+      return
+    } else if (act === 'indexnow-sync') {
+      const res = await req(`${API}/indexnow-sync`, { method: 'POST' })
+      alert(`IndexNow 已推送 ${res.count} 条 URL（状态：${res.submitted ? '已受理' : '待重试'}）`)
     } else if (act === 'delete-mine') {
       if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
       await req(`/api/amber/${id}`, { method: 'DELETE' })
@@ -806,7 +880,71 @@ document.querySelectorAll('.nav-item').forEach((item) => {
 
 document.getElementById('logout-btn')?.addEventListener('click', async () => {
   await req('/api/auth/logout', { method: 'POST' })
-  boot()
+  const editDialog = document.getElementById('edit-amber-dialog')
+const editForm = document.getElementById('edit-amber-form')
+const editErr = document.getElementById('edit-amber-error')
+const editCatSelect = document.getElementById('edit-category-select')
+
+function openEditAmberModal(id) {
+  const item = amberCache.get(id)
+  if (!item || !editDialog || !editForm) return
+  editErr.textContent = ''
+  document.getElementById('edit-dialog-title').textContent = t().editTitle
+  editCatSelect.innerHTML = CATEGORIES.map(
+    ([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`
+  ).join('')
+  editForm.elements.id.value = item.id
+  editForm.elements.title.value = item.title || ''
+  editForm.elements.category.value = item.category || 'other'
+  let tagsArr = []
+  try {
+    const parsed = JSON.parse(item.tags_json || '[]')
+    if (Array.isArray(parsed)) tagsArr = parsed
+  } catch {}
+  editForm.elements.tags.value = tagsArr.join(' ')
+  editForm.elements.caption.value = item.caption || ''
+  if (!editDialog.open) editDialog.showModal()
+}
+
+document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
+document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
+editDialog?.addEventListener('click', (e) => {
+  if (e.target === editDialog) editDialog.close()
+})
+
+editForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  editErr.textContent = ''
+  const saveBtn = document.getElementById('edit-dialog-save')
+  if (saveBtn) saveBtn.disabled = true
+  try {
+    const id = editForm.elements.id.value
+    const rawTags = String(editForm.elements.tags.value || '')
+    const tags = rawTags
+      .split(/[\s,，#]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+    await req(`/api/amber/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: editForm.elements.title.value.trim(),
+        category: editForm.elements.category.value,
+        caption: editForm.elements.caption.value.trim(),
+        tags,
+      }),
+    })
+    editDialog.close()
+    await renderCurrentTab()
+  } catch (err) {
+    editErr.textContent = err.message
+  } finally {
+    if (saveBtn) saveBtn.disabled = false
+  }
+})
+
+boot()
 })
 
 loginForm.addEventListener('submit', async (e) => {
@@ -829,7 +967,71 @@ loginForm.addEventListener('submit', async (e) => {
         remember: true,
       }),
     })
-    await boot()
+    await const editDialog = document.getElementById('edit-amber-dialog')
+const editForm = document.getElementById('edit-amber-form')
+const editErr = document.getElementById('edit-amber-error')
+const editCatSelect = document.getElementById('edit-category-select')
+
+function openEditAmberModal(id) {
+  const item = amberCache.get(id)
+  if (!item || !editDialog || !editForm) return
+  editErr.textContent = ''
+  document.getElementById('edit-dialog-title').textContent = t().editTitle
+  editCatSelect.innerHTML = CATEGORIES.map(
+    ([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`
+  ).join('')
+  editForm.elements.id.value = item.id
+  editForm.elements.title.value = item.title || ''
+  editForm.elements.category.value = item.category || 'other'
+  let tagsArr = []
+  try {
+    const parsed = JSON.parse(item.tags_json || '[]')
+    if (Array.isArray(parsed)) tagsArr = parsed
+  } catch {}
+  editForm.elements.tags.value = tagsArr.join(' ')
+  editForm.elements.caption.value = item.caption || ''
+  if (!editDialog.open) editDialog.showModal()
+}
+
+document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
+document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
+editDialog?.addEventListener('click', (e) => {
+  if (e.target === editDialog) editDialog.close()
+})
+
+editForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  editErr.textContent = ''
+  const saveBtn = document.getElementById('edit-dialog-save')
+  if (saveBtn) saveBtn.disabled = true
+  try {
+    const id = editForm.elements.id.value
+    const rawTags = String(editForm.elements.tags.value || '')
+    const tags = rawTags
+      .split(/[\s,，#]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+    await req(`/api/amber/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: editForm.elements.title.value.trim(),
+        category: editForm.elements.category.value,
+        caption: editForm.elements.caption.value.trim(),
+        tags,
+      }),
+    })
+    editDialog.close()
+    await renderCurrentTab()
+  } catch (err) {
+    editErr.textContent = err.message
+  } finally {
+    if (saveBtn) saveBtn.disabled = false
+  }
+})
+
+boot()
   } catch (err) {
     loginError.textContent = err.message
   } finally {
@@ -895,5 +1097,69 @@ async function boot(keepTab = false) {
   workspace.hidden = false
   await renderCurrentTab()
 }
+
+const editDialog = document.getElementById('edit-amber-dialog')
+const editForm = document.getElementById('edit-amber-form')
+const editErr = document.getElementById('edit-amber-error')
+const editCatSelect = document.getElementById('edit-category-select')
+
+function openEditAmberModal(id) {
+  const item = amberCache.get(id)
+  if (!item || !editDialog || !editForm) return
+  editErr.textContent = ''
+  document.getElementById('edit-dialog-title').textContent = t().editTitle
+  editCatSelect.innerHTML = CATEGORIES.map(
+    ([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`
+  ).join('')
+  editForm.elements.id.value = item.id
+  editForm.elements.title.value = item.title || ''
+  editForm.elements.category.value = item.category || 'other'
+  let tagsArr = []
+  try {
+    const parsed = JSON.parse(item.tags_json || '[]')
+    if (Array.isArray(parsed)) tagsArr = parsed
+  } catch {}
+  editForm.elements.tags.value = tagsArr.join(' ')
+  editForm.elements.caption.value = item.caption || ''
+  if (!editDialog.open) editDialog.showModal()
+}
+
+document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
+document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
+editDialog?.addEventListener('click', (e) => {
+  if (e.target === editDialog) editDialog.close()
+})
+
+editForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  editErr.textContent = ''
+  const saveBtn = document.getElementById('edit-dialog-save')
+  if (saveBtn) saveBtn.disabled = true
+  try {
+    const id = editForm.elements.id.value
+    const rawTags = String(editForm.elements.tags.value || '')
+    const tags = rawTags
+      .split(/[\s,，#]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+    await req(`/api/amber/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: editForm.elements.title.value.trim(),
+        category: editForm.elements.category.value,
+        caption: editForm.elements.caption.value.trim(),
+        tags,
+      }),
+    })
+    editDialog.close()
+    await renderCurrentTab()
+  } catch (err) {
+    editErr.textContent = err.message
+  } finally {
+    if (saveBtn) saveBtn.disabled = false
+  }
+})
 
 boot()

@@ -1,3 +1,4 @@
+import { pingIndexNow } from './amberPage'
 import { getAuthenticatedSession, recordAudit } from './auth'
 import { HttpError, json, nowSeconds, readJson } from './http'
 import { pushNotification } from './notifications'
@@ -190,6 +191,8 @@ export async function handleConsoleApi(
       amberId,
       preview: row.title,
     })
+    const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
+    await pingIndexNow(env, [`${siteOrigin}/g/${encodeURIComponent(amberId)}`])
     return json({ ok: true, id: amberId, approvedAt: now })
   }
 
@@ -237,7 +240,7 @@ export async function handleConsoleApi(
   // 6. List live/hidden/removed ambers
   if (subPath === '/api/ambers' && request.method === 'GET') {
     const rows = await env.DB.prepare(
-      `SELECT a.id, a.title, a.bvid, a.status, a.like_count, a.raw_impressions, a.hot_score,
+      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.status, a.like_count, a.raw_impressions, a.hot_score,
               a.boost_factor, a.approved_at, a.public_poster_key, a.public_gif_key,
               u.display_name AS author_name, u.public_uid AS author_uid
          FROM ambers a JOIN users u ON u.id = a.author_id
@@ -414,6 +417,24 @@ export async function handleConsoleApi(
     ])
     await recordAudit(env, admin.id, 'user.update_access', 'user', userId, { role, status })
     return json({ ok: true, id: userId, role, status })
+  }
+
+  // 10b. Push all approved /g/<id> URLs to IndexNow (superadmin/admin)
+  if (subPath === '/api/indexnow-sync' && request.method === 'POST') {
+    const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
+    const rows = await env.DB.prepare(
+      `SELECT id FROM ambers WHERE status = 'approved' ORDER BY approved_at DESC LIMIT 100`
+    ).all<{ id: string }>()
+    const urls = [
+      `${siteOrigin}/products/cyber-amber`,
+      ...rows.results.map((r) => `${siteOrigin}/g/${encodeURIComponent(r.id)}`),
+    ]
+    const submitted = await pingIndexNow(env, urls)
+    await recordAudit(env, admin.id, 'seo.indexnow_sync', 'system', null, {
+      count: urls.length,
+      submitted,
+    })
+    return json({ ok: true, count: urls.length, submitted })
   }
 
   // 11. Safe metadata backup export (superadmin only; strictly excludes password_hash, sessions, email_codes, secrets)

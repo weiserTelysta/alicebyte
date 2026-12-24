@@ -95,6 +95,37 @@
       </main>
     </div>
 
+    <dialog id="edit-amber-dialog" class="edit-dialog">
+      <form id="edit-amber-form" class="stack">
+        <div class="edit-dialog-head">
+          <strong id="edit-dialog-title">编辑赛博琥珀</strong>
+          <button type="button" id="edit-dialog-close" class="icon-close" aria-label="关闭">×</button>
+        </div>
+        <input type="hidden" name="id" />
+        <label>
+          <span data-i18n="fieldTitle">标题</span>
+          <input type="text" name="title" required maxlength="60" />
+        </label>
+        <label>
+          <span data-i18n="fieldCategory">分区</span>
+          <select name="category" id="edit-category-select"></select>
+        </label>
+        <label>
+          <span data-i18n="fieldTags">标签（空格或逗号分隔，最多 8 个）</span>
+          <input type="text" name="tags" placeholder="街霸6 名场面" />
+        </label>
+        <label>
+          <span data-i18n="fieldCaption">推荐词（选填，最多 120 字）</span>
+          <textarea name="caption" rows="3" maxlength="120"></textarea>
+        </label>
+        <p class="err" id="edit-amber-error"></p>
+        <div class="actions" style="justify-content:flex-end">
+          <button type="button" class="btn" id="edit-dialog-cancel" data-i18n="cancel">取消</button>
+          <button type="submit" class="btn primary" id="edit-dialog-save" data-i18n="save">保存修改</button>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="/alicebyte-console/console.js"></script>
   </body>
 </html>

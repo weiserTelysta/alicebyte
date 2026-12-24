@@ -26,6 +26,7 @@ export interface ApiEnv {
   TURNSTILE_SECRET?: string
   CF_ZONE_ID?: string
   CF_PURGE_TOKEN?: string
+  INDEXNOW_KEY?: string
 }
 
 export interface UserRecord {

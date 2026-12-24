@@ -372,19 +372,57 @@ label {
   color: var(--muted);
 }
 input,
-select {
+select,
+textarea {
   padding: 9px 12px;
   border-radius: 10px;
   border: 1px solid var(--rule);
   background: var(--raised);
   color: var(--ink);
   font-size: 13.5px;
+  font-family: inherit;
 }
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.edit-dialog {
+  width: min(460px, 92vw);
+  padding: 22px 24px;
+  border-radius: 18px;
+  border: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 22px 60px -16px rgba(10, 18, 36, 0.35);
+}
+.edit-dialog::backdrop {
+  background: rgba(12, 18, 34, 0.48);
+  backdrop-filter: blur(5px);
+}
+.edit-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 16px;
+}
+.icon-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.icon-close:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
 }
 .search-input {
   width: min(240px, 100%);

@@ -1270,6 +1270,93 @@ export async function handleAmberRoutes(
     return json({ ok: true, id: reportId }, 201)
   }
 
+  // 7a. PATCH /api/amber/:id (Author or staff edits title, category, caption, tags)
+  const patchMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})$/.exec(pathname)
+  if (patchMatch && request.method === 'PATCH') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const amberId = patchMatch[1]
+    const existing = await env.DB.prepare(
+      `SELECT id, author_id, title, category, caption, tags_json, status FROM ambers WHERE id = ?1`
+    )
+      .bind(amberId)
+      .first<{
+        id: string
+        author_id: string
+        title: string
+        category: string
+        caption: string
+        tags_json: string
+        status: string
+      }>()
+    if (!existing || existing.status === 'removed') {
+      throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
+    }
+    const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
+    if (existing.author_id !== session.user.id && !isStaff) {
+      throw new HttpError(403, '无权编辑他人的作品。', 'FORBIDDEN')
+    }
+    const body = await readJson(request, 8 * 1024)
+    const nextTitle =
+      typeof body.title === 'string' ? body.title.trim() : existing.title
+    if ([...nextTitle].length < 1 || [...nextTitle].length > 60) {
+      throw new HttpError(400, '标题需为 1–60 个字符。', 'TITLE_INVALID')
+    }
+    const nextCategory =
+      typeof body.category === 'string' && VALID_CATEGORIES.has(body.category.trim())
+        ? body.category.trim()
+        : existing.category || 'other'
+    const nextCaption =
+      typeof body.caption === 'string'
+        ? body.caption
+            .trim()
+            .replace(/[\u0000-\u001f\u007f]/g, '')
+            .slice(0, 120)
+        : existing.caption || ''
+
+    let nextTags: string[] = []
+    if (Array.isArray(body.tags)) {
+      nextTags = [
+        ...new Set(
+          body.tags
+            .map((t) =>
+              String(t || '')
+                .trim()
+                .replace(/^#+/, '')
+                .replace(/[\s\u0000-\u001f\u007f]/g, '')
+            )
+            .filter((t) => [...t].length >= 1 && [...t].length <= 16)
+        ),
+      ].slice(0, 8)
+    } else {
+      try {
+        const parsed = JSON.parse(existing.tags_json)
+        if (Array.isArray(parsed)) nextTags = parsed
+      } catch {}
+    }
+
+    const now = nowSeconds()
+    await env.DB.prepare(
+      `UPDATE ambers SET title = ?1, category = ?2, caption = ?3, tags_json = ?4, updated_at = ?5 WHERE id = ?6`
+    )
+      .bind(nextTitle, nextCategory, nextCaption, JSON.stringify(nextTags), now, amberId)
+      .run()
+    await recordAudit(env, session.user.id, 'amber.edit', 'amber', amberId, {
+      category: nextCategory,
+      tagCount: nextTags.length,
+    })
+    return json({
+      ok: true,
+      item: {
+        id: amberId,
+        title: nextTitle,
+        category: nextCategory,
+        caption: nextCaption,
+        tags: nextTags,
+      },
+    })
+  }
+
   // 7. DELETE /api/amber/:id (Uploader deletes own upload & physically purges R2 objects)
   const delMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})$/.exec(pathname)
   if (delMatch && request.method === 'DELETE') {

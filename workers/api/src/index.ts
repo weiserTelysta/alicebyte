@@ -1,4 +1,5 @@
 import { handleAmberRoutes, handleFeedbackRoute } from './amber'
+import { handleAmberSharePage } from './amberPage'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
 import { HttpError, json } from './http'
@@ -89,12 +90,18 @@ export default {
         response = await handleAuthRoutes(request, env, pathname)
       } else if (pathname.startsWith('/api/amber')) {
         response = await handleAmberRoutes(request, env, pathname, url)
+      } else if (/^\/g\/([a-zA-Z0-9_-]{8,32})$/.test(pathname) && SAFE_METHODS.has(request.method)) {
+        const id = pathname.slice(3)
+        response = await handleAmberSharePage(request, env, id, ctx)
       } else if (pathname === '/api/notifications' || pathname === '/api/notifications/read') {
         response = await handleNotificationRoutes(request, env, pathname)
-      } else if (pathname === '/api/sitemap-ambers.xml' && SAFE_METHODS.has(request.method)) {
+      } else if (
+        (pathname === '/sitemaps/ambers.xml' || pathname === '/api/sitemap-ambers.xml') &&
+        SAFE_METHODS.has(request.method)
+      ) {
         const cache =
           typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
-        const cacheKey = new Request(url.origin + pathname, { method: 'GET' })
+        const cacheKey = new Request(url.origin + '/sitemaps/ambers.xml', { method: 'GET' })
         const cached = cache ? await cache.match(cacheKey) : undefined
         if (cached) {
           response = request.method === 'HEAD' ? new Response(null, cached) : cached
@@ -117,7 +124,7 @@ export default {
           const urls = rows.results
             .map((r) => {
               const lastmod = new Date((r.updated_at || r.approved_at || 0) * 1000).toISOString()
-              const loc = `${siteOrigin}/products/cyber-amber?amber=${encodeURIComponent(r.id)}`
+              const loc = `${siteOrigin}/g/${encodeURIComponent(r.id)}`
               const img = `${mediaBase}/${r.public_poster_key}`
               return [
                 '  <url>',

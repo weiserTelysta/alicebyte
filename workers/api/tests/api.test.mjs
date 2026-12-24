@@ -425,12 +425,42 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   ).json()
   assert.equal(byMiss.items.length, 0)
 
-  // Dynamic XML sitemap includes approved amber & image tag
-  const sitemapRes = await mf.dispatchFetch('http://127.0.0.1/api/sitemap-ambers.xml')
+  // Dynamic XML sitemap (/sitemaps/ambers.xml) & Edge SSR share page (/g/<id>)
+  const sitemapRes = await mf.dispatchFetch('http://127.0.0.1/sitemaps/ambers.xml')
   assert.equal(sitemapRes.status, 200)
+  assert.match(sitemapRes.headers.get('content-type') || '', /application\/xml/)
   const sitemapXml = await sitemapRes.text()
-  assert.ok(sitemapXml.includes(`?amber=${amberId}`))
+  assert.ok(sitemapXml.includes(`/g/${amberId}`))
   assert.ok(sitemapXml.includes('<image:image>'))
+
+  const sharePageRes = await mf.dispatchFetch(`http://127.0.0.1/g/${amberId}`)
+  assert.equal(sharePageRes.status, 200)
+  const shareHtml = await sharePageRes.text()
+  assert.ok(shareHtml.includes(`rel="canonical" href="http://127.0.0.1/g/${amberId}"`))
+  assert.ok(shareHtml.includes('property="og:image"'))
+  assert.ok(shareHtml.includes('ImageObject'))
+
+  // Edit amber metadata (title, category, caption, tags) by author
+  const editRes = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: '经典回眸名场面（精修）',
+      category: 'anime',
+      caption: '更新后的推荐词',
+      tags: ['街霸6', '名场面', '格斗'],
+    }),
+  })
+  assert.equal(editRes.status, 200)
+  const edited = await editRes.json()
+  assert.equal(edited.item.category, 'anime')
+  assert.equal(edited.item.title, '经典回眸名场面（精修）')
+  // Restore original category for subsequent checks
+  await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: '经典回眸名场面', category: 'game', caption: '经典格斗反杀名场面', tags: ['街霸6', '名场面'] }),
+  })
 
   // Nested 2-level comments, comment likes, pin, hot/time sort & notifications
   const c1Res = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments`, {

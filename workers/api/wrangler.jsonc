@@ -14,6 +14,14 @@
     {
       "pattern": "alicebyte.com/alicebyte-console*",
       "zone_name": "alicebyte.com"
+    },
+    {
+      "pattern": "alicebyte.com/g/*",
+      "zone_name": "alicebyte.com"
+    },
+    {
+      "pattern": "alicebyte.com/sitemaps/*",
+      "zone_name": "alicebyte.com"
     }
   ],
   "assets": {
@@ -50,7 +58,8 @@
     "SMTP_HOST": "smtp.exmail.qq.com",
     "SMTP_USER": "weiser@telysta.com",
     "MAIL_FROM": "AliceByte <weiser@telysta.com>",
-    "TURNSTILE_ENABLED": "true"
+    "TURNSTILE_ENABLED": "true",
+    "INDEXNOW_KEY": "8f3c9a4e7b2d1f60a5c8e3b9d4f2a716"
   },
   "ratelimits": [
     {
