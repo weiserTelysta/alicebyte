@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process'
 import { copyFile, mkdir, rm } from 'node:fs/promises'
 
+execFileSync(process.execPath, ['--check', 'console-client/console.js'], { stdio: 'inherit' })
 await rm('.assets', { recursive: true, force: true })
 await mkdir('.assets', { recursive: true })
 for (const file of ['index.html', 'console.css', 'console.js']) {

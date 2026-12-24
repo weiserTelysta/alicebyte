@@ -529,7 +529,7 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.equal(markRead.status, 200)
   assert.equal((await markRead.json()).unreadCount, 0)
 
-  // Community #Tag voting & owner/staff instant promotion into ambers.tags_json
+  // Community #Tag voting ranks only (no auto-promotion); owner/staff explicitly adopts up to 10 with replace
   const tvPost = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes`, {
     method: 'POST',
     headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
@@ -537,15 +537,51 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   })
   assert.equal(tvPost.status, 200)
   const tvData = await tvPost.json()
-  assert.equal(tvData.promoted, true)
-  assert.ok(tvData.activeTags.includes('格斗神操作'))
+  assert.equal(tvData.promoted, false)
+  assert.equal(tvData.votes, 1)
+
+  const tvAdopt = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes/adopt`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag: '格斗神操作' }),
+  })
+  assert.equal(tvAdopt.status, 200)
+  const tvAdoptData = await tvAdopt.json()
+  assert.equal(tvAdoptData.promoted, true)
+  assert.ok(tvAdoptData.activeTags.includes('格斗神操作'))
+
+  // Fill up to 10 tags, verify 11th returns 409 TAG_LIMIT_REPLACE_REQUIRED, then replace succeeds
+  await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tags: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'],
+    }),
+  })
+  const tvFull = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes/adopt`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag: 't11' }),
+  })
+  assert.equal(tvFull.status, 409)
+  const tvReplace = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes/adopt`, {
+    method: 'POST',
+    headers: { Cookie: userCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tag: 't11', replaceTag: 't10' }),
+  })
+  assert.equal(tvReplace.status, 200)
+  const tvReplaceData = await tvReplace.json()
+  assert.equal(tvReplaceData.activeTags.length, 10)
+  assert.ok(tvReplaceData.activeTags.includes('t11'))
+  assert.ok(!tvReplaceData.activeTags.includes('t10'))
 
   const tvList = await (
     await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/tag-votes`, {
       headers: { Cookie: userCookie },
     })
   ).json()
-  assert.ok(tvList.items.some((x) => x.tag === '格斗神操作' && x.promoted === true))
+  assert.equal(tvList.maxTags, 10)
+  assert.equal(tvList.canManage, true)
 
   const delC = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/comments/${c2.id}`, {
     method: 'DELETE',

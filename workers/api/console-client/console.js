@@ -153,7 +153,7 @@ const CONSOLE_I18N = {
     editTitle: '编辑赛博琥珀',
     fieldTitle: '标题',
     fieldCategory: '分区',
-    fieldTags: '标签（空格或逗号分隔，最多 8 个）',
+    fieldTags: '标签（空格或逗号分隔，最多 10 个）',
     fieldCaption: '推荐词（选填，最多 120 字）',
     indexnowSync: '同步推送 IndexNow',
     loading: '加载中…',
@@ -211,7 +211,7 @@ const CONSOLE_I18N = {
     editTitle: 'Edit Cyber Amber',
     fieldTitle: 'Title',
     fieldCategory: 'Category',
-    fieldTags: 'Tags (space or comma separated, up to 8)',
+    fieldTags: 'Tags (space or comma separated, up to 10)',
     fieldCaption: 'Caption (optional, max 120 chars)',
     indexnowSync: 'Push all to IndexNow',
     loading: 'Loading…',
@@ -269,7 +269,7 @@ const CONSOLE_I18N = {
     editTitle: 'サイバーアンバーを編集',
     fieldTitle: 'タイトル',
     fieldCategory: 'カテゴリ',
-    fieldTags: 'タグ（スペースまたはカンマ区切り・最大8個）',
+    fieldTags: 'タグ（スペースまたはカンマ区切り・最大10個）',
     fieldCaption: '紹介コメント（任意・120文字以内）',
     indexnowSync: 'IndexNow へ一括送信',
     loading: '読み込み中…',
@@ -880,71 +880,7 @@ document.querySelectorAll('.nav-item').forEach((item) => {
 
 document.getElementById('logout-btn')?.addEventListener('click', async () => {
   await req('/api/auth/logout', { method: 'POST' })
-  const editDialog = document.getElementById('edit-amber-dialog')
-const editForm = document.getElementById('edit-amber-form')
-const editErr = document.getElementById('edit-amber-error')
-const editCatSelect = document.getElementById('edit-category-select')
-
-function openEditAmberModal(id) {
-  const item = amberCache.get(id)
-  if (!item || !editDialog || !editForm) return
-  editErr.textContent = ''
-  document.getElementById('edit-dialog-title').textContent = t().editTitle
-  editCatSelect.innerHTML = CATEGORIES.map(
-    ([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`
-  ).join('')
-  editForm.elements.id.value = item.id
-  editForm.elements.title.value = item.title || ''
-  editForm.elements.category.value = item.category || 'other'
-  let tagsArr = []
-  try {
-    const parsed = JSON.parse(item.tags_json || '[]')
-    if (Array.isArray(parsed)) tagsArr = parsed
-  } catch {}
-  editForm.elements.tags.value = tagsArr.join(' ')
-  editForm.elements.caption.value = item.caption || ''
-  if (!editDialog.open) editDialog.showModal()
-}
-
-document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
-document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
-editDialog?.addEventListener('click', (e) => {
-  if (e.target === editDialog) editDialog.close()
-})
-
-editForm?.addEventListener('submit', async (e) => {
-  e.preventDefault()
-  editErr.textContent = ''
-  const saveBtn = document.getElementById('edit-dialog-save')
-  if (saveBtn) saveBtn.disabled = true
-  try {
-    const id = editForm.elements.id.value
-    const rawTags = String(editForm.elements.tags.value || '')
-    const tags = rawTags
-      .split(/[\s,，#]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 8)
-    await req(`/api/amber/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: editForm.elements.title.value.trim(),
-        category: editForm.elements.category.value,
-        caption: editForm.elements.caption.value.trim(),
-        tags,
-      }),
-    })
-    editDialog.close()
-    await renderCurrentTab()
-  } catch (err) {
-    editErr.textContent = err.message
-  } finally {
-    if (saveBtn) saveBtn.disabled = false
-  }
-})
-
-boot()
+  boot()
 })
 
 loginForm.addEventListener('submit', async (e) => {
@@ -967,71 +903,7 @@ loginForm.addEventListener('submit', async (e) => {
         remember: true,
       }),
     })
-    await const editDialog = document.getElementById('edit-amber-dialog')
-const editForm = document.getElementById('edit-amber-form')
-const editErr = document.getElementById('edit-amber-error')
-const editCatSelect = document.getElementById('edit-category-select')
-
-function openEditAmberModal(id) {
-  const item = amberCache.get(id)
-  if (!item || !editDialog || !editForm) return
-  editErr.textContent = ''
-  document.getElementById('edit-dialog-title').textContent = t().editTitle
-  editCatSelect.innerHTML = CATEGORIES.map(
-    ([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`
-  ).join('')
-  editForm.elements.id.value = item.id
-  editForm.elements.title.value = item.title || ''
-  editForm.elements.category.value = item.category || 'other'
-  let tagsArr = []
-  try {
-    const parsed = JSON.parse(item.tags_json || '[]')
-    if (Array.isArray(parsed)) tagsArr = parsed
-  } catch {}
-  editForm.elements.tags.value = tagsArr.join(' ')
-  editForm.elements.caption.value = item.caption || ''
-  if (!editDialog.open) editDialog.showModal()
-}
-
-document.getElementById('edit-dialog-close')?.addEventListener('click', () => editDialog?.close())
-document.getElementById('edit-dialog-cancel')?.addEventListener('click', () => editDialog?.close())
-editDialog?.addEventListener('click', (e) => {
-  if (e.target === editDialog) editDialog.close()
-})
-
-editForm?.addEventListener('submit', async (e) => {
-  e.preventDefault()
-  editErr.textContent = ''
-  const saveBtn = document.getElementById('edit-dialog-save')
-  if (saveBtn) saveBtn.disabled = true
-  try {
-    const id = editForm.elements.id.value
-    const rawTags = String(editForm.elements.tags.value || '')
-    const tags = rawTags
-      .split(/[\s,，#]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 8)
-    await req(`/api/amber/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: editForm.elements.title.value.trim(),
-        category: editForm.elements.category.value,
-        caption: editForm.elements.caption.value.trim(),
-        tags,
-      }),
-    })
-    editDialog.close()
-    await renderCurrentTab()
-  } catch (err) {
-    editErr.textContent = err.message
-  } finally {
-    if (saveBtn) saveBtn.disabled = false
-  }
-})
-
-boot()
+    await boot()
   } catch (err) {
     loginError.textContent = err.message
   } finally {
@@ -1142,7 +1014,7 @@ editForm?.addEventListener('submit', async (e) => {
       .split(/[\s,，#]+/)
       .map((s) => s.trim())
       .filter(Boolean)
-      .slice(0, 8)
+      .slice(0, 10)
     await req(`/api/amber/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

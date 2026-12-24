@@ -102,7 +102,8 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   const [commentBusy, setCommentBusy] = useState(false)
   const [commentMsg, setCommentMsg] = useState('')
   const [tagVotes, setTagVotes] = useState([])
-  const [tagVoteThreshold, setTagVoteThreshold] = useState(3)
+  const [canManageTags, setCanManageTags] = useState(false)
+  const [replacingForTag, setReplacingForTag] = useState(null)
   const [tagVoteLoading, setTagVoteLoading] = useState(false)
   const [proposeTagText, setProposeTagText] = useState('')
   const [proposeTagBusy, setProposeTagBusy] = useState(false)
@@ -288,7 +289,8 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       if (!res.ok) return
       const data = await res.json()
       setTagVotes(Array.isArray(data.items) ? data.items : [])
-      if (data.threshold) setTagVoteThreshold(Number(data.threshold))
+      setCanManageTags(Boolean(data.canManage))
+      setReplacingForTag(null)
       if (Array.isArray(data.activeTags)) {
         setDetailItem((cur) => (cur && cur.id === amberId ? { ...cur, tags: data.activeTags } : cur))
         setItems((prev) =>
@@ -446,7 +448,33 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       if (!res.ok) throw new Error(data.error || '投票失败')
       setProposeTagText('')
       await loadTagVotes(detailItem.id)
-      if (data.promoted) loadHotTags()
+    } catch (err) {
+      setProposeTagMsg(err.message)
+    } finally {
+      setProposeTagBusy(false)
+    }
+  }
+
+  async function handleAdoptTag(tag, replaceTag = '') {
+    if (!detailItem?.id) return
+    setProposeTagBusy(true)
+    setProposeTagMsg('')
+    try {
+      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes/adopt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ tag, replaceTag: replaceTag || undefined }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 409 && data.code === 'TAG_LIMIT_REPLACE_REQUIRED') {
+        setReplacingForTag(tag)
+        return
+      }
+      if (!res.ok) throw new Error(data.error || '操作失败')
+      setReplacingForTag(null)
+      await loadTagVotes(detailItem.id)
+      loadHotTags()
     } catch (err) {
       setProposeTagMsg(err.message)
     } finally {
@@ -1731,9 +1759,10 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                         type="button"
                         className="detail-tag-add"
                         title={ui.addTagBtn}
+                        aria-label={ui.addTagBtn}
                         onClick={() => setDetailTab('tags')}
                       >
-                        + {ui.tabTags}
+                        +
                       </button>
                     </div>
 
@@ -2038,9 +2067,30 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                     ) : (
                       <>
                         <div className="detail-panel-body">
-                          <p className="tag-vote-hint">{ui.tagThresholdHint(tagVoteThreshold)}</p>
+                          {replacingForTag && Array.isArray(detailItem.tags) && (
+                            <div className="tag-replace-bar">
+                              <div className="tag-replace-head">
+                                <span>{ui.replaceTagPrompt(replacingForTag)}</span>
+                                <button type="button" onClick={() => setReplacingForTag(null)}>
+                                  ×
+                                </button>
+                              </div>
+                              <div className="tag-replace-chips">
+                                {detailItem.tags.map((oldTag) => (
+                                  <button
+                                    key={oldTag}
+                                    type="button"
+                                    disabled={proposeTagBusy}
+                                    onClick={() => handleAdoptTag(replacingForTag, oldTag)}
+                                  >
+                                    #{oldTag}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           {tagVoteLoading && !tagVotes.length ? (
-                            <p className="dialog-lead">{ui.loading}</p>
+                            <p className="comment-empty">{ui.loading}</p>
                           ) : !tagVotes.length ? (
                             <p className="comment-empty">{ui.noTagVotes}</p>
                           ) : (
@@ -2049,22 +2099,30 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                 <li key={tv.tag} className="tag-vote-row">
                                   <div className="tag-vote-info">
                                     <strong>#{tv.tag}</strong>
-                                    {tv.promoted ? (
-                                      <span className="tag-promoted-badge">{ui.tagPromoted}</span>
-                                    ) : (
-                                      <span className="tag-vote-progress">
-                                        {tv.votes} / {tagVoteThreshold}
-                                      </span>
+                                    {tv.promoted && (
+                                      <span className="tag-promoted-badge">{ui.adoptedTag}</span>
                                     )}
                                   </div>
-                                  <button
-                                    type="button"
-                                    disabled={proposeTagBusy}
-                                    className={'tag-vote-btn' + (tv.voted ? ' voted' : '')}
-                                    onClick={() => handleVoteTag(tv.tag)}
-                                  >
-                                    {tv.voted ? `✓ ${tv.votes}` : `+1 · ${tv.votes}`}
-                                  </button>
+                                  <div className="tag-vote-ops">
+                                    <button
+                                      type="button"
+                                      disabled={proposeTagBusy}
+                                      className={'tag-vote-btn' + (tv.voted ? ' voted' : '')}
+                                      onClick={() => handleVoteTag(tv.tag)}
+                                    >
+                                      ♥ {tv.votes}
+                                    </button>
+                                    {canManageTags && (
+                                      <button
+                                        type="button"
+                                        disabled={proposeTagBusy}
+                                        className={'tag-adopt-btn' + (tv.promoted ? ' active' : '')}
+                                        onClick={() => handleAdoptTag(tv.tag)}
+                                      >
+                                        {tv.promoted ? ui.adoptedTag : ui.adoptTag}
+                                      </button>
+                                    )}
+                                  </div>
                                 </li>
                               ))}
                             </ul>

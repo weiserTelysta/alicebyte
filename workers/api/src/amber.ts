@@ -1117,15 +1117,16 @@ export async function handleAmberRoutes(
     return json({ ok: true, removedCount: removedTotal })
   }
 
-  // 5e. Community #Tag Voting per Cyber Amber (GET/POST /api/amber/:id/tag-votes)
+  // 5e. Community #Tag Voting (rank-only by likes; owner/staff explicitly adopts up to 10 tags with replace)
+  const MAX_AMBER_TAGS = 10
   const tagVotesMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/tag-votes$/.exec(pathname)
   if (tagVotesMatch && request.method === 'GET') {
     const amberId = tagVotesMatch[1]
     const amber = await env.DB.prepare(
-      `SELECT id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
+      `SELECT id, author_id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
     )
       .bind(amberId)
-      .first<{ id: string; tags_json: string }>()
+      .first<{ id: string; author_id: string; tags_json: string }>()
     if (!amber) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
     let activeTags: string[] = []
     try {
@@ -1133,6 +1134,8 @@ export async function handleAmberRoutes(
       if (Array.isArray(parsed)) activeTags = parsed
     } catch {}
     const session = await getAuthenticatedSession(request, env)
+    const isStaff = session?.user.role === 'admin' || session?.user.role === 'superadmin'
+    const canManage = Boolean(session && (session.user.id === amber.author_id || isStaff))
     const [voteRows, myRows] = await Promise.all([
       env.DB.prepare(
         `SELECT tag, count(*) AS votes FROM amber_tag_votes WHERE amber_id = ?1 GROUP BY tag ORDER BY votes DESC, tag ASC LIMIT 30`
@@ -1153,7 +1156,7 @@ export async function handleAmberRoutes(
       voted: mySet.has(r.tag),
       promoted: activeSet.has(r.tag),
     }))
-    return json({ activeTags, items, threshold: 3, maxTags: 8 })
+    return json({ activeTags, items, maxTags: MAX_AMBER_TAGS, canManage })
   }
 
   if (tagVotesMatch && request.method === 'POST') {
@@ -1161,14 +1164,14 @@ export async function handleAmberRoutes(
     if (!session) throw new HttpError(401, '请先登录后再为标签投票。', 'SESSION_REQUIRED')
     if (env.VOTE_LIMITER) {
       const rl = await env.VOTE_LIMITER.limit({ key: `tagvote:${session.user.id}` })
-      if (!rl.success) throw new HttpError(429, '投票太频繁了，请稍后再试。', 'RATE_LIMITED')
+      if (!rl.success) throw new HttpError(429, '操作太频繁，请稍后再试。', 'RATE_LIMITED')
     }
     const amberId = tagVotesMatch[1]
     const amber = await env.DB.prepare(
-      `SELECT id, author_id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
+      `SELECT id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
     )
       .bind(amberId)
-      .first<{ id: string; author_id: string; tags_json: string }>()
+      .first<{ id: string; tags_json: string }>()
     if (!amber) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
 
     const body = await readJson(request, 4 * 1024)
@@ -1180,12 +1183,6 @@ export async function handleAmberRoutes(
     if (tagLen < 1 || tagLen > 16) {
       throw new HttpError(400, '标签需为 1–16 个字符（不含空格）。', 'TAG_INVALID')
     }
-
-    let activeTags: string[] = []
-    try {
-      const parsed = JSON.parse(amber.tags_json)
-      if (Array.isArray(parsed)) activeTags = parsed
-    } catch {}
 
     const existing = await env.DB.prepare(
       'SELECT 1 AS hit FROM amber_tag_votes WHERE amber_id = ?1 AND tag = ?2 AND user_id = ?3'
@@ -1217,15 +1214,75 @@ export async function handleAmberRoutes(
       .first<{ n: number }>()
     const votes = countRow?.n ?? 0
 
+    let activeTags: string[] = []
+    try {
+      const parsed = JSON.parse(amber.tags_json)
+      if (Array.isArray(parsed)) activeTags = parsed
+    } catch {}
+
+    return json({ ok: true, tag, votes, voted, promoted: activeTags.includes(tag), activeTags })
+  }
+
+  // 5f. POST /api/amber/:id/tag-votes/adopt (Owner or staff officially adopts/replaces/removes a tag; max 10)
+  const tagAdoptMatch = /^\/api\/amber\/([a-zA-Z0-9_-]{8,32})\/tag-votes\/adopt$/.exec(pathname)
+  if (tagAdoptMatch && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const amberId = tagAdoptMatch[1]
+    const amber = await env.DB.prepare(
+      `SELECT id, author_id, tags_json FROM ambers WHERE id = ?1 AND status = 'approved'`
+    )
+      .bind(amberId)
+      .first<{ id: string; author_id: string; tags_json: string }>()
+    if (!amber) throw new HttpError(404, '作品不存在或未公开。', 'NOT_FOUND')
     const isStaff = session.user.role === 'admin' || session.user.role === 'superadmin'
-    const isOwnerOrStaff = session.user.id === amber.author_id || isStaff
-    let promoted = activeTags.includes(tag)
-    if (!promoted && voted && activeTags.length < 8 && (votes >= 3 || isOwnerOrStaff)) {
+    if (session.user.id !== amber.author_id && !isStaff) {
+      throw new HttpError(403, '仅作品作者或管理员可正式启用标签。', 'FORBIDDEN')
+    }
+
+    const body = await readJson(request, 4 * 1024)
+    const tag = String(body.tag || '')
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/[\s\u0000-\u001f\u007f]/g, '')
+    const tagLen = [...tag].length
+    if (tagLen < 1 || tagLen > 16) {
+      throw new HttpError(400, '标签需为 1–16 个字符（不含空格）。', 'TAG_INVALID')
+    }
+    const replaceTag = typeof body.replaceTag === 'string' ? body.replaceTag.trim().replace(/^#+/, '') : ''
+
+    let activeTags: string[] = []
+    try {
+      const parsed = JSON.parse(amber.tags_json)
+      if (Array.isArray(parsed)) activeTags = parsed
+    } catch {}
+
+    let promoted: boolean
+    if (activeTags.includes(tag)) {
+      activeTags = activeTags.filter((t) => t !== tag)
+      promoted = false
+    } else if (activeTags.length < MAX_AMBER_TAGS) {
       activeTags = [...activeTags, tag]
-      await env.DB.prepare('UPDATE ambers SET tags_json = ?1, updated_at = ?2 WHERE id = ?3')
-        .bind(JSON.stringify(activeTags), nowSeconds(), amberId)
-        .run()
       promoted = true
+    } else if (replaceTag && activeTags.includes(replaceTag)) {
+      activeTags = activeTags.map((t) => (t === replaceTag ? tag : t))
+      promoted = true
+    } else {
+      return json(
+        {
+          error: `标签最多 ${MAX_AMBER_TAGS} 个，请先选择要替换的旧标签。`,
+          code: 'TAG_LIMIT_REPLACE_REQUIRED',
+          activeTags,
+          maxTags: MAX_AMBER_TAGS,
+        },
+        409
+      )
+    }
+
+    await env.DB.prepare('UPDATE ambers SET tags_json = ?1, updated_at = ?2 WHERE id = ?3')
+      .bind(JSON.stringify(activeTags), nowSeconds(), amberId)
+      .run()
+    if (promoted) {
       await pushNotification(env, {
         userId: amber.author_id,
         actorId: session.user.id,
@@ -1233,10 +1290,12 @@ export async function handleAmberRoutes(
         amberId,
         preview: `#${tag}`,
       })
-      await recordAudit(env, session.user.id, 'amber.tag_promote', 'amber', amberId, { tag, votes })
     }
-
-    return json({ ok: true, tag, votes, voted, promoted, activeTags })
+    await recordAudit(env, session.user.id, promoted ? 'amber.tag_adopt' : 'amber.tag_remove', 'amber', amberId, {
+      tag,
+      replaceTag: replaceTag || undefined,
+    })
+    return json({ ok: true, tag, promoted, activeTags })
   }
 
   // 6. POST /api/amber/:id/report (Copyright / violation report)
@@ -1327,7 +1386,7 @@ export async function handleAmberRoutes(
             )
             .filter((t) => [...t].length >= 1 && [...t].length <= 16)
         ),
-      ].slice(0, 8)
+      ].slice(0, 10)
     } else {
       try {
         const parsed = JSON.parse(existing.tags_json)
