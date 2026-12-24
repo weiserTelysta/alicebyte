@@ -751,6 +751,16 @@
   border-bottom-color: var(--accent);
 }
 
+.root :global(.community-stage) {
+  min-height: 286px;
+  transition: opacity 0.18s ease;
+}
+
+.root :global(.community-stage.refreshing) {
+  opacity: 0.52;
+  pointer-events: none;
+}
+
 .root :global(.community-grid) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
@@ -918,13 +928,25 @@
 
 .root :global(.trending-tags-bar) {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 7px;
   margin-top: -6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 16px;
+  mask-image: linear-gradient(to right, black calc(100% - 20px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 20px), transparent 100%);
+}
+
+.root :global(.trending-tags-bar)::-webkit-scrollbar {
+  display: none;
 }
 
 .root :global(.trending-tag-chip) {
+  flex: none;
   padding: 2px 9px;
   border-radius: 999px;
   font-family: var(--mono);
@@ -1755,6 +1777,9 @@
 }
 
 .root :global(.detail-panel-tabs) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 3px 0;
   font-size: 13px;
   color: var(--muted);
@@ -1762,6 +1787,13 @@
   transition:
     color 0.16s ease,
     border-color 0.16s ease;
+}
+
+.root :global(.tab-count) {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
 }
 
 .root :global(.detail-panel-tabs) button:hover {
@@ -1847,14 +1879,22 @@
 
 .root :global(.comment-thread) {
   display: grid;
-  gap: 10px;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 28%, transparent);
+}
+
+.root :global(.comment-thread):last-child {
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
 .root :global(.comment-replies) {
   list-style: none;
-  margin: 0 0 0 13px;
-  padding: 2px 0 2px 20px;
-  border-left: 1.5px solid color-mix(in srgb, var(--rule) 72%, transparent);
+  margin: 0 0 0 38px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
   display: grid;
   gap: 10px;
 }
@@ -1862,6 +1902,13 @@
 .root :global(.comment-reply-item) {
   grid-template-columns: 22px 1fr !important;
   gap: 8px !important;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--rule) 28%, transparent);
+}
+
+.root :global(.comment-reply-item):first-child {
+  padding-top: 0;
+  border-top: none;
 }
 
 .root :global(.comment-avatar-sm) {
@@ -1871,25 +1918,30 @@
 }
 
 .root :global(.comment-pin-badge) {
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
   font-size: 10px;
   color: var(--warning, #b76514);
-  background: color-mix(in srgb, var(--warning, #d9822b) 15%, transparent);
+  background: color-mix(in srgb, var(--warning, #d9822b) 13%, transparent);
 }
 
 .root :global(.comment-action-bar) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-top: 2px;
+  gap: 14px;
+  margin-top: 3px;
 }
 
 .root :global(.comment-action-bar) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11.5px;
   color: var(--muted);
-  transition: color 0.16s ease;
+  transition:
+    color 0.16s ease,
+    opacity 0.16s ease;
 }
 
 .root :global(.comment-action-bar) button:hover {
@@ -1900,8 +1952,29 @@
   color: var(--danger, #c43d4b);
 }
 
+.root :global(.comment-secondary-ops) {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.root :global(.comment-item):hover :global(.comment-secondary-ops),
+.root :global(.comment-item):focus-within :global(.comment-secondary-ops) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .root :global(.comment-secondary-ops) {
+    opacity: 0.8;
+  }
+}
+
 .root :global(.comment-like-btn) {
   font-family: var(--mono);
+  font-size: 11px !important;
 }
 
 .root :global(.comment-like-btn.liked) {
@@ -2188,25 +2261,62 @@
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.root :global(.comment-input-row) {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
+.root :global(.comment-composer) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 13px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4.5%, transparent);
+  border: 1px solid transparent;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
 }
 
-.root :global(.comment-input-row) input {
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--rule) 82%, transparent);
-  background: color-mix(in srgb, var(--paper) 78%, transparent);
+.root :global(.comment-composer):focus-within {
+  background: var(--raised);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.root :global(.comment-composer) input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 6px 0;
   color: var(--ink);
   font-size: 13px;
 }
 
-.root :global(.comment-input-row) :global(.button) {
-  min-height: 36px;
+.root :global(.comment-composer) input:focus,
+.root :global(.comment-composer) input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: transparent;
+}
+
+.root :global(.composer-send-btn) {
+  flex: none;
+  height: 30px;
   padding: 0 14px;
-  font-size: 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 520;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition: opacity 0.16s ease;
+}
+
+.root :global(.composer-send-btn):disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.root :global(.composer-send-btn):hover:not(:disabled) {
+  opacity: 0.9;
 }
 
 .root :global(.comment-login-hint) {
@@ -2230,14 +2340,14 @@
 
 .root :global(.comment-item) {
   display: grid;
-  grid-template-columns: 26px 1fr;
+  grid-template-columns: 28px 1fr;
   gap: 10px;
   align-items: start;
 }
 
 .root :global(.comment-avatar) {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   overflow: hidden;
   display: grid;
@@ -2263,22 +2373,29 @@
 .root :global(.comment-meta) {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-size: 12px;
   color: var(--muted);
 }
 
 .root :global(.comment-meta) strong {
   color: var(--ink);
-  font-weight: 540;
+  font-size: 12.5px;
+  font-weight: 560;
+}
+
+.root :global(.comment-meta) time {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.72;
 }
 
 .root :global(.comment-badge) {
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
   font-size: 10px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .root :global(.comment-ops) {
@@ -2334,46 +2451,65 @@
 
 .faqCompact {
   display: grid;
-  gap: 8px;
 }
 
-.faqCompact details {
+.faqItem {
   border-bottom: 1px solid color-mix(in srgb, var(--rule) 38%, transparent);
-  padding-bottom: 8px;
 }
 
-.faqCompact summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--muted);
-  list-style: none;
+.faqTrigger {
+  width: 100%;
+  padding: 11px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 0.2s ease;
 }
 
-.faqCompact summary::-webkit-details-marker {
-  display: none;
-}
-
-.faqCompact summary::after {
-  content: '+';
-  font-family: var(--mono);
-  opacity: 0.6;
-}
-
-.faqCompact details[open] summary::after {
-  content: '−';
-}
-
-.faqCompact details[open] summary {
+.faqTrigger:hover,
+.faqOpen .faqTrigger {
   color: var(--ink);
 }
 
-.faqCompact details p {
-  margin: 8px 0 4px;
+.faqPlus {
+  flex: none;
+  opacity: 0.62;
+  transition:
+    transform 0.3s var(--curve),
+    opacity 0.2s ease;
+}
+
+.faqOpen .faqPlus {
+  transform: rotate(45deg);
+  opacity: 0.9;
+}
+
+.faqPanel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.34s var(--curve),
+    opacity 0.24s ease;
+}
+
+.faqOpen .faqPanel {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.faqPanelInner {
+  overflow: hidden;
+}
+
+.faqPanelInner p {
+  margin: 0 0 12px;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.72;
   color: var(--muted);
   max-width: 56em;
 }
@@ -2386,6 +2522,20 @@
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
+}
+
+.footRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footRight a {
+  transition: color 0.16s ease;
+}
+
+.footRight a:hover {
+  color: var(--accent);
 }
 
 @media (hover: none), (max-width: 720px) {

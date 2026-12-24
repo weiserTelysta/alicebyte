@@ -65,6 +65,7 @@ export function CyberAmberApp({ locale }) {
   const [clipBuffer, setClipBuffer] = useState(null)
   const [result, setResult] = useState(null)
   const [uploadTriggerResult, setUploadTriggerResult] = useState(null)
+  const [openFaq, setOpenFaq] = useState(() => new Set())
 
   const abortRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -665,16 +666,56 @@ export function CyberAmberApp({ locale }) {
 
         <section className={styles.seoFooter} aria-label={copy.seoHeading}>
           <div className={styles.faqCompact}>
-            {copy.seoItems.map((item) => (
-              <details key={item.q}>
-                <summary>{item.q}</summary>
-                <p>{item.a}</p>
-              </details>
-            ))}
+            {copy.seoItems.map((item, idx) => {
+              const isOpen = openFaq.has(idx)
+              return (
+                <div key={item.q} className={styles.faqItem + (isOpen ? ' ' + styles.faqOpen : '')}>
+                  <button
+                    type="button"
+                    className={styles.faqTrigger}
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpenFaq((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(idx)) next.delete(idx)
+                        else next.add(idx)
+                        return next
+                      })
+                    }
+                  >
+                    <span>{item.q}</span>
+                    <svg
+                      className={styles.faqPlus}
+                      width="14"
+                      height="14"
+                      viewBox="0 0 14 14"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M7 2.5v9M2.5 7h9" />
+                    </svg>
+                  </button>
+                  <div className={styles.faqPanel} aria-hidden={!isOpen}>
+                    <div className={styles.faqPanelInner}>
+                      <p>{item.a}</p>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
           </div>
           <footer className={styles.immersiveFoot}>
             <small>{copy.footerPrivacy}</small>
-            <small>© 2026 AliceByte</small>
+            <small className={styles.footRight}>
+              <a href="/feed.xml" target="_blank" rel="noopener noreferrer">
+                RSS
+              </a>
+              <span>·</span>
+              <span>© 2026 AliceByte</span>
+            </small>
           </footer>
         </section>
       </main>

@@ -1,5 +1,5 @@
 import { handleAmberRoutes, handleFeedbackRoute } from './amber'
-import { handleAmberSharePage } from './amberPage'
+import { handleAmberRssFeed, handleAmberSharePage } from './amberPage'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
 import { handleClientErrorRoute, recordErrorLog } from './errorLog'
@@ -94,6 +94,11 @@ export default {
       } else if (/^\/g\/([a-zA-Z0-9_-]{8,32})$/.test(pathname) && SAFE_METHODS.has(request.method)) {
         const id = pathname.slice(3)
         response = await handleAmberSharePage(request, env, id, ctx)
+      } else if (
+        (pathname === '/feed.xml' || pathname === '/api/feed.xml') &&
+        SAFE_METHODS.has(request.method)
+      ) {
+        response = await handleAmberRssFeed(request, env, ctx)
       } else if (pathname === '/api/notifications' || pathname === '/api/notifications/read') {
         response = await handleNotificationRoutes(request, env, pathname)
       } else if (
@@ -110,14 +115,16 @@ export default {
           const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
           const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
           const rows = await env.DB.prepare(
-            `SELECT id, title, public_poster_key, updated_at, approved_at
+            `SELECT id, title, caption, public_gif_key, public_poster_key, updated_at, approved_at
                FROM ambers
-              WHERE status = 'approved' AND public_poster_key IS NOT NULL
+              WHERE status = 'approved' AND public_poster_key IS NOT NULL AND public_gif_key IS NOT NULL
               ORDER BY approved_at DESC
               LIMIT 1000`
           ).all<{
             id: string
             title: string
+            caption: string
+            public_gif_key: string
             public_poster_key: string
             updated_at: number
             approved_at: number
@@ -126,7 +133,8 @@ export default {
             .map((r) => {
               const lastmod = new Date((r.updated_at || r.approved_at || 0) * 1000).toISOString()
               const loc = `${siteOrigin}/g/${encodeURIComponent(r.id)}`
-              const img = `${mediaBase}/${r.public_poster_key}`
+              const poster = `${mediaBase}/${r.public_poster_key}`
+              const gif = `${mediaBase}/${r.public_gif_key}`
               return [
                 '  <url>',
                 `    <loc>${escapeXml(loc)}</loc>`,
@@ -134,7 +142,12 @@ export default {
                 '    <changefreq>weekly</changefreq>',
                 '    <priority>0.6</priority>',
                 '    <image:image>',
-                `      <image:loc>${escapeXml(img)}</image:loc>`,
+                `      <image:loc>${escapeXml(gif)}</image:loc>`,
+                `      <image:title>${escapeXml(r.title)}</image:title>`,
+                ...(r.caption ? [`      <image:caption>${escapeXml(r.caption)}</image:caption>`] : []),
+                '    </image:image>',
+                '    <image:image>',
+                `      <image:loc>${escapeXml(poster)}</image:loc>`,
                 `      <image:title>${escapeXml(r.title)}</image:title>`,
                 '    </image:image>',
                 '  </url>',

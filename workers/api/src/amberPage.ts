@@ -65,6 +65,126 @@ export async function pingIndexNow(env: ApiEnv, urls: string[]): Promise<boolean
   }
 }
 
+function escXml(str: string): string {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
+
+export async function handleAmberRssFeed(
+  request: Request,
+  env: ApiEnv,
+  ctx?: ExecutionContext
+): Promise<Response> {
+  const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
+  const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
+
+  const cache =
+    typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+  const cacheKey = new Request(`${siteOrigin}/feed.xml`, { method: 'GET' })
+  const cached = cache ? await cache.match(cacheKey) : undefined
+  if (cached) {
+    return request.method === 'HEAD' ? new Response(null, cached) : cached
+  }
+
+  const rows = await env.DB.prepare(
+    `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec,
+            a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height, a.approved_at,
+            u.display_name AS author_name
+       FROM ambers a JOIN users u ON u.id = a.author_id
+      WHERE a.status = 'approved' AND a.public_gif_key IS NOT NULL
+      ORDER BY a.approved_at DESC
+      LIMIT 50`
+  ).all<{
+    id: string
+    title: string
+    category: string
+    caption: string
+    tags_json: string
+    bvid: string
+    bili_page: number
+    start_sec: number
+    public_gif_key: string
+    public_poster_key: string
+    gif_bytes: number
+    width: number
+    height: number
+    approved_at: number
+    author_name: string
+  }>()
+
+  const lastBuild = rows.results[0]?.approved_at
+    ? new Date(rows.results[0].approved_at * 1000).toUTCString()
+    : new Date().toUTCString()
+
+  const itemsXml = rows.results
+    .map((r) => {
+      let tags: string[] = []
+      try {
+        const parsed = JSON.parse(r.tags_json)
+        if (Array.isArray(parsed)) tags = parsed
+      } catch {}
+      const link = `${siteOrigin}/g/${encodeURIComponent(r.id)}`
+      const gifUrl = `${mediaBase}/${r.public_gif_key}`
+      const posterUrl = `${mediaBase}/${r.public_poster_key}`
+      const catLabel = CATEGORY_LABELS[r.category] || CATEGORY_LABELS.other
+      const pubDate = new Date((r.approved_at || 0) * 1000).toUTCString()
+      const descHtml = `<p><img src="${escHtml(gifUrl)}" width="${r.width}" height="${r.height}" alt="${escHtml(r.title)}" /></p>${
+        r.caption ? `<p>${escHtml(r.caption)}</p>` : ''
+      }<p>${escHtml(catLabel)} · ${escHtml(r.author_name)} · <a href="https://www.bilibili.com/video/${escHtml(r.bvid)}?p=${r.bili_page || 1}&amp;t=${Math.floor(r.start_sec || 0)}">${escHtml(r.bvid)}</a></p>`
+      const catsXml = [catLabel, ...tags]
+        .map((c) => `      <category>${escXml(c)}</category>`)
+        .join('\n')
+      return [
+        '    <item>',
+        `      <title>${escXml(r.title)}</title>`,
+        `      <link>${escXml(link)}</link>`,
+        `      <guid isPermaLink="true">${escXml(link)}</guid>`,
+        `      <pubDate>${escXml(pubDate)}</pubDate>`,
+        `      <author>${escXml(r.author_name)}</author>`,
+        catsXml,
+        `      <description><![CDATA[${descHtml.replaceAll(']]>', ']]]]><![CDATA[>')}]]></description>`,
+        `      <enclosure url="${escXml(gifUrl)}" length="${r.gif_bytes}" type="image/gif" />`,
+        `      <media:content url="${escXml(gifUrl)}" type="image/gif" width="${r.width}" height="${r.height}" />`,
+        `      <media:thumbnail url="${escXml(posterUrl)}" width="${r.width}" height="${r.height}" />`,
+        '    </item>',
+      ].join('\n')
+    })
+    .join('\n')
+
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">',
+    '  <channel>',
+    '    <title>AliceByte · 赛博琥珀</title>',
+    `    <link>${escXml(`${siteOrigin}/products/cyber-amber`)}</link>`,
+    `    <atom:link href="${escXml(`${siteOrigin}/feed.xml`)}" rel="self" type="application/rss+xml" />`,
+    '    <description>社区精选与最新收录的 B 站高压缩赛博琥珀动图（GIF）陈列。</description>',
+    '    <language>zh-CN</language>',
+    `    <lastBuildDate>${escXml(lastBuild)}</lastBuildDate>`,
+    itemsXml,
+    '  </channel>',
+    '</rss>',
+  ].join('\n')
+
+  const res = new Response(request.method === 'HEAD' ? null : xml, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=600',
+    },
+  })
+  if (cache && request.method === 'GET') {
+    const putPromise = cache.put(cacheKey, res.clone())
+    if (ctx?.waitUntil) ctx.waitUntil(putPromise)
+    else await putPromise
+  }
+  return res
+}
+
 export async function handleAmberSharePage(
   request: Request,
   env: ApiEnv,
@@ -156,6 +276,18 @@ export async function handleAmberSharePage(
         url: canonical,
         creator: { '@type': 'Person', name: row.author_name },
         keywords: [catLabel, ...tags].join(', '),
+        interactionStatistic: [
+          {
+            '@type': 'InteractionCounter',
+            interactionType: 'https://schema.org/LikeAction',
+            userInteractionCount: row.like_count ?? 0,
+          },
+          {
+            '@type': 'InteractionCounter',
+            interactionType: 'https://schema.org/CommentAction',
+            userInteractionCount: row.comment_count ?? 0,
+          },
+        ],
       },
       {
         '@type': 'BreadcrumbList',
@@ -186,6 +318,7 @@ export async function handleAmberSharePage(
   <title>${escHtml(pageTitle)}</title>
   <meta name="description" content="${escHtml(descBase)}" />
   <link rel="canonical" href="${escHtml(canonical)}" />
+  <link rel="alternate" type="application/rss+xml" title="AliceByte 赛博琥珀 RSS" href="${escHtml(`${siteOrigin}/feed.xml`)}" />
   <link rel="icon" href="/aster-tab-v2.svg" type="image/svg+xml" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="AliceByte" />
@@ -195,6 +328,8 @@ export async function handleAmberSharePage(
   <meta property="og:image" content="${escHtml(posterUrl)}" />
   <meta property="og:image:width" content="${row.width}" />
   <meta property="og:image:height" content="${row.height}" />
+  <meta property="og:image" content="${escHtml(gifUrl)}" />
+  <meta property="og:image:type" content="image/gif" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(row.title)}" />
   <meta name="twitter:description" content="${escHtml(descBase)}" />

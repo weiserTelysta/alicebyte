@@ -3,7 +3,7 @@
 // resolves to a self-hosted package. The version query busts the one-hour cache
 // of an older release without changing the release file name.
 export const BRIDGE_REPO = 'https://github.com/weiserTelysta/cyber-amber-bridge'
-export const BRIDGE_VERSION = '1.0.3'
+export const BRIDGE_VERSION = '1.0.4'
 
 const release = (file) => `/api/releases/${file}?v=${encodeURIComponent(BRIDGE_VERSION)}`
 

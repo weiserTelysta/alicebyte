@@ -6,6 +6,24 @@ import { amberUi } from './amberI18n'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
+function HeartIcon({ filled }) {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 13.7s-5.5-3.4-5.5-7.3A3.1 3.1 0 0 1 8 4.4a3.1 3.1 0 0 1 5.5 2c0 3.9-5.5 7.3-5.5 7.3Z" />
+    </svg>
+  )
+}
+
 function formatCommentTime(unixSec, ui) {
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(unixSec || 0))
   if (diff < 60) return ui.justNow
@@ -85,6 +103,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
   const [total, setTotal] = useState(0)
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [offline, setOffline] = useState(false)
   const [hoveredId, setHoveredId] = useState(null)
   const [loadedGifIds, setLoadedGifIds] = useState(() => new Set())
@@ -214,6 +233,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
       setItems([])
     } finally {
       setLoading(false)
+      setHasLoadedOnce(true)
     }
   }, [sort, period, tag, activeHashtag, searchQuery, page])
 
@@ -1240,149 +1260,151 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
         </div>
       )}
 
-      {loading ? (
-        <div className="community-grid">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="amber-card skeleton glass" aria-hidden="true" />
-          ))}
-        </div>
-      ) : offline ? (
-        <div className="community-placeholder glass">
-          <p>{copy.communityOffline}</p>
-        </div>
-      ) : !items.length ? (
-        <div className="community-placeholder glass">
-          <p>{copy.communityEmpty}</p>
-        </div>
-      ) : (
-        <div className="community-grid">
-          {items.map((item) => {
-            const activeGif = hoveredId === item.id
-            const jumpUrl = `https://www.bilibili.com/video/${item.bvid}?p=${item.biliPage || 1}&t=${Math.floor(item.startSec || 0)}`
-            return (
-              <article
-                key={item.id}
-                className="amber-card"
-                data-amber-id={item.id}
-                data-imp-token={item.impToken || ''}
-                ref={(node) => {
-                  if (node) cardNodesRef.current.set(item.id, node)
-                  else cardNodesRef.current.delete(item.id)
-                }}
-                onMouseEnter={() => setHoveredId(item.id)}
-                onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
-                onFocus={() => setHoveredId(item.id)}
-                onClick={() => openDetail(item)}
-              >
-                <div className="amber-media">
-                  <img
-                    src={activeGif ? item.gifUrl : item.posterUrl}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    onLoad={() => {
-                      if (activeGif && !loadedGifIds.has(item.id)) {
-                        setLoadedGifIds((prev) => new Set(prev).add(item.id))
-                      }
-                    }}
-                  />
-                  {item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>}
-                  {!activeGif && (
-                    <span className="gif-cue" aria-hidden="true">
-                      GIF
-                    </span>
-                  )}
-                  {activeGif && !loadedGifIds.has(item.id) && (
-                    <span className="gif-cue loading" aria-hidden="true">
-                      …
-                    </span>
-                  )}
-                </div>
-                <div className="amber-card-body">
-                  <div className="amber-title-row">
-                    <h3 title={item.title}>{item.title}</h3>
-                    <button
-                      type="button"
-                      className={'like-btn' + (item.liked ? ' liked' : '')}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        toggleLike(item.id)
+      <div className={'community-stage' + (loading && hasLoadedOnce ? ' refreshing' : '')}>
+        {loading && !hasLoadedOnce ? (
+          <div className="community-grid">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="amber-card skeleton glass" aria-hidden="true" />
+            ))}
+          </div>
+        ) : offline ? (
+          <div className="community-placeholder glass">
+            <p>{copy.communityOffline}</p>
+          </div>
+        ) : !items.length ? (
+          <div className="community-placeholder glass">
+            <p>{copy.communityEmpty}</p>
+          </div>
+        ) : (
+          <div className="community-grid">
+            {items.map((item) => {
+              const activeGif = hoveredId === item.id
+              const jumpUrl = `https://www.bilibili.com/video/${item.bvid}?p=${item.biliPage || 1}&t=${Math.floor(item.startSec || 0)}`
+              return (
+                <article
+                  key={item.id}
+                  className="amber-card"
+                  data-amber-id={item.id}
+                  data-imp-token={item.impToken || ''}
+                  ref={(node) => {
+                    if (node) cardNodesRef.current.set(item.id, node)
+                    else cardNodesRef.current.delete(item.id)
+                  }}
+                  onMouseEnter={() => setHoveredId(item.id)}
+                  onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
+                  onFocus={() => setHoveredId(item.id)}
+                  onClick={() => openDetail(item)}
+                >
+                  <div className="amber-media">
+                    <img
+                      src={activeGif ? item.gifUrl : item.posterUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      decoding="async"
+                      onLoad={() => {
+                        if (activeGif && !loadedGifIds.has(item.id)) {
+                          setLoadedGifIds((prev) => new Set(prev).add(item.id))
+                        }
                       }}
-                      aria-label={`Like ${item.title}`}
-                    >
-                      ♥ {item.likeCount}
-                    </button>
+                    />
+                    {item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>}
+                    {!activeGif && (
+                      <span className="gif-cue" aria-hidden="true">
+                        GIF
+                      </span>
+                    )}
+                    {activeGif && !loadedGifIds.has(item.id) && (
+                      <span className="gif-cue loading" aria-hidden="true">
+                        …
+                      </span>
+                    )}
                   </div>
-                  {item.caption && <p className="card-caption">{item.caption}</p>}
-                  <div className="amber-meta">
-                    <div className="amber-meta-left">
-                      {item.authorAvatarUrl && (
-                        <img
-                          src={item.authorAvatarUrl}
-                          alt=""
-                          className="card-author-avatar"
-                          loading="lazy"
-                        />
-                      )}
-                      <span title={`#${item.authorUid}`}>{item.authorName}</span>
-                      <span className="meta-dot">·</span>
-                      <a
-                        href={jumpUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={copy.sourceJump}
-                        onClick={(e) => e.stopPropagation()}
+                  <div className="amber-card-body">
+                    <div className="amber-title-row">
+                      <h3 title={item.title}>{item.title}</h3>
+                      <button
+                        type="button"
+                        className={'like-btn' + (item.liked ? ' liked' : '')}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleLike(item.id)
+                        }}
+                        aria-label={`Like ${item.title}`}
                       >
-                        {formatSeconds(item.startSec)} ↗
-                      </a>
-                      {Array.isArray(item.tags) &&
-                        item.tags.slice(0, 2).map((t) => (
-                          <button
-                            key={t}
-                            type="button"
-                            className="meta-tag"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setActiveHashtag(t)
-                              setPage(1)
-                            }}
-                          >
-                            #{t}
-                          </button>
-                        ))}
+                        ♥ {item.likeCount}
+                      </button>
                     </div>
-                    <div className="amber-card-actions">
-                      <a
-                        href={`${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`}
-                        download={`${item.bvid}-${item.id}.gif`}
-                        className="card-mini-btn card-dl-btn"
-                        title={`${copy.dockDownload} GIF · ${formatBytes(item.gifBytes)}`}
-                        aria-label={`${copy.dockDownload} ${item.title}`}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <svg
-                          viewBox="0 0 18 18"
-                          width="15"
-                          height="15"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
+                    {item.caption && <p className="card-caption">{item.caption}</p>}
+                    <div className="amber-meta">
+                      <div className="amber-meta-left">
+                        {item.authorAvatarUrl && (
+                          <img
+                            src={item.authorAvatarUrl}
+                            alt=""
+                            className="card-author-avatar"
+                            loading="lazy"
+                          />
+                        )}
+                        <span title={`#${item.authorUid}`}>{item.authorName}</span>
+                        <span className="meta-dot">·</span>
+                        <a
+                          href={jumpUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={copy.sourceJump}
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <path d="M9 3v8.5M5.5 8.5 9 12l3.5-3.5M3.5 14.5h11" />
-                        </svg>
-                        <span className="dl-label">{copy.dockDownload}</span>
-                      </a>
+                          {formatSeconds(item.startSec)} ↗
+                        </a>
+                        {Array.isArray(item.tags) &&
+                          item.tags.slice(0, 2).map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              className="meta-tag"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setActiveHashtag(t)
+                                setPage(1)
+                              }}
+                            >
+                              #{t}
+                            </button>
+                          ))}
+                      </div>
+                      <div className="amber-card-actions">
+                        <a
+                          href={`${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`}
+                          download={`${item.bvid}-${item.id}.gif`}
+                          className="card-mini-btn card-dl-btn"
+                          title={`${copy.dockDownload} GIF · ${formatBytes(item.gifBytes)}`}
+                          aria-label={`${copy.dockDownload} ${item.title}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <svg
+                            viewBox="0 0 18 18"
+                            width="15"
+                            height="15"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M9 3v8.5M5.5 8.5 9 12l3.5-3.5M3.5 14.5h11" />
+                          </svg>
+                          <span className="dl-label">{copy.dockDownload}</span>
+                        </a>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </article>
-            )
-          })}
-        </div>
-      )}
+                </article>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       {totalPages > 1 && (
         <nav className="gallery-pager" aria-label="Pagination">
@@ -1830,8 +1852,8 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                           className={detailTab === 'comments' ? 'active' : ''}
                           onClick={() => setDetailTab('comments')}
                         >
-                          {ui.tabComments}
-                          {commentsTotal > 0 ? ` (${commentsTotal})` : ''}
+                          <span>{ui.tabComments}</span>
+                          {commentsTotal > 0 && <span className="tab-count">{commentsTotal}</span>}
                         </button>
                         <button
                           type="button"
@@ -1840,8 +1862,8 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                           className={detailTab === 'tags' ? 'active' : ''}
                           onClick={() => setDetailTab('tags')}
                         >
-                          {ui.tabTags}
-                          {tagVotes.length > 0 ? ` (${tagVotes.length})` : ''}
+                          <span>{ui.tabTags}</span>
+                          {tagVotes.length > 0 && <span className="tab-count">{tagVotes.length}</span>}
                         </button>
                       </div>
                       {detailTab === 'comments' && (
@@ -1868,7 +1890,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                       <>
                         <div className="detail-panel-body">
                           {commentsLoading && !comments.length ? (
-                            <p className="dialog-lead">{ui.loadingComments}</p>
+                            <p className="comment-empty">{ui.loadingComments}</p>
                           ) : !comments.length ? (
                             <p className="comment-empty">{ui.noComments}</p>
                           ) : (
@@ -1900,8 +1922,10 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                           type="button"
                                           className={'comment-like-btn' + (c.liked ? ' liked' : '')}
                                           onClick={() => handleToggleCommentLike(c.id)}
+                                          aria-label="Like"
                                         >
-                                          ♥ {c.likeCount || 0}
+                                          <HeartIcon filled={c.liked} />
+                                          {c.likeCount > 0 && <span>{c.likeCount}</span>}
                                         </button>
                                         {user && (
                                           <button
@@ -1914,23 +1938,25 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                             {ui.reply}
                                           </button>
                                         )}
-                                        {c.canPin && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleToggleCommentPin(c.id)}
-                                          >
-                                            {c.isPinned ? ui.unpin : ui.pin}
-                                          </button>
-                                        )}
-                                        {c.canDelete && (
-                                          <button
-                                            type="button"
-                                            className="danger"
-                                            onClick={() => handleDeleteComment(c.id)}
-                                          >
-                                            {ui.del}
-                                          </button>
-                                        )}
+                                        <span className="comment-secondary-ops">
+                                          {c.canPin && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleToggleCommentPin(c.id)}
+                                            >
+                                              {c.isPinned ? ui.unpin : ui.pin}
+                                            </button>
+                                          )}
+                                          {c.canDelete && (
+                                            <button
+                                              type="button"
+                                              className="danger"
+                                              onClick={() => handleDeleteComment(c.id)}
+                                            >
+                                              {ui.del}
+                                            </button>
+                                          )}
+                                        </span>
                                       </div>
                                     </div>
                                   </div>
@@ -1967,8 +1993,10 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                                 type="button"
                                                 className={'comment-like-btn' + (r.liked ? ' liked' : '')}
                                                 onClick={() => handleToggleCommentLike(r.id, c.id)}
+                                                aria-label="Like"
                                               >
-                                                ♥ {r.likeCount || 0}
+                                                <HeartIcon filled={r.liked} />
+                                                {r.likeCount > 0 && <span>{r.likeCount}</span>}
                                               </button>
                                               {user && (
                                                 <button
@@ -1982,13 +2010,15 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                                 </button>
                                               )}
                                               {r.canDelete && (
-                                                <button
-                                                  type="button"
-                                                  className="danger"
-                                                  onClick={() => handleDeleteComment(r.id, c.id)}
-                                                >
-                                                  {ui.del}
-                                                </button>
+                                                <span className="comment-secondary-ops">
+                                                  <button
+                                                    type="button"
+                                                    className="danger"
+                                                    onClick={() => handleDeleteComment(r.id, c.id)}
+                                                  >
+                                                    {ui.del}
+                                                  </button>
+                                                </span>
                                               )}
                                             </div>
                                           </div>
@@ -2026,7 +2056,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                   </button>
                                 </div>
                               )}
-                              <div className="comment-input-row">
+                              <div className="comment-composer">
                                 <input
                                   ref={commentInputRef}
                                   type="text"
@@ -2042,7 +2072,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                 />
                                 <button
                                   type="submit"
-                                  className="button primary"
+                                  className="composer-send-btn"
                                   disabled={commentBusy || !commentText.trim()}
                                 >
                                   {commentBusy ? '…' : ui.send}
@@ -2138,7 +2168,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                 handleVoteTag(proposeTagText)
                               }}
                             >
-                              <div className="comment-input-row">
+                              <div className="comment-composer">
                                 <input
                                   type="text"
                                   maxLength={16}
@@ -2148,7 +2178,7 @@ export function CommunityGallery({ locale = 'zh', copy, uploadTriggerResult, onC
                                 />
                                 <button
                                   type="submit"
-                                  className="button primary"
+                                  className="composer-send-btn"
                                   disabled={proposeTagBusy || !proposeTagText.trim()}
                                 >
                                   {proposeTagBusy ? '…' : ui.proposeTagBtn}

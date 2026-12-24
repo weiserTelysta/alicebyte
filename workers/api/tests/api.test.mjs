@@ -477,6 +477,15 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.ok(shareHtml.includes(`rel="canonical" href="http://127.0.0.1/g/${amberId}"`))
   assert.ok(shareHtml.includes('property="og:image"'))
   assert.ok(shareHtml.includes('ImageObject'))
+  assert.ok(shareHtml.includes('application/rss+xml'))
+
+  const rssRes = await mf.dispatchFetch('http://127.0.0.1/feed.xml')
+  assert.equal(rssRes.status, 200)
+  assert.match(rssRes.headers.get('content-type') || '', /application\/rss\+xml/)
+  const rssXml = await rssRes.text()
+  assert.ok(rssXml.includes('<rss version="2.0"'))
+  assert.ok(rssXml.includes(`/g/${amberId}`))
+  assert.ok(rssXml.includes('<media:content'))
 
   // Edit amber metadata (title, category, caption, tags) by author
   const editRes = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}`, {

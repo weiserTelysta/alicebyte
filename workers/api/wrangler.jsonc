@@ -22,6 +22,10 @@
     {
       "pattern": "alicebyte.com/sitemaps/*",
       "zone_name": "alicebyte.com"
+    },
+    {
+      "pattern": "alicebyte.com/feed.xml",
+      "zone_name": "alicebyte.com"
     }
   ],
   "assets": {
