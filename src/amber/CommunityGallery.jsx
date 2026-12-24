@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
+import { mapBiliCategory } from './engine/biliCategoryMap'
 import { formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
@@ -12,7 +13,9 @@ const SWR_TTL_MS = 30_000
 const swrCache = {
   session: { data: undefined, at: 0 },
   tags: { data: null, at: 0 },
+  zones: new Map(),
   feeds: new Map(),
+  seenImpressions: new Set(),
 }
 
 function HeartIcon({ filled }) {
@@ -98,11 +101,13 @@ export function CommunityGallery({
   copy,
   mode = 'full',
   uploadTriggerResult,
+  defaultSubmissionContext = null,
   onClearUploadTrigger,
 }) {
   const ui = amberUi[locale] || amberUi.zh
   const isPreview = mode === 'preview'
   const galleryHref = localizedPath('cyberAmberGallery', locale)
+  const studioHref = localizedPath('cyberAmber', locale)
   const PERIODS = ['7d', '30d', '365d', 'all']
   const [sort, setSort] = useState('hot')
   const [period, setPeriod] = useState('7d')
@@ -111,6 +116,10 @@ export function CommunityGallery({
   const periodWrapRef = useRef(null)
   const moreCatWrapRef = useRef(null)
   const [tag, setTag] = useState('')
+  const [zones, setZones] = useState(() => swrCache.zones.get('')?.items || [])
+  const [activeZoneSlug, setActiveZoneSlug] = useState('')
+  const [activeZone, setActiveZone] = useState(null)
+  const [zoneActionBusy, setZoneActionBusy] = useState(false)
   const [activeHashtag, setActiveHashtag] = useState('')
   const [hotHashtags, setHotHashtags] = useState(() => swrCache.tags.data || [])
   const [searchInput, setSearchInput] = useState('')
@@ -169,6 +178,8 @@ export function CommunityGallery({
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [emailCode, setEmailCode] = useState('')
+  const [mfaTicket, setMfaTicket] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
   const [authMsg, setAuthMsg] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [codeSent, setCodeSent] = useState(false)
@@ -176,6 +187,8 @@ export function CommunityGallery({
   // Upload form state
   const [uploadTitle, setUploadTitle] = useState('')
   const [uploadCategory, setUploadCategory] = useState('other')
+  const [uploadZoneSlug, setUploadZoneSlug] = useState('')
+  const [autoDetectedTname, setAutoDetectedTname] = useState('')
   const [uploadCaption, setUploadCaption] = useState('')
   const [uploadTagInput, setUploadTagInput] = useState('')
   const [uploadTags, setUploadTags] = useState([])
@@ -193,10 +206,59 @@ export function CommunityGallery({
   const [authTsToken] = useTurnstile(authTsRef, authOpen && authTab !== 'login', 'auth')
   const [uploadTsToken] = useTurnstile(uploadTsRef, uploadOpen, 'upload')
 
-  // Batched impression queue
-  const seenRef = useRef(new Set())
+  // Batched impression queue (deduped across Studio <-> Gallery transitions)
+  const seenRef = useRef(swrCache.seenImpressions)
   const queueRef = useRef([])
   const cardNodesRef = useRef(new Map())
+
+  const localizedZoneName = useCallback(
+    (z) => {
+      if (!z) return ''
+      return locale === 'en' ? z.nameEn || z.nameZh : locale === 'ja' ? z.nameJa || z.nameZh : z.nameZh
+    },
+    [locale]
+  )
+
+  const localizedZoneTagline = useCallback(
+    (z) => {
+      if (!z) return ''
+      return locale === 'en'
+        ? z.taglineEn || z.taglineZh
+        : locale === 'ja'
+          ? z.taglineJa || z.taglineZh
+          : z.taglineZh
+    },
+    [locale]
+  )
+
+  const enterZone = useCallback((zoneOrSlug) => {
+    const slug = typeof zoneOrSlug === 'string' ? zoneOrSlug : zoneOrSlug?.slug || ''
+    if (!slug) return
+    setActiveZoneSlug(slug)
+    if (typeof zoneOrSlug === 'object' && zoneOrSlug) setActiveZone(zoneOrSlug)
+    setTag('')
+    setActiveHashtag('')
+    setPage(1)
+    const u = new URL(window.location.href)
+    u.searchParams.set('zone', slug)
+    u.searchParams.delete('category')
+    u.searchParams.delete('hashtag')
+    window.history.pushState({ zone: slug }, '', u.pathname + u.search + u.hash)
+  }, [])
+
+  const exitZone = useCallback((nextBaseCategory = '') => {
+    setActiveZoneSlug('')
+    setActiveZone(null)
+    setTag(nextBaseCategory)
+    setActiveHashtag('')
+    setPage(1)
+    const u = new URL(window.location.href)
+    u.searchParams.delete('zone')
+    u.searchParams.delete('hashtag')
+    if (nextBaseCategory) u.searchParams.set('category', nextBaseCategory)
+    else u.searchParams.delete('category')
+    window.history.pushState({ zone: '' }, '', u.pathname + (u.search || '') + u.hash)
+  }, [])
 
   const loadSession = useCallback(async () => {
     try {
@@ -239,7 +301,8 @@ export function CommunityGallery({
       : new URLSearchParams({ sort, page: String(page), limit: '16' })
     if (!isPreview) {
       if (sort === 'hot') params.set('period', period)
-      if (tag) params.set('category', tag)
+      if (activeZoneSlug) params.set('zone', activeZoneSlug)
+      else if (tag) params.set('category', tag)
       if (activeHashtag) params.set('hashtag', activeHashtag)
       if (searchQuery) params.set('q', searchQuery)
     }
@@ -288,7 +351,56 @@ export function CommunityGallery({
       setLoading(false)
       setHasLoadedOnce(true)
     }
-  }, [isPreview, sort, period, tag, activeHashtag, searchQuery, page])
+  }, [isPreview, sort, period, tag, activeZoneSlug, activeHashtag, searchQuery, page])
+
+  const loadZones = useCallback(async () => {
+    if (isPreview) return
+    const key = tag || ''
+    const cached = swrCache.zones.get(key)
+    if (cached && Date.now() - cached.at < SWR_TTL_MS) {
+      setZones(cached.items)
+    }
+    try {
+      const qs = key ? `?category=${encodeURIComponent(key)}` : ''
+      const res = await fetch(`/api/zones${qs}`, { credentials: 'same-origin' })
+      if (!res.ok) return
+      const data = await res.json()
+      const list = Array.isArray(data.items) ? data.items : []
+      swrCache.zones.set(key, { items: list, at: Date.now() })
+      setZones(list)
+    } catch {}
+  }, [isPreview, tag])
+
+  useEffect(() => {
+    loadZones()
+  }, [loadZones])
+
+  useEffect(() => {
+    if (isPreview || !activeZoneSlug) {
+      if (!activeZoneSlug) setActiveZone(null)
+      return
+    }
+    const found = zones.find((z) => z.slug === activeZoneSlug)
+    if (found) {
+      setActiveZone(found)
+      return
+    }
+    let cancelled = false
+    fetch(`/api/zones/${encodeURIComponent(activeZoneSlug)}`, { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled) return
+        if (data?.item) setActiveZone(data.item)
+        else {
+          setActiveZoneSlug('')
+          setActiveZone(null)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isPreview, activeZoneSlug, zones])
 
   const loadHotTags = useCallback(async () => {
     try {
@@ -324,18 +436,28 @@ export function CommunityGallery({
     loadSession()
     if (!isPreview) loadHotTags()
     setAccountSlot(document.getElementById('immersive-account-slot'))
-    const params = new URLSearchParams(window.location.search)
-    if (!isPreview) {
-      const initCat = params.get('category')
-      const initHashtag = params.get('hashtag')
-      const initQ = params.get('q')
-      if (initCat) setTag(initCat)
-      if (initHashtag) setActiveHashtag(initHashtag)
-      if (initQ) {
+    const syncFromUrl = () => {
+      const params = new URLSearchParams(window.location.search)
+      if (!isPreview) {
+        const initZone = (params.get('zone') || '').trim().toLowerCase()
+        const initCat = params.get('category') || ''
+        const initHashtag = params.get('hashtag') || ''
+        const initQ = params.get('q') || ''
+        if (/^[a-z0-9-]{2,32}$/.test(initZone)) {
+          setActiveZoneSlug(initZone)
+          setTag('')
+        } else {
+          setActiveZoneSlug('')
+          setActiveZone(null)
+          setTag(initCat)
+        }
+        setActiveHashtag(initHashtag)
         setSearchInput(initQ)
         setSearchQuery(initQ)
       }
     }
+    syncFromUrl()
+    const params = new URLSearchParams(window.location.search)
     const sharedId = params.get('amber')
     if (sharedId && /^[a-zA-Z0-9_-]{8,32}$/.test(sharedId)) {
       fetch(`/api/amber/${encodeURIComponent(sharedId)}`, { credentials: 'same-origin' })
@@ -345,6 +467,8 @@ export function CommunityGallery({
         })
         .catch(() => {})
     }
+    window.addEventListener('popstate', syncFromUrl)
+    return () => window.removeEventListener('popstate', syncFromUrl)
   }, [isPreview, loadSession, loadHotTags])
 
   useEffect(() => {
@@ -686,15 +810,23 @@ export function CommunityGallery({
       setAuthTab('login')
       setAuthOpen(true)
     } else {
-      setUploadTitle(uploadTriggerResult.sourceMeta?.title?.slice(0, 56) || '')
-      setUploadCategory('other')
+      const meta = uploadTriggerResult.sourceMeta || {}
+      const mapped = mapBiliCategory(meta.tid, meta.tname)
+      const presetCategory = defaultSubmissionContext?.category || mapped
+      const validIds = new Set(copy.tags.map((x) => x.id))
+      setUploadTitle(meta.title?.slice(0, 56) || '')
+      setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
+      setAutoDetectedTname(
+        !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
+      )
+      setUploadZoneSlug(defaultSubmissionContext?.zoneSlug || '')
       setUploadCaption('')
       setUploadTagInput('')
-      setUploadTags([])
+      setUploadTags(defaultSubmissionContext?.tag ? [defaultSubmissionContext.tag.slice(0, 16)] : [])
       setUploadMsg('')
       setUploadOpen(true)
     }
-  }, [uploadTriggerResult, user])
+  }, [uploadTriggerResult, user, defaultSubmissionContext, copy.tags])
 
   // IntersectionObserver for exposure-debiased impression batching
   const flushImpressions = useCallback(() => {
@@ -837,6 +969,12 @@ export function CommunityGallery({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '操作失败')
+      if (data.mfaRequired && data.mfaTicket) {
+        setMfaTicket(data.mfaTicket)
+        setMfaCode('')
+        setAuthMsg('')
+        return
+      }
       if (authTab === 'reset') {
         setAuthTab('login')
         setAuthMsg(ui.resetDoneMsg)
@@ -846,11 +984,72 @@ export function CommunityGallery({
         setAuthOpen(false)
         setPassword('')
         setEmailCode('')
+        setMfaTicket('')
+        setMfaCode('')
       }
     } catch (err) {
       setAuthMsg(err.message)
     } finally {
       setAuthBusy(false)
+    }
+  }
+
+  async function handleMfaSubmit(e) {
+    e.preventDefault()
+    if (!mfaTicket || !mfaCode.trim()) return
+    setAuthBusy(true)
+    setAuthMsg('')
+    try {
+      const res = await fetch('/api/auth/mfa-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ ticket: mfaTicket, code: mfaCode.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || '验证失败')
+      swrCache.session = { data: data.user, at: Date.now() }
+      setUser(data.user)
+      setAuthOpen(false)
+      setPassword('')
+      setMfaTicket('')
+      setMfaCode('')
+    } catch (err) {
+      setAuthMsg(err.message)
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  async function handleZoneAmberQuickAction(amberId, mode, isPinned = false) {
+    if (!activeZone?.id || zoneActionBusy) return
+    setZoneActionBusy(true)
+    try {
+      const res = await fetch(
+        `/alicebyte-console/api/zones/${encodeURIComponent(activeZone.id)}/ambers`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ amberId, mode, isPinned }),
+        }
+      )
+      if (res.status === 403) {
+        window.open(`/alicebyte-console/?tab=zones&lang=${locale}`, '_blank', 'noopener')
+        return
+      }
+      if (!res.ok) return
+      swrCache.feeds.clear()
+      swrCache.zones.clear()
+      if (mode === 'exclude') {
+        closeDetail()
+      } else {
+        setDetailItem((cur) => (cur && cur.id === amberId ? { ...cur, isPinnedInZone: isPinned } : cur))
+      }
+      loadFeed()
+      loadZones()
+    } finally {
+      setZoneActionBusy(false)
     }
   }
 
@@ -888,6 +1087,7 @@ export function CommunityGallery({
       const form = new FormData()
       form.append('title', uploadTitle.trim())
       form.append('category', uploadCategory)
+      if (uploadZoneSlug) form.append('zoneSlug', uploadZoneSlug)
       if (uploadCaption.trim()) form.append('caption', uploadCaption.trim())
       form.append('tags', JSON.stringify(finalTags))
       form.append('bvid', uploadTriggerResult.sourceMeta.bvid)
@@ -1038,7 +1238,7 @@ export function CommunityGallery({
             >
               <span className="avatar-circle">
                 {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt={user.displayName} />
+                  <img src={user.avatarUrl} alt={user.displayName} crossOrigin="anonymous" />
                 ) : (
                   (user.displayName || 'A').slice(0, 1).toUpperCase()
                 )}
@@ -1093,57 +1293,156 @@ export function CommunityGallery({
     >
       {accountSlot && createPortal(topRightAccount, accountSlot)}
 
-      <div className="community-head">
-        {isPreview ? (
-          <>
-            <h2 id="community-heading">{copy.communityTitle}</h2>
-            <Link href={galleryHref} className="gallery-more-link" prefetch={false}>
-              {copy.galleryViewAll}
-            </Link>
-          </>
-        ) : (
-          <>
-            <h1 id="community-heading">{copy.communityTitle}</h1>
-            <div className="gallery-search-box">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" />
-              </svg>
-              <input
-                type="search"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder={ui.searchPlaceholder}
-                aria-label={ui.searchPlaceholder}
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  className="gallery-search-clear"
-                  aria-label={ui.clearSearch}
-                  onClick={() => {
-                    setSearchInput('')
-                    setSearchQuery('')
-                    setPage(1)
-                  }}
-                >
-                  ×
-                </button>
+      {!isPreview && activeZoneSlug && activeZone ? (
+        <div
+          className="zone-hero"
+          style={activeZone.accentHex ? { '--zone-accent': activeZone.accentHex } : undefined}
+        >
+          <div className="zone-crumb-row">
+            <button type="button" className="zone-crumb-link" onClick={() => exitZone('')}>
+              {ui.zoneAllCrumb}
+            </button>
+            <span className="zone-crumb-sep" aria-hidden="true">
+              /
+            </span>
+            <span>{localizedZoneName(activeZone)}</span>
+            {activeZone.baseCategory &&
+              (() => {
+                const catInfo = copy.tags.find((c) => c.id === activeZone.baseCategory)
+                return catInfo ? (
+                  <button
+                    type="button"
+                    className="zone-linked-cat"
+                    onClick={() => exitZone(activeZone.baseCategory)}
+                  >
+                    {catInfo.label}
+                  </button>
+                ) : null
+              })()}
+          </div>
+          <div className="zone-hero-main">
+            <div className="zone-hero-identity">
+              {activeZone.coverUrl && (
+                <img
+                  src={activeZone.coverUrl}
+                  alt={localizedZoneName(activeZone)}
+                  className="zone-hero-cover"
+                  crossOrigin="anonymous"
+                />
               )}
+              <div className="zone-hero-text">
+                <h1 id="community-heading">{localizedZoneName(activeZone)}</h1>
+                {localizedZoneTagline(activeZone) && (
+                  <p className="zone-hero-tagline">{localizedZoneTagline(activeZone)}</p>
+                )}
+              </div>
             </div>
-          </>
-        )}
-      </div>
+            <div className="zone-hero-actions">
+              <div className="gallery-search-box">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder={ui.searchPlaceholder}
+                  aria-label={ui.searchPlaceholder}
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    className="gallery-search-clear"
+                    aria-label={ui.clearSearch}
+                    onClick={() => {
+                      setSearchInput('')
+                      setSearchQuery('')
+                      setPage(1)
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <Link
+                href={`${studioHref}?zone=${encodeURIComponent(activeZone.slug)}${
+                  activeZone.baseCategory
+                    ? `&category=${encodeURIComponent(activeZone.baseCategory)}`
+                    : ''
+                }${activeZone.matchTags?.[0] ? `&tag=${encodeURIComponent(activeZone.matchTags[0])}` : ''}`}
+                className="button primary zone-submit-cta"
+                prefetch={false}
+              >
+                {ui.zoneSubmitCta}
+              </Link>
+            </div>
+          </div>
+          {activeZone.noticeZh && <p className="zone-notice">{activeZone.noticeZh}</p>}
+        </div>
+      ) : (
+        <div className="community-head">
+          {isPreview ? (
+            <>
+              <h2 id="community-heading">{copy.communityTitle}</h2>
+              <Link href={galleryHref} className="gallery-more-link" prefetch={false}>
+                {copy.galleryViewAll}
+              </Link>
+            </>
+          ) : (
+            <>
+              <h1 id="community-heading">{copy.communityTitle}</h1>
+              <div className="gallery-search-box">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                </svg>
+                <input
+                  type="search"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder={ui.searchPlaceholder}
+                  aria-label={ui.searchPlaceholder}
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    className="gallery-search-clear"
+                    aria-label={ui.clearSearch}
+                    onClick={() => {
+                      setSearchInput('')
+                      setSearchQuery('')
+                      setPage(1)
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {!isPreview && (
         <div className="community-bar">
@@ -1224,94 +1523,162 @@ export function CommunityGallery({
               </button>
             ))}
           </div>
-          <div className="tag-bar-wrap">
-            <div className="tag-chips">
-              <button
-                type="button"
-                className={!tag ? 'active' : ''}
-                onClick={() => {
-                  setTag('')
-                  setMoreCatOpen(false)
-                  setPage(1)
-                }}
-              >
-                {copy.allTags}
-              </button>
-              {copy.tags.slice(0, 7).map((item) => (
+          {activeZoneSlug && activeZone ? (
+            <div className="tag-bar-wrap">
+              <div className="tag-chips">
                 <button
-                  key={item.id}
                   type="button"
-                  className={tag === item.id ? 'active' : ''}
+                  className={!activeHashtag ? 'active' : ''}
                   onClick={() => {
-                    setTag(item.id)
+                    setActiveHashtag('')
+                    setPage(1)
+                  }}
+                >
+                  {copy.allTags}
+                </button>
+                {(activeZone.subTags || []).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={activeHashtag === st ? 'active' : ''}
+                    onClick={() => {
+                      setActiveHashtag(st)
+                      setPage(1)
+                    }}
+                  >
+                    #{st}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="tag-bar-wrap">
+              <div className="tag-chips">
+                <button
+                  type="button"
+                  className={!tag ? 'active' : ''}
+                  onClick={() => {
+                    setTag('')
                     setMoreCatOpen(false)
                     setPage(1)
                   }}
                 >
-                  {item.label}
+                  {copy.allTags}
                 </button>
-              ))}
-            </div>
-            {copy.tags.length > 7 &&
-              (() => {
-                const extraTags = copy.tags.slice(7)
-                const activeExtra = extraTags.find((x) => x.id === tag)
-                return (
-                  <div className="filter-dropdown-wrap" ref={moreCatWrapRef}>
-                    <button
-                      type="button"
-                      aria-expanded={moreCatOpen}
-                      aria-haspopup="menu"
-                      className={
-                        'more-cat-trigger' + (activeExtra ? ' active' : '') + (moreCatOpen ? ' open' : '')
-                      }
-                      onClick={() => {
-                        setMoreCatOpen((v) => !v)
-                        setPeriodMenuOpen(false)
-                      }}
-                    >
-                      <span>{activeExtra ? activeExtra.label : copy.moreCategories || '更多'}</span>
-                      <svg
-                        className="filter-chevron"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
+                {copy.tags.slice(0, 7).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={tag === item.id ? 'active' : ''}
+                    onClick={() => {
+                      setTag(item.id)
+                      setMoreCatOpen(false)
+                      setPage(1)
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {copy.tags.length > 7 &&
+                (() => {
+                  const extraTags = copy.tags.slice(7)
+                  const activeExtra = extraTags.find((x) => x.id === tag)
+                  return (
+                    <div className="filter-dropdown-wrap" ref={moreCatWrapRef}>
+                      <button
+                        type="button"
+                        aria-expanded={moreCatOpen}
+                        aria-haspopup="menu"
+                        className={
+                          'more-cat-trigger' +
+                          (activeExtra ? ' active' : '') +
+                          (moreCatOpen ? ' open' : '')
+                        }
+                        onClick={() => {
+                          setMoreCatOpen((v) => !v)
+                          setPeriodMenuOpen(false)
+                        }}
                       >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                    {moreCatOpen && (
-                      <div className="filter-menu filter-menu-grid" role="menu">
-                        {extraTags.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={tag === item.id}
-                            className={tag === item.id ? 'active' : ''}
-                            onClick={() => {
-                              setTag(item.id)
-                              setPage(1)
-                              setMoreCatOpen(false)
-                            }}
-                          >
-                            <span>{item.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )
-              })()}
-          </div>
+                        <span>{activeExtra ? activeExtra.label : copy.moreCategories || '更多'}</span>
+                        <svg
+                          className="filter-chevron"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {moreCatOpen && (
+                        <div className="filter-menu filter-menu-grid" role="menu">
+                          {extraTags.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={tag === item.id}
+                              className={tag === item.id ? 'active' : ''}
+                              onClick={() => {
+                                setTag(item.id)
+                                setPage(1)
+                                setMoreCatOpen(false)
+                              }}
+                            >
+                              <span>{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
+            </div>
+          )}
         </div>
       )}
 
-      {!isPreview && (hotHashtags.length > 0 || activeHashtag) && (
+      {!isPreview && !activeZoneSlug && zones.length > 0 && (
+        <div className="zone-rail" aria-label={ui.zonesRailLabel}>
+          {zones.map((z) => {
+            const name = localizedZoneName(z)
+            const tagline = localizedZoneTagline(z)
+            return (
+              <button
+                key={z.id}
+                type="button"
+                className={'zone-mini-card' + (z.linkedToCategory ? ' linked' : '')}
+                style={z.accentHex ? { '--zone-accent': z.accentHex } : undefined}
+                onClick={() => enterZone(z)}
+              >
+                <span className="zone-mini-media">
+                  {z.coverUrl ? (
+                    <img src={z.coverUrl} alt="" loading="lazy" crossOrigin="anonymous" />
+                  ) : (
+                    <span className="zone-mini-glyph">{name.slice(0, 2)}</span>
+                  )}
+                </span>
+                <span className="zone-mini-info">
+                  <span className="zone-mini-title-row">
+                    <strong>{name}</strong>
+                    {z.linkedToCategory && <span className="zone-mini-linked">{ui.zoneLinkedBadge}</span>}
+                  </span>
+                  <span className="zone-mini-meta">
+                    {ui.zoneCount(z.amberCount || 0)}
+                    {tagline ? ` · ${tagline}` : ''}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {!isPreview && !activeZoneSlug && (hotHashtags.length > 0 || activeHashtag) && (
         <div className="trending-tags-bar">
           {activeHashtag && (
             <span className="active-hashtag-pill">
@@ -1388,13 +1755,18 @@ export function CommunityGallery({
                       alt={item.title}
                       loading="lazy"
                       decoding="async"
+                      crossOrigin="anonymous"
                       onLoad={() => {
                         if (activeGif && !loadedGifIds.has(item.id)) {
                           setLoadedGifIds((prev) => new Set(prev).add(item.id))
                         }
                       }}
                     />
-                    {item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>}
+                    {item.isPinnedInZone ? (
+                      <span className="fresh-pill pinned-zone-pill">{ui.zonePinnedBadge}</span>
+                    ) : (
+                      item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>
+                    )}
                     {!activeGif && (
                       <span className="gif-cue" aria-hidden="true">
                         GIF
@@ -1430,6 +1802,7 @@ export function CommunityGallery({
                             alt=""
                             className="card-author-avatar"
                             loading="lazy"
+                            crossOrigin="anonymous"
                           />
                         )}
                         <span title={`#${item.authorUid}`}>{item.authorName}</span>
@@ -1467,7 +1840,10 @@ export function CommunityGallery({
                       </div>
                       <div className="amber-card-actions">
                         <a
-                          href={`${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`}
+                          href={
+                            item.downloadUrl ||
+                            `${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`
+                          }
                           download={`${item.bvid}-${item.id}.gif`}
                           className="card-mini-btn card-dl-btn"
                           title={`${copy.dockDownload} GIF · ${formatBytes(item.gifBytes)}`}
@@ -1574,95 +1950,128 @@ export function CommunityGallery({
                 ×
               </button>
             </div>
-            <div className="auth-tabs">
-              {[
-                ['login', ui.tabLogin],
-                ['register', ui.tabRegister],
-                ['reset', ui.tabReset],
-              ].map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={authTab === k ? 'active' : ''}
-                  onClick={() => {
-                    setAuthTab(k)
-                    setAuthMsg('')
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <form className="modal-form" onSubmit={handleAuthSubmit}>
-              <label>
-                {ui.emailLabel}
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                />
-              </label>
-              {authTab === 'register' && (
+            {mfaTicket ? (
+              <form className="modal-form" onSubmit={handleMfaSubmit}>
                 <label>
-                  {ui.nameLabel}
+                  {ui.mfaPrompt}
                   <input
                     type="text"
                     required
-                    minLength={2}
-                    maxLength={24}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={ui.namePlaceholder}
+                    autoComplete="one-time-code"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                    placeholder="000000"
                   />
                 </label>
-              )}
-              {authTab !== 'login' && (
-                <div className="code-row">
+                {authMsg && <p className="form-msg">{authMsg}</p>}
+                <button type="submit" className="button primary" disabled={authBusy}>
+                  {ui.mfaSubmit}
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    setMfaTicket('')
+                    setMfaCode('')
+                    setAuthMsg('')
+                  }}
+                >
+                  {ui.mfaBack}
+                </button>
+              </form>
+            ) : (
+              <>
+                <div className="auth-tabs">
+                  {[
+                    ['login', ui.tabLogin],
+                    ['register', ui.tabRegister],
+                    ['reset', ui.tabReset],
+                  ].map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={authTab === k ? 'active' : ''}
+                      onClick={() => {
+                        setAuthTab(k)
+                        setAuthMsg('')
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <form className="modal-form" onSubmit={handleAuthSubmit}>
                   <label>
-                    {ui.codeLabel}
+                    {ui.emailLabel}
                     <input
-                      type="text"
+                      type="email"
                       required
-                      pattern="\d{6}"
-                      maxLength={6}
-                      value={emailCode}
-                      onChange={(e) => setEmailCode(e.target.value)}
-                      placeholder="123456"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
                     />
                   </label>
-                  <button
-                    type="button"
-                    className="button secondary"
-                    disabled={authBusy || !email}
-                    onClick={handleSendCode}
-                  >
-                    {codeSent ? ui.resendCode : ui.sendCode}
+                  {authTab === 'register' && (
+                    <label>
+                      {ui.nameLabel}
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={24}
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder={ui.namePlaceholder}
+                      />
+                    </label>
+                  )}
+                  {authTab !== 'login' && (
+                    <div className="code-row">
+                      <label>
+                        {ui.codeLabel}
+                        <input
+                          type="text"
+                          required
+                          pattern="\d{6}"
+                          maxLength={6}
+                          value={emailCode}
+                          onChange={(e) => setEmailCode(e.target.value)}
+                          placeholder="123456"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled={authBusy || !email}
+                        onClick={handleSendCode}
+                      >
+                        {codeSent ? ui.resendCode : ui.sendCode}
+                      </button>
+                    </div>
+                  )}
+                  <label>
+                    {authTab === 'reset' ? ui.newPassLabel : ui.passLabel}
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      maxLength={128}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </label>
+                  {authTab !== 'login' && TURNSTILE_SITE_KEY && <div ref={authTsRef} />}
+                  {authMsg && <p className="form-msg">{authMsg}</p>}
+                  <button type="submit" className="button primary" disabled={authBusy}>
+                    {authTab === 'login'
+                      ? ui.submitLogin
+                      : authTab === 'register'
+                        ? ui.submitRegister
+                        : ui.submitReset}
                   </button>
-                </div>
-              )}
-              <label>
-                {authTab === 'reset' ? ui.newPassLabel : ui.passLabel}
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-              {authTab !== 'login' && TURNSTILE_SITE_KEY && <div ref={authTsRef} />}
-              {authMsg && <p className="form-msg">{authMsg}</p>}
-              <button type="submit" className="button primary" disabled={authBusy}>
-                {authTab === 'login'
-                  ? ui.submitLogin
-                  : authTab === 'register'
-                    ? ui.submitRegister
-                    : ui.submitReset}
-              </button>
-            </form>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1725,7 +2134,12 @@ export function CommunityGallery({
                 />
               </label>
               <div>
-                <span className="field-label">{ui.fieldCategory}</span>
+                <span className="field-label">
+                  {ui.fieldCategory}
+                  {autoDetectedTname && (
+                    <span className="auto-cat-hint"> · {ui.autoCatDetected(autoDetectedTname)}</span>
+                  )}
+                </span>
                 <div className="upload-cat-chips">
                   {copy.tags.map((item) => (
                     <button
@@ -1839,7 +2253,7 @@ export function CommunityGallery({
                 <div className="detail-split-body">
                   <div className="detail-left">
                     <div className="detail-media-stage">
-                      <img src={detailItem.gifUrl} alt={detailItem.title} />
+                      <img src={detailItem.gifUrl} alt={detailItem.title} crossOrigin="anonymous" />
                     </div>
 
                     {detailItem.caption && <p className="detail-caption">{detailItem.caption}</p>}
@@ -1847,7 +2261,12 @@ export function CommunityGallery({
                     <div className="detail-meta-row">
                       <div className="detail-author">
                         {detailItem.authorAvatarUrl ? (
-                          <img src={detailItem.authorAvatarUrl} alt="" className="card-author-avatar" />
+                          <img
+                            src={detailItem.authorAvatarUrl}
+                            alt=""
+                            className="card-author-avatar"
+                            crossOrigin="anonymous"
+                          />
                         ) : (
                           <span className="detail-avatar-fallback">
                             {(detailItem.authorName || 'A').slice(0, 1).toUpperCase()}
@@ -1923,7 +2342,10 @@ export function CommunityGallery({
 
                     <div className="detail-actions">
                       <a
-                        href={`${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`}
+                        href={
+                          detailItem.downloadUrl ||
+                          `${detailItem.gifUrl}?dl=1&name=${encodeURIComponent(`${detailItem.bvid}-${detailItem.id}.gif`)}`
+                        }
                         download={`${detailItem.bvid}-${detailItem.id}.gif`}
                         className="button primary"
                       >
@@ -1948,6 +2370,32 @@ export function CommunityGallery({
                       >
                         {copiedLink ? ui.linkCopied : ui.shareLink}
                       </button>
+                      {user?.role === 'superadmin' && activeZone && (
+                        <>
+                          <button
+                            type="button"
+                            className="button secondary"
+                            disabled={zoneActionBusy}
+                            onClick={() =>
+                              handleZoneAmberQuickAction(
+                                detailItem.id,
+                                'include',
+                                !detailItem.isPinnedInZone
+                              )
+                            }
+                          >
+                            {detailItem.isPinnedInZone ? ui.zoneUnpinAction : ui.zonePinAction}
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary"
+                            disabled={zoneActionBusy}
+                            onClick={() => handleZoneAmberQuickAction(detailItem.id, 'exclude', false)}
+                          >
+                            {ui.zoneExcludeAction}
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="detail-report-link"
@@ -2033,7 +2481,7 @@ export function CommunityGallery({
                                   <div className="comment-item">
                                     <div className="comment-avatar">
                                       {c.authorAvatarUrl ? (
-                                        <img src={c.authorAvatarUrl} alt="" />
+                                        <img src={c.authorAvatarUrl} alt="" crossOrigin="anonymous" />
                                       ) : (
                                         (c.authorName || 'A').slice(0, 1).toUpperCase()
                                       )}
@@ -2100,7 +2548,11 @@ export function CommunityGallery({
                                         <li key={r.id} className="comment-item comment-reply-item">
                                           <div className="comment-avatar comment-avatar-sm">
                                             {r.authorAvatarUrl ? (
-                                              <img src={r.authorAvatarUrl} alt="" />
+                                              <img
+                                                src={r.authorAvatarUrl}
+                                                alt=""
+                                                crossOrigin="anonymous"
+                                              />
                                             ) : (
                                               (r.authorName || 'A').slice(0, 1).toUpperCase()
                                             )}

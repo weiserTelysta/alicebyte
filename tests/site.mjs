@@ -447,6 +447,37 @@ try {
     impToken: '',
   })
   const gallery = await browser.newPage({ baseURL, viewport: { width: 1279, height: 900 } })
+  const sf6Zone = {
+    id: 'zone-sf6-test',
+    slug: 'sf6',
+    nameZh: '街霸 6',
+    nameEn: 'Street Fighter 6',
+    nameJa: 'スト6',
+    taglineZh: '格斗名场面与极限反杀',
+    noticeZh: '带 #街霸6 标签投稿将自动汇聚到本专题',
+    baseCategory: 'game',
+    coverUrl: null,
+    accentHex: '#566fe0',
+    matchTags: ['街霸6'],
+    subTags: ['立回', '绿冲'],
+    amberCount: 3,
+    linkedToCategory: true,
+    status: 'active',
+    currentRev: 1,
+  }
+  await gallery.route('**/api/zones**', (route) => {
+    const reqUrl = new URL(route.request().url())
+    if (reqUrl.pathname === '/api/zones/sf6') {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ item: sf6Zone }),
+      })
+    }
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ items: [sf6Zone] }),
+    })
+  })
   await gallery.route('**/api/amber/feed**', (route) =>
     route.fulfill({
       contentType: 'application/json',
@@ -465,6 +496,15 @@ try {
   await gallery.waitForSelector('.amber-card')
   await gallery.locator('.community-section').scrollIntoViewIfNeeded()
   await gallery.waitForTimeout(400)
+
+  // Verify hovering an amber card does NOT shift .amber-media upward (prevents paint-containment border clip)
+  const firstMedia = gallery.locator('.amber-card .amber-media').first()
+  const beforeTop = (await firstMedia.boundingBox()).y
+  await gallery.locator('.amber-card').first().hover()
+  await gallery.waitForTimeout(260)
+  const afterTop = (await firstMedia.boundingBox()).y
+  assert.ok(Math.abs(afterTop - beforeTop) < 0.5, 'amber-media must not jump vertically on hover')
+
   const cards = await gallery.evaluate(() =>
     [...document.querySelectorAll('.amber-card')].map((card) => {
       const title = card.querySelector('.amber-title-row h3')
@@ -489,10 +529,11 @@ try {
   assert.ok(cards[1].titleScrollWidth > cards[1].titleClientWidth)
   assert.equal(cards[1].textOverflow, 'ellipsis')
 
-  // Dedicated gallery page: wide full showcase with filters, search and isolated COOP/COEP context.
+  // Dedicated gallery page: wide full showcase with filters, zone mini-cards, ?zone= space, and COOP/COEP.
   await gallery.locator('.gallery-more-link').click()
   await gallery.waitForURL('**/products/cyber-amber/gallery')
   await gallery.waitForSelector('.amber-card')
+  await gallery.waitForSelector('.zone-mini-card')
   assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-gallery')
   assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await gallery.locator('h1').textContent(), '琥珀陈列')
@@ -500,6 +541,19 @@ try {
   assert.equal(
     await gallery.locator('.immersive-switch a[aria-current="page"]').getAttribute('href'),
     '/products/cyber-amber/gallery'
+  )
+  await fits(gallery)
+
+  // Click zone mini-card -> enters dedicated ?zone=sf6 space with notice, subTags & 1-click submit link
+  await gallery.locator('.zone-mini-card').first().click()
+  await gallery.waitForURL('**/products/cyber-amber/gallery?zone=sf6')
+  await gallery.waitForSelector('.zone-hero')
+  assert.equal(await gallery.locator('.zone-hero h1').textContent(), '街霸 6')
+  assert.ok((await gallery.locator('.zone-notice').textContent()).includes('街霸6'))
+  assert.ok(
+    (await gallery.locator('.zone-submit-cta').getAttribute('href')).includes(
+      '/products/cyber-amber?zone=sf6&category=game'
+    )
   )
   await fits(gallery)
   await gallery.close()

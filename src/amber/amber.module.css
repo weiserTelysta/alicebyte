@@ -224,16 +224,15 @@
 }
 
 .forgeButton:hover:not(:disabled) {
-  filter: brightness(1.05);
-  transform: translateY(-1px);
+  filter: brightness(1.06);
   box-shadow:
     inset 0 1px 0 #ffffff3c,
-    0 4px 10px -2px color-mix(in srgb, var(--accent) 48%, transparent),
+    0 4px 12px -2px color-mix(in srgb, var(--accent) 48%, transparent),
     0 14px 28px -12px color-mix(in srgb, var(--accent) 62%, transparent);
 }
 
 .forgeButton:active:not(:disabled) {
-  transform: translateY(0);
+  filter: brightness(0.98);
 }
 
 .forgeButton:disabled {
@@ -596,7 +595,6 @@
   border-color: color-mix(in srgb, var(--accent) 48%, transparent);
   background: var(--raised);
   box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
 }
 
 .root :global(.gallery-search-box) {
@@ -872,15 +870,13 @@
   box-shadow: var(--shadow-sm);
   overflow: hidden;
   transition:
-    border-color 0.22s ease,
-    box-shadow 0.26s var(--curve),
-    transform 0.26s var(--curve);
+    border-color 0.24s ease,
+    box-shadow 0.28s var(--curve);
 }
 
 .root :global(.amber-card):hover :global(.amber-media) {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
   box-shadow: var(--shadow-md);
-  transform: translateY(-2px);
 }
 
 .root :global(.amber-media) img {
@@ -888,6 +884,11 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  transition: transform 0.45s var(--curve);
+}
+
+.root :global(.amber-card):hover :global(.amber-media) img {
+  transform: scale(1.028);
 }
 
 .root :global(.fresh-pill) {
@@ -2850,6 +2851,275 @@
 
 .footRight a:hover {
   color: var(--accent);
+}
+
+/* Themed Zones Mini-Card Rail & Dedicated Space (zero arrows, zero upward jump) */
+.zoneContextChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.zoneContextChip button {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.zoneContextChip button:hover {
+  color: var(--ink);
+}
+
+.root :global(.auto-cat-hint) {
+  font-weight: 400;
+  color: var(--accent);
+  font-size: 11.5px;
+}
+
+.root :global(.pinned-zone-pill) {
+  background: color-mix(in srgb, var(--ink) 78%, transparent);
+  color: var(--bg);
+}
+
+.root :global(.zone-rail) {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 1px 4px;
+}
+
+.root :global(.zone-rail)::-webkit-scrollbar {
+  display: none;
+}
+
+.root :global(.zone-mini-card) {
+  --z-accent: var(--zone-accent, var(--accent));
+  flex: none;
+  min-width: 196px;
+  max-width: 260px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 13px 8px 8px;
+  border-radius: 14px;
+  text-align: left;
+  background: color-mix(in srgb, var(--raised) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.24s var(--curve),
+    background-color 0.2s ease;
+}
+
+.root :global(.zone-mini-card.linked) {
+  border-color: color-mix(in srgb, var(--z-accent) 44%, transparent);
+}
+
+.root :global(.zone-mini-card):hover {
+  border-color: color-mix(in srgb, var(--z-accent) 65%, transparent);
+  box-shadow: var(--shadow-md);
+  background: color-mix(in srgb, var(--raised) 92%, transparent);
+}
+
+.root :global(.zone-mini-media) {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--z-accent) 84%, transparent),
+    color-mix(in srgb, var(--z-accent) 48%, var(--ink))
+  );
+  color: var(--on-accent);
+}
+
+.root :global(.zone-mini-media) img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.42s var(--curve);
+}
+
+.root :global(.zone-mini-card):hover :global(.zone-mini-media) img {
+  transform: scale(1.04);
+}
+
+.root :global(.zone-mini-glyph) {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.root :global(.zone-mini-info) {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.root :global(.zone-mini-title-row) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.root :global(.zone-mini-title-row) strong {
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root :global(.zone-mini-linked) {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--z-accent);
+  background: color-mix(in srgb, var(--z-accent) 13%, transparent);
+}
+
+.root :global(.zone-mini-meta) {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root :global(.zone-hero) {
+  --z-accent: var(--zone-accent, var(--accent));
+  display: grid;
+  gap: 12px;
+  padding: clamp(16px, 2.4vw, 22px);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--raised) 74%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 62%, transparent);
+  box-shadow: var(--shadow-sm);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.root :global(.zone-crumb-row) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.root :global(.zone-crumb-link) {
+  padding: 0;
+  color: var(--muted);
+  transition: color 0.16s ease;
+}
+
+.root :global(.zone-crumb-link):hover {
+  color: var(--z-accent);
+}
+
+.root :global(.zone-crumb-sep) {
+  opacity: 0.4;
+}
+
+.root :global(.zone-linked-cat) {
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--z-accent);
+  background: color-mix(in srgb, var(--z-accent) 11%, transparent);
+  transition: background-color 0.16s ease;
+}
+
+.root :global(.zone-linked-cat):hover {
+  background: color-mix(in srgb, var(--z-accent) 19%, transparent);
+}
+
+.root :global(.zone-hero-main) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.root :global(.zone-hero-identity) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.root :global(.zone-hero-cover) {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  object-fit: cover;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+}
+
+.root :global(.zone-hero-text) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.root :global(.zone-hero-text) h1 {
+  font-size: clamp(22px, 2.8vw, 30px);
+  font-weight: 540;
+  line-height: 1.2;
+}
+
+.root :global(.zone-hero-tagline) {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.root :global(.zone-hero-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.root :global(.zone-submit-cta) {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.root :global(.zone-notice) {
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 11px;
+  font-size: 13px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--z-accent) 9%, transparent);
 }
 
 @media (hover: none), (max-width: 720px) {

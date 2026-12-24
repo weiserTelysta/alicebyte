@@ -1,9 +1,25 @@
 import { pingIndexNow } from './amberPage'
 import { getAuthenticatedSession, recordAudit } from './auth'
 import { HttpError, json, nowSeconds, readJson } from './http'
+import { sendSecurityAlert } from './mail'
+import {
+  buildOtpAuthUri,
+  bumpSystemGen,
+  checkDestructiveCircuitBreaker,
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  getUserMfa,
+  hashRecoveryCodes,
+  verifyTotpCode,
+  verifyUserMfaInput,
+} from './mfa'
 import { pushNotification } from './notifications'
-import { computeHotScore, recomputeRollingScores } from './ranking'
+import { validatePassword, verifyPassword } from './passwords'
+import { computeHotScore, recomputeRollingScores, writeDailyColdBackup } from './ranking'
 import type { ApiEnv, UserRecord } from './types'
+import { handleConsoleZoneRoutes } from './zones'
 
 function isSuperAdmin(user: UserRecord, env: ApiEnv): boolean {
   return (
@@ -11,11 +27,24 @@ function isSuperAdmin(user: UserRecord, env: ApiEnv): boolean {
   )
 }
 
-async function requireStaff(request: Request, env: ApiEnv): Promise<UserRecord> {
+interface StaffSession {
+  user: UserRecord
+  sessionId: string
+  sudoUntil: number
+  isSuper: boolean
+}
+
+async function requireStaff(request: Request, env: ApiEnv): Promise<StaffSession> {
   const session = await getAuthenticatedSession(request, env)
   if (!session) throw new HttpError(401, '请先使用管理员账号登录。', 'SESSION_REQUIRED')
-  if (isSuperAdmin(session.user, env) || session.user.role === 'admin') {
-    return session.user
+  const isSuper = isSuperAdmin(session.user, env)
+  if (isSuper || session.user.role === 'admin') {
+    return {
+      user: session.user,
+      sessionId: session.sessionId,
+      sudoUntil: session.sudoUntil,
+      isSuper,
+    }
   }
   throw new HttpError(403, '仅管理员或超级管理员可访问控制台。', 'ADMIN_REQUIRED')
 }
@@ -45,17 +74,258 @@ function maskEmail(email: string): string {
 export async function handleConsoleApi(
   request: Request,
   env: ApiEnv,
-  subPath: string
+  subPath: string,
+  ctx?: ExecutionContext
 ): Promise<Response> {
-  const admin = await requireStaff(request, env)
-  const actorIsSuper = isSuperAdmin(admin, env)
+  const staff = await requireStaff(request, env)
+  const admin = staff.user
+  const actorIsSuper = staff.isSuper
 
-  // 1. Overview stats & recent audit log (superadmin only — matches UI super-only boundary)
+  async function requireSuperSudo(): Promise<void> {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可执行此操作。', 'SUPERADMIN_REQUIRED')
+    }
+    if (staff.sudoUntil > nowSeconds()) return
+    const mfa = await getUserMfa(env, admin.id)
+    const hint = mfa?.enabled === 1 ? '请输入动态验证码（TOTP）完成二次确认。' : '请重新输入当前登录密码完成二次确认。'
+    throw new HttpError(403, hint, 'STEP_UP_REQUIRED')
+  }
+
+  // 0. Dynamic Themed Zones management (superadmin only)
+  if (subPath === '/api/zones' || subPath.startsWith('/api/zones/')) {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可管理专题分区。', 'SUPERADMIN_REQUIRED')
+    }
+    return handleConsoleZoneRoutes(request, env, subPath, admin, requireSuperSudo, ctx)
+  }
+
+  // 0b. Superadmin Security Center: status, optional TOTP setup/confirm/disable, 5-min sudo step-up, cold backup trigger
+  if (subPath === '/api/security/status' && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可访问安全中心。', 'SUPERADMIN_REQUIRED')
+    }
+    const [mfa, sessionsRes, trashCnt, backupList] = await Promise.all([
+      getUserMfa(env, admin.id),
+      env.DB.prepare(
+        `SELECT id, user_agent, ip_hint, created_at, last_rotated_at, expires_at
+           FROM sessions WHERE user_id = ?1 AND absolute_expires_at > ?2
+          ORDER BY created_at DESC LIMIT 15`
+      )
+        .bind(admin.id, nowSeconds())
+        .all(),
+      env.DB.prepare('SELECT count(*) AS n FROM ambers WHERE deleted_at IS NOT NULL').first<{
+        n: number
+      }>(),
+      env.STAGING_BUCKET.list({ prefix: 'backups/', limit: 15 }),
+    ])
+    let recoveryRemaining = 0
+    if (mfa?.enabled === 1) {
+      try {
+        const arr = JSON.parse(mfa.recovery_codes_json || '[]')
+        if (Array.isArray(arr)) recoveryRemaining = arr.length
+      } catch {}
+    }
+    const backups = backupList.objects
+      .map((o) => ({ key: o.key, size: o.size, uploaded: Math.floor(o.uploaded.getTime() / 1000) }))
+      .sort((a, b) => b.uploaded - a.uploaded)
+    return json({
+      mfaEnabled: Boolean(mfa?.enabled === 1),
+      mfaEnabledAt: mfa?.enabled_at || null,
+      recoveryRemaining,
+      sudoActive: staff.sudoUntil > nowSeconds(),
+      sudoUntil: staff.sudoUntil,
+      currentSessionId: staff.sessionId,
+      sessions: sessionsRes.results,
+      trashCount: trashCnt?.n ?? 0,
+      backups,
+    })
+  }
+
+  if (subPath === '/api/security/sudo' && request.method === 'POST') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可执行提权确认。', 'SUPERADMIN_REQUIRED')
+    }
+    const body = await readJson(request)
+    const now = nowSeconds()
+    const mfa = await getUserMfa(env, admin.id)
+    if (mfa?.enabled === 1) {
+      const check = await verifyUserMfaInput(env, mfa, body.code, now)
+      if (!check.ok) {
+        throw new HttpError(401, '动态验证码或恢复码无效。', 'MFA_CODE_INVALID')
+      }
+    } else {
+      const pw = validatePassword(body.password, false)
+      const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?1')
+        .bind(admin.id)
+        .first<{ password_hash: string }>()
+      const ok = await verifyPassword(pw, row?.password_hash ?? null, env.AUTH_PEPPER)
+      if (!ok) {
+        throw new HttpError(401, '当前密码校验失败。', 'INVALID_CREDENTIALS')
+      }
+    }
+    const sudoUntil = now + 300
+    await env.DB.prepare('UPDATE sessions SET sudo_until = ?1 WHERE id = ?2')
+      .bind(sudoUntil, staff.sessionId)
+      .run()
+    await recordAudit(env, admin.id, 'security.sudo_granted', 'user', admin.id)
+    return json({ ok: true, sudoUntil })
+  }
+
+  if (subPath === '/api/security/mfa/setup' && request.method === 'POST') {
+    await requireSuperSudo()
+    const secret = generateTotpSecret()
+    const enc = await encryptTotpSecret(env, secret)
+    const now = nowSeconds()
+    await env.DB.prepare(
+      `INSERT INTO user_mfa(user_id, totp_secret_enc, recovery_codes_json, enabled, enabled_at, last_used_step, updated_at)
+       VALUES(?1, ?2, '[]', 0, NULL, 0, ?3)
+       ON CONFLICT(user_id) DO UPDATE SET totp_secret_enc = excluded.totp_secret_enc, enabled = 0, last_used_step = 0, updated_at = excluded.updated_at`
+    )
+      .bind(admin.id, enc, now)
+      .run()
+    return json({
+      secret,
+      otpauthUri: buildOtpAuthUri(admin.email, secret),
+    })
+  }
+
+  if (subPath === '/api/security/mfa/confirm' && request.method === 'POST') {
+    await requireSuperSudo()
+    const body = await readJson(request)
+    const mfa = await getUserMfa(env, admin.id)
+    if (!mfa) throw new HttpError(400, '请先点击生成 2FA 密钥。', 'MFA_SETUP_REQUIRED')
+    const secret = await decryptTotpSecret(env, mfa.totp_secret_enc)
+    const now = nowSeconds()
+    const check = await verifyTotpCode(secret, body.code, now, 0)
+    if (!check.valid) {
+      throw new HttpError(400, '6 位动态验证码不正确，请确认设备时间准确。', 'MFA_CODE_INVALID')
+    }
+    const recoveryCodes = generateRecoveryCodes(10)
+    const hashes = await hashRecoveryCodes(env, recoveryCodes)
+    await env.DB.prepare(
+      `UPDATE user_mfa SET enabled = 1, enabled_at = ?1, last_used_step = ?2, recovery_codes_json = ?3, updated_at = ?1
+        WHERE user_id = ?4`
+    )
+      .bind(now, check.step, JSON.stringify(hashes), admin.id)
+      .run()
+    await recordAudit(env, admin.id, 'security.mfa_enabled', 'user', admin.id)
+    return json({ ok: true, recoveryCodes })
+  }
+
+  if (subPath === '/api/security/mfa/disable' && request.method === 'POST') {
+    await requireSuperSudo()
+    await env.DB.prepare('DELETE FROM user_mfa WHERE user_id = ?1').bind(admin.id).run()
+    await recordAudit(env, admin.id, 'security.mfa_disabled', 'user', admin.id)
+    return json({ ok: true })
+  }
+
+  if (subPath === '/api/security/cold-backup' && request.method === 'POST') {
+    await requireSuperSudo()
+    const res = await writeDailyColdBackup(env)
+    await recordAudit(env, admin.id, 'backup.cold_r2_snapshot', 'system', null, res)
+    return json({ ok: true, ...res })
+  }
+
+  // 0c. 30-day Soft-delete Trash Inbox & 1-click Restore (superadmin)
+  if (subPath === '/api/trash' && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可查看作品回收站。', 'SUPERADMIN_REQUIRED')
+    }
+    const rows = await env.DB.prepare(
+      `SELECT a.id, a.title, a.category, a.bvid, a.reject_reason, a.like_count, a.deleted_at,
+              a.trash_gif_key, a.trash_poster_key,
+              u.display_name AS author_name, u.public_uid AS author_uid
+         FROM ambers a JOIN users u ON u.id = a.author_id
+        WHERE a.deleted_at IS NOT NULL
+        ORDER BY a.deleted_at DESC
+        LIMIT 80`
+    ).all()
+    return json({ items: rows.results })
+  }
+
+  const restoreMatch = /^\/api\/ambers\/([a-zA-Z0-9_-]{8,32})\/restore$/.exec(subPath)
+  if (restoreMatch && request.method === 'POST') {
+    await requireSuperSudo()
+    const amberId = restoreMatch[1]
+    const row = await env.DB.prepare(
+      `SELECT id, storage_rev, trash_gif_key, trash_poster_key, like_count, weighted_impressions, boost_factor, approved_at, deleted_at
+         FROM ambers WHERE id = ?1 AND deleted_at IS NOT NULL`
+    )
+      .bind(amberId)
+      .first<{
+        id: string
+        storage_rev: number
+        trash_gif_key: string | null
+        trash_poster_key: string | null
+        like_count: number
+        weighted_impressions: number
+        boost_factor: number
+        approved_at: number | null
+        deleted_at: number
+      }>()
+    if (!row || !row.trash_gif_key || !row.trash_poster_key) {
+      throw new HttpError(404, '回收站中找不到可恢复的媒体文件。', 'TRASH_NOT_FOUND')
+    }
+    const [gifObj, posterObj] = await Promise.all([
+      env.STAGING_BUCKET.get(row.trash_gif_key),
+      env.STAGING_BUCKET.get(row.trash_poster_key),
+    ])
+    if (!gifObj || !posterObj) {
+      throw new HttpError(404, '回收站暂存媒体已过期清理，无法恢复。', 'TRASH_MEDIA_MISSING')
+    }
+
+    const nextRev = (row.storage_rev || 1) + 1
+    const pubGifKey = `amber/${amberId}-${nextRev}.gif`
+    const pubPosterKey = `amber/${amberId}-${nextRev}.webp`
+    await Promise.all([
+      env.PUBLIC_BUCKET.put(pubGifKey, await gifObj.arrayBuffer(), {
+        httpMetadata: {
+          contentType: 'image/gif',
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+      }),
+      env.PUBLIC_BUCKET.put(pubPosterKey, await posterObj.arrayBuffer(), {
+        httpMetadata: {
+          contentType: 'image/webp',
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+      }),
+    ])
+
+    const now = nowSeconds()
+    const restoredApprovedAt = row.approved_at || now
+    const score = computeHotScore({
+      likeCount: row.like_count,
+      weightedImpressions: row.weighted_impressions,
+      approvedAt: restoredApprovedAt,
+      now,
+      boostFactor: row.boost_factor,
+    })
+    await env.DB.prepare(
+      `UPDATE ambers
+          SET status = 'approved', storage_rev = ?1, public_gif_key = ?2, public_poster_key = ?3,
+              trash_gif_key = NULL, trash_poster_key = NULL, deleted_at = NULL,
+              reject_reason = NULL, hot_score = ?4, updated_at = ?5
+        WHERE id = ?6`
+    )
+      .bind(nextRev, pubGifKey, pubPosterKey, score, now, amberId)
+      .run()
+    await Promise.all([
+      env.STAGING_BUCKET.delete(row.trash_gif_key).catch(() => {}),
+      env.STAGING_BUCKET.delete(row.trash_poster_key).catch(() => {}),
+      bumpSystemGen(env, 'feed_gen'),
+      bumpSystemGen(env, 'zones_gen'),
+      recordAudit(env, admin.id, 'amber.restore', 'amber', amberId, { nextRev }),
+    ])
+    return json({ ok: true, id: amberId })
+  }
+
+  // 1. Overview stats & recent audit log (superadmin only)
   if (subPath === '/api/overview' && request.method === 'GET') {
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可查看系统概览与审计日志。', 'SUPERADMIN_REQUIRED')
     }
-    const [pendingCnt, approvedCnt, openReportsCnt, openBugsCnt, userCnt, errorLogCnt, recentAudit] =
+    const [pendingCnt, approvedCnt, openReportsCnt, openBugsCnt, userCnt, errorLogCnt, zonesCnt, trashCnt, recentAudit] =
       await Promise.all([
         env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'pending'").first<{ n: number }>(),
         env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'approved'").first<{ n: number }>(),
@@ -65,7 +335,11 @@ export async function handleConsoleApi(
         env.DB.prepare('SELECT count(*) AS n FROM error_logs WHERE created_at >= ?1')
           .bind(nowSeconds() - 7 * 86400)
           .first<{ n: number }>(),
-        env.DB.prepare('SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT 30').all(),
+        env.DB.prepare("SELECT count(*) AS n FROM zones WHERE status = 'active'").first<{ n: number }>(),
+        env.DB.prepare('SELECT count(*) AS n FROM ambers WHERE deleted_at IS NOT NULL').first<{ n: number }>(),
+        env.DB.prepare(
+          'SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT 30'
+        ).all(),
       ])
     return json({
       counts: {
@@ -75,6 +349,8 @@ export async function handleConsoleApi(
         openBugs: openBugsCnt?.n ?? 0,
         activeUsers: userCnt?.n ?? 0,
         recentErrors7d: errorLogCnt?.n ?? 0,
+        activeZones: zonesCnt?.n ?? 0,
+        trashCount: trashCnt?.n ?? 0,
       },
       audit: recentAudit.results,
     })
@@ -187,6 +463,8 @@ export async function handleConsoleApi(
     await Promise.all([
       env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {}),
       env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {}),
+      bumpSystemGen(env, 'feed_gen'),
+      bumpSystemGen(env, 'zones_gen'),
     ])
     await recordAudit(env, admin.id, 'amber.approve', 'amber', amberId, {})
     await pushNotification(env, {
@@ -242,51 +520,113 @@ export async function handleConsoleApi(
     return json({ ok: true, id: amberId })
   }
 
-  // 6. List live/hidden/removed ambers
+  // 6. List live/hidden/removed ambers (paginated)
   if (subPath === '/api/ambers' && request.method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.status, a.like_count, a.raw_impressions, a.hot_score,
-              a.boost_factor, a.approved_at, a.public_poster_key, a.public_gif_key,
-              u.display_name AS author_name, u.public_uid AS author_uid
-         FROM ambers a JOIN users u ON u.id = a.author_id
-        WHERE a.status != 'pending'
-        ORDER BY a.updated_at DESC LIMIT 80`
-    ).all()
-    return json({ items: rows.results, mediaBase: env.MEDIA_PUBLIC_BASE })
+    const url = new URL(request.url)
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit')) || 50)))
+    const offset = (page - 1) * limit
+    const [cntRow, rows] = await Promise.all([
+      env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status != 'pending'").first<{ n: number }>(),
+      env.DB.prepare(
+        `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.status, a.like_count, a.raw_impressions, a.hot_score,
+                a.boost_factor, a.approved_at, a.public_poster_key, a.public_gif_key, a.deleted_at,
+                u.display_name AS author_name, u.public_uid AS author_uid
+           FROM ambers a JOIN users u ON u.id = a.author_id
+          WHERE a.status != 'pending'
+          ORDER BY a.updated_at DESC LIMIT ?1 OFFSET ?2`
+      )
+        .bind(limit, offset)
+        .all(),
+    ])
+    const total = cntRow?.n ?? 0
+    return json({
+      items: rows.results,
+      mediaBase: env.MEDIA_PUBLIC_BASE,
+      page,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    })
   }
 
-  // 7. Takedown approved amber (physical R2 delete + CDN cache purge + resolve open reports)
+  // 7. Takedown approved amber -> 30-day soft-delete trash (immediately unpublishes & purges CDN; 30d recoverable)
   const takedownMatch = /^\/api\/ambers\/([a-zA-Z0-9_-]{8,32})\/takedown$/.exec(subPath)
   if (takedownMatch && request.method === 'POST') {
+    try {
+      await checkDestructiveCircuitBreaker(env, admin.id, 'takedown', 20)
+    } catch (err) {
+      const alert = sendSecurityAlert(
+        env,
+        env.ADMIN_EMAIL,
+        'AliceByte 安全熔断告警：批量下架操作超限',
+        `账号 ${admin.email} 在 1 小时内触发超过 20 次作品下架，系统已自动熔断保护，请核查是否账号异常。`
+      )
+      if (ctx?.waitUntil) ctx.waitUntil(alert)
+      throw err
+    }
     const amberId = takedownMatch[1]
     const body = await readJson(request)
     const reason = String(body.reason || '版权或合规下架').trim().slice(0, 200)
     const row = await env.DB.prepare(
-      'SELECT public_gif_key, public_poster_key FROM ambers WHERE id = ?1'
+      'SELECT storage_rev, public_gif_key, public_poster_key FROM ambers WHERE id = ?1'
     )
       .bind(amberId)
-      .first<{ public_gif_key: string | null; public_poster_key: string | null }>()
+      .first<{
+        storage_rev: number
+        public_gif_key: string | null
+        public_poster_key: string | null
+      }>()
     if (!row) throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
 
-    if (row.public_gif_key) await env.PUBLIC_BUCKET.delete(row.public_gif_key).catch(() => {})
-    if (row.public_poster_key) await env.PUBLIC_BUCKET.delete(row.public_poster_key).catch(() => {})
+    const now = nowSeconds()
+    let trashGifKey: string | null = null
+    let trashPosterKey: string | null = null
+
+    if (row.public_gif_key) {
+      const obj = await env.PUBLIC_BUCKET.get(row.public_gif_key).catch(() => null)
+      if (obj) {
+        trashGifKey = `trash/amber/${amberId}-${row.storage_rev}-${now}.gif`
+        await env.STAGING_BUCKET.put(trashGifKey, await obj.arrayBuffer(), {
+          httpMetadata: { contentType: 'image/gif' },
+        })
+      }
+      await env.PUBLIC_BUCKET.delete(row.public_gif_key).catch(() => {})
+    }
+    if (row.public_poster_key) {
+      const obj = await env.PUBLIC_BUCKET.get(row.public_poster_key).catch(() => null)
+      if (obj) {
+        trashPosterKey = `trash/amber/${amberId}-${row.storage_rev}-${now}.webp`
+        await env.STAGING_BUCKET.put(trashPosterKey, await obj.arrayBuffer(), {
+          httpMetadata: { contentType: 'image/webp' },
+        })
+      }
+      await env.PUBLIC_BUCKET.delete(row.public_poster_key).catch(() => {})
+    }
     await purgeCdnUrls(env, [row.public_gif_key, row.public_poster_key])
 
-    const now = nowSeconds()
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE ambers
             SET status = 'removed', reject_reason = ?1, reviewed_by = ?2,
-                public_gif_key = NULL, public_poster_key = NULL, hot_score = 0, updated_at = ?3
-          WHERE id = ?4`
-      ).bind(reason, admin.id, now, amberId),
+                public_gif_key = NULL, public_poster_key = NULL,
+                trash_gif_key = ?3, trash_poster_key = ?4, deleted_at = ?5,
+                hot_score = 0, updated_at = ?5
+          WHERE id = ?6`
+      ).bind(reason, admin.id, trashGifKey, trashPosterKey, now, amberId),
       env.DB.prepare(
         `UPDATE amber_reports SET status = 'resolved', handled_by = ?1, resolved_at = ?2
           WHERE amber_id = ?3 AND status = 'open'`
       ).bind(admin.id, now, amberId),
     ])
-    await recordAudit(env, admin.id, 'amber.takedown', 'amber', amberId, { reason })
-    return json({ ok: true, id: amberId })
+    await Promise.all([
+      bumpSystemGen(env, 'feed_gen'),
+      bumpSystemGen(env, 'zones_gen'),
+      recordAudit(env, admin.id, 'amber.takedown', 'amber', amberId, {
+        reason,
+        recoverableInTrash: Boolean(trashGifKey),
+      }),
+    ])
+    return json({ ok: true, id: amberId, recoverable: Boolean(trashGifKey) })
   }
 
   // 8. Adjust boost factor or hide/unhide
@@ -306,6 +646,7 @@ export async function handleConsoleApi(
         .run()
     }
     await recomputeRollingScores(env)
+    await bumpSystemGen(env, 'feed_gen')
     await recordAudit(env, admin.id, 'amber.boost', 'amber', amberId, { boost, status })
     return json({ ok: true, id: amberId, boostFactor: boost })
   }
@@ -379,26 +720,36 @@ export async function handleConsoleApi(
     return json({ items: rows.results })
   }
 
-  // 10. User management (superadmin sees full email & appoints admins; admin sees masked email & can only suspend/restore regular users)
+  // 10. User management (paginated; superadmin sees full email & appoints admins via step-up sudo)
   if (subPath === '/api/users' && request.method === 'GET') {
-    const rows = await env.DB.prepare(
-      `SELECT id, public_uid, email, display_name, role, status, created_at, last_login_at
-         FROM users ORDER BY created_at DESC LIMIT 100`
-    ).all<{
-      id: string
-      public_uid: number
-      email: string
-      display_name: string
-      role: string
-      status: string
-      created_at: number
-      last_login_at: number | null
-    }>()
+    const url = new URL(request.url)
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit')) || 50)))
+    const offset = (page - 1) * limit
+    const [cntRow, rows] = await Promise.all([
+      env.DB.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>(),
+      env.DB.prepare(
+        `SELECT id, public_uid, email, display_name, role, status, created_at, last_login_at
+           FROM users ORDER BY created_at DESC LIMIT ?1 OFFSET ?2`
+      )
+        .bind(limit, offset)
+        .all<{
+          id: string
+          public_uid: number
+          email: string
+          display_name: string
+          role: string
+          status: string
+          created_at: number
+          last_login_at: number | null
+        }>(),
+    ])
+    const total = cntRow?.n ?? 0
     const items = rows.results.map((u) => ({
       ...u,
       email: actorIsSuper ? u.email : maskEmail(u.email),
     }))
-    return json({ items })
+    return json({ items, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) })
   }
 
   const userPatch = /^\/api\/users\/([a-zA-Z0-9-]+)$/.exec(subPath)
@@ -421,6 +772,9 @@ export async function handleConsoleApi(
     if (body.role === 'admin' && !actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可任命管理员。', 'SUPERADMIN_REQUIRED')
     }
+    if ((body.role === 'admin' || target.role === 'admin') && actorIsSuper) {
+      await requireSuperSudo()
+    }
     const allowedRoles = actorIsSuper ? ['user', 'admin'] : ['user']
     const role =
       typeof body.role === 'string' && allowedRoles.includes(body.role) ? body.role : target.role
@@ -437,18 +791,25 @@ export async function handleConsoleApi(
     return json({ ok: true, id: userId, role, status })
   }
 
-  // 10b. Push all approved /g/<id> URLs to IndexNow (superadmin only)
+  // 10b. Push all approved /g/<id> and active /z/<slug> URLs to IndexNow (superadmin only)
   if (subPath === '/api/indexnow-sync' && request.method === 'POST') {
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可触发全量 IndexNow 推送。', 'SUPERADMIN_REQUIRED')
     }
     const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
-    const rows = await env.DB.prepare(
-      `SELECT id FROM ambers WHERE status = 'approved' ORDER BY approved_at DESC LIMIT 100`
-    ).all<{ id: string }>()
+    const [amberRows, zoneRows] = await Promise.all([
+      env.DB.prepare(
+        `SELECT id FROM ambers WHERE status = 'approved' ORDER BY approved_at DESC LIMIT 80`
+      ).all<{ id: string }>(),
+      env.DB.prepare(
+        `SELECT slug FROM zones WHERE status = 'active' ORDER BY sort_order ASC LIMIT 20`
+      ).all<{ slug: string }>(),
+    ])
     const urls = [
       `${siteOrigin}/products/cyber-amber`,
-      ...rows.results.map((r) => `${siteOrigin}/g/${encodeURIComponent(r.id)}`),
+      `${siteOrigin}/products/cyber-amber/gallery`,
+      ...zoneRows.results.map((z) => `${siteOrigin}/z/${encodeURIComponent(z.slug)}`),
+      ...amberRows.results.map((r) => `${siteOrigin}/g/${encodeURIComponent(r.id)}`),
     ]
     const submitted = await pingIndexNow(env, urls)
     await recordAudit(env, admin.id, 'seo.indexnow_sync', 'system', null, {
@@ -458,7 +819,7 @@ export async function handleConsoleApi(
     return json({ ok: true, count: urls.length, submitted })
   }
 
-  // 10c. Superadmin persistent system & client error logs (GET /api/logs, DELETE /api/logs)
+  // 10c. Superadmin persistent system & client error logs (paginated)
   if (subPath === '/api/logs' && request.method === 'GET') {
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可查看系统异常日志。', 'SUPERADMIN_REQUIRED')
@@ -467,35 +828,47 @@ export async function handleConsoleApi(
     const sourceParam = url.searchParams.get('source') || ''
     const validSources = new Set(['api', 'client', 'slice', 'encode'])
     const source = validSources.has(sourceParam) ? sourceParam : ''
-    const rows = source
-      ? await env.DB.prepare(
-          `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
-                  l.message, l.stack, l.context_json, l.created_at,
-                  u.display_name AS user_name, u.public_uid AS user_uid
-             FROM error_logs l
-             LEFT JOIN users u ON u.id = l.user_id
-            WHERE l.source = ?1
-            ORDER BY l.created_at DESC
-            LIMIT 100`
-        )
-          .bind(source)
-          .all()
-      : await env.DB.prepare(
-          `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
-                  l.message, l.stack, l.context_json, l.created_at,
-                  u.display_name AS user_name, u.public_uid AS user_uid
-             FROM error_logs l
-             LEFT JOIN users u ON u.id = l.user_id
-            ORDER BY l.created_at DESC
-            LIMIT 100`
-        ).all()
-    return json({ items: rows.results })
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
+    const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit')) || 50)))
+    const offset = (page - 1) * limit
+    const [cntRow, rows] = source
+      ? await Promise.all([
+          env.DB.prepare('SELECT count(*) AS n FROM error_logs WHERE source = ?1')
+            .bind(source)
+            .first<{ n: number }>(),
+          env.DB.prepare(
+            `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
+                    l.message, l.stack, l.context_json, l.created_at,
+                    u.display_name AS user_name, u.public_uid AS user_uid
+               FROM error_logs l
+               LEFT JOIN users u ON u.id = l.user_id
+              WHERE l.source = ?1
+              ORDER BY l.created_at DESC
+              LIMIT ?2 OFFSET ?3`
+          )
+            .bind(source, limit, offset)
+            .all(),
+        ])
+      : await Promise.all([
+          env.DB.prepare('SELECT count(*) AS n FROM error_logs').first<{ n: number }>(),
+          env.DB.prepare(
+            `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
+                    l.message, l.stack, l.context_json, l.created_at,
+                    u.display_name AS user_name, u.public_uid AS user_uid
+               FROM error_logs l
+               LEFT JOIN users u ON u.id = l.user_id
+              ORDER BY l.created_at DESC
+              LIMIT ?1 OFFSET ?2`
+          )
+            .bind(limit, offset)
+            .all(),
+        ])
+    const total = cntRow?.n ?? 0
+    return json({ items: rows.results, page, total, totalPages: Math.max(1, Math.ceil(total / limit)) })
   }
 
   if (subPath === '/api/logs' && request.method === 'DELETE') {
-    if (!actorIsSuper) {
-      throw new HttpError(403, '仅超级管理员可清理异常日志。', 'SUPERADMIN_REQUIRED')
-    }
+    await requireSuperSudo()
     const url = new URL(request.url)
     const clearAll = url.searchParams.get('all') === '1'
     if (clearAll) {
@@ -509,22 +882,24 @@ export async function handleConsoleApi(
     return json({ ok: true })
   }
 
-  // 11. Safe metadata backup export (superadmin only; strictly excludes password_hash, sessions, email_codes, secrets)
+  // 11. Safe metadata backup export (superadmin + step-up sudo; bounded to avoid 128MiB Worker OOM)
   if (subPath === '/api/backup' && request.method === 'GET') {
-    if (!actorIsSuper) {
-      throw new HttpError(403, '仅超级管理员可导出数据库备份。', 'SUPERADMIN_REQUIRED')
-    }
-    const [users, ambers, comments, reports, bugs, errorLogs, audit] = await Promise.all([
-      env.DB.prepare(
-        'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC'
-      ).all(),
-      env.DB.prepare('SELECT * FROM ambers ORDER BY created_at ASC').all(),
-      env.DB.prepare('SELECT * FROM amber_comments ORDER BY created_at ASC').all(),
-      env.DB.prepare('SELECT * FROM amber_reports ORDER BY created_at ASC').all(),
-      env.DB.prepare('SELECT * FROM bug_reports ORDER BY created_at ASC').all(),
-      env.DB.prepare('SELECT * FROM error_logs ORDER BY created_at DESC LIMIT 500').all(),
-      env.DB.prepare('SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 500').all(),
-    ])
+    await requireSuperSudo()
+    const [users, zones, amberZones, revisions, ambers, comments, reports, bugs, errorLogs, audit] =
+      await Promise.all([
+        env.DB.prepare(
+          'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC LIMIT 5000'
+        ).all(),
+        env.DB.prepare('SELECT * FROM zones ORDER BY sort_order ASC LIMIT 500').all(),
+        env.DB.prepare('SELECT * FROM amber_zones ORDER BY created_at ASC LIMIT 10000').all(),
+        env.DB.prepare('SELECT * FROM config_revisions ORDER BY created_at DESC LIMIT 1000').all(),
+        env.DB.prepare('SELECT * FROM ambers ORDER BY created_at ASC LIMIT 5000').all(),
+        env.DB.prepare('SELECT * FROM amber_comments ORDER BY created_at ASC LIMIT 5000').all(),
+        env.DB.prepare('SELECT * FROM amber_reports ORDER BY created_at ASC LIMIT 2000').all(),
+        env.DB.prepare('SELECT * FROM bug_reports ORDER BY created_at ASC LIMIT 2000').all(),
+        env.DB.prepare('SELECT * FROM error_logs ORDER BY created_at DESC LIMIT 500').all(),
+        env.DB.prepare('SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 500').all(),
+      ])
     await recordAudit(env, admin.id, 'backup.export', 'system', null)
     return json({
       exportedAt: nowSeconds(),
@@ -532,6 +907,9 @@ export async function handleConsoleApi(
       secretsAndCredentialsExcluded: true,
       completed: true,
       users: users.results,
+      zones: zones.results,
+      amberZones: amberZones.results,
+      configRevisions: revisions.results,
       ambers: ambers.results,
       comments: comments.results,
       reports: reports.results,

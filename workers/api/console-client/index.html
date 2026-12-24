@@ -27,6 +27,18 @@
           <p class="err" id="login-error"></p>
           <button type="submit" class="btn primary full" data-i18n="loginBtn">登录控制台</button>
         </form>
+
+        <form id="mfa-form" class="stack" hidden>
+          <p class="muted" style="margin:0">该账号已开启双因素验证，请输入验证器（如 Bitwarden）6 位动态码或恢复码。</p>
+          <label>
+            <span>动态验证码 / 恢复码</span>
+            <input type="text" name="code" required autocomplete="one-time-code" placeholder="000000 或 XXXX-XXXX" />
+          </label>
+          <p class="err" id="mfa-error"></p>
+          <button type="submit" class="btn primary full">验证并进入控制台</button>
+          <button type="button" class="btn full" id="mfa-back-btn">返回密码登录</button>
+        </form>
+
         <a class="back-link" id="login-back-link" href="/products/cyber-amber" data-i18n="backLink">← 返回赛博琥珀</a>
       </div>
     </section>
@@ -51,6 +63,7 @@
             <span class="nav-label" data-i18n="groupMod">内容治理</span>
             <button type="button" class="nav-item" data-tab="pending" data-i18n="navPending">待审队列</button>
             <button type="button" class="nav-item" data-tab="ambers" data-i18n="navAmbers">琥珀管理</button>
+            <button type="button" class="nav-item super-only" data-tab="zones" data-i18n="navZones" hidden>专题分区</button>
             <button type="button" class="nav-item" data-tab="comments" data-i18n="navComments">评论管理</button>
             <button type="button" class="nav-item" data-tab="reports" data-i18n="navReports">版权举报</button>
             <button type="button" class="nav-item" data-tab="bugs" data-i18n="navBugs">Bug 反馈</button>
@@ -59,6 +72,7 @@
           <div class="nav-group staff-only" hidden>
             <span class="nav-label" data-i18n="groupSystem">系统管理</span>
             <button type="button" class="nav-item" data-tab="users" data-i18n="navUsers">用户权限</button>
+            <button type="button" class="nav-item super-only" data-tab="security" data-i18n="navSecurity" hidden>安全与回收站</button>
             <button type="button" class="nav-item super-only" data-tab="logs" data-i18n="navLogs" hidden>异常日志</button>
             <button type="button" class="nav-item super-only" data-tab="overview" data-i18n="navOverview" hidden>概览与备份</button>
           </div>
@@ -123,6 +137,121 @@
         <div class="actions" style="justify-content:flex-end">
           <button type="button" class="btn" id="edit-dialog-cancel" data-i18n="cancel">取消</button>
           <button type="submit" class="btn primary" id="edit-dialog-save" data-i18n="save">保存修改</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="zone-dialog" class="edit-dialog wide-dialog">
+      <form id="zone-form" class="stack">
+        <div class="edit-dialog-head">
+          <strong id="zone-dialog-title">新建专题分区</strong>
+          <button type="button" id="zone-dialog-close" class="icon-close" aria-label="关闭">×</button>
+        </div>
+        <input type="hidden" name="id" />
+        <div class="form-grid-2">
+          <label>
+            <span>专题标识（Slug，2–32 位英文/数字/连字符）</span>
+            <input type="text" name="slug" required pattern="[a-z0-9][a-z0-9-]{0,30}[a-z0-9]" placeholder="sf6" />
+          </label>
+          <label>
+            <span>中文名称</span>
+            <input type="text" name="nameZh" required maxlength="24" placeholder="街霸 6" />
+          </label>
+          <label>
+            <span>英文名称（选填）</span>
+            <input type="text" name="nameEn" maxlength="36" placeholder="Street Fighter 6" />
+          </label>
+          <label>
+            <span>日文名称（选填）</span>
+            <input type="text" name="nameJa" maxlength="24" placeholder="スト6" />
+          </label>
+          <label>
+            <span>联动 B 站主分区</span>
+            <select name="baseCategory" id="zone-basecat-select"></select>
+          </label>
+          <label>
+            <span>强调色（6 位 HEX，留空沿用主题色）</span>
+            <input type="text" name="accentHex" maxlength="7" placeholder="#566fe0" />
+          </label>
+          <label>
+            <span>排序权重（越小越靠前）</span>
+            <input type="number" name="sortOrder" min="0" max="9999" value="100" />
+          </label>
+          <label>
+            <span>状态</span>
+            <select name="status">
+              <option value="active">已开放（active）</option>
+              <option value="draft">草稿（draft）</option>
+              <option value="archived">已归档（archived）</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          <span>一句话副标题</span>
+          <input type="text" name="taglineZh" maxlength="80" placeholder="格斗名场面、立回读秒与高光反杀" />
+        </label>
+        <label>
+          <span>专题公告（显示在专题顶部提示条，选填）</span>
+          <input type="text" name="noticeZh" maxlength="240" placeholder="欢迎带 #街霸6 标签投稿，精选对局将置顶展示" />
+        </label>
+        <label>
+          <span>自动聚合标签（空格或逗号分隔，命中任意标签自动收录）</span>
+          <input type="text" name="matchTags" placeholder="街霸6 SF6 梅原大吾 Punk" />
+        </label>
+        <label>
+          <span>专题内子筛选标签（空格或逗号分隔，最多 12 个）</span>
+          <input type="text" name="subTags" placeholder="立回 绿冲 翻盘 比赛 教学" />
+        </label>
+        <label>
+          <span>SEO 简介（选填，最多 400 字）</span>
+          <textarea name="descriptionZh" rows="2" maxlength="400"></textarea>
+        </label>
+        <label class="inline-check">
+          <input type="checkbox" name="isFeatured" checked />
+          <span>展示在陈列页顶部专题卡轨（Featured）</span>
+        </label>
+        <label id="zone-summary-wrap" hidden>
+          <span>本次变更备注（写入不可变版本快照）</span>
+          <input type="text" name="summary" maxlength="120" placeholder="例如：补充比赛标签与公告" />
+        </label>
+        <p class="err" id="zone-form-error"></p>
+        <div class="actions" style="justify-content:flex-end">
+          <button type="button" class="btn" id="zone-dialog-cancel">取消</button>
+          <button type="submit" class="btn primary" id="zone-dialog-save">保存专题</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="zone-revisions-dialog" class="edit-dialog wide-dialog">
+      <div class="stack">
+        <div class="edit-dialog-head">
+          <strong id="zone-rev-title">专题版本历史与一键回滚</strong>
+          <button type="button" id="zone-rev-close" class="icon-close" aria-label="关闭">×</button>
+        </div>
+        <p class="muted" style="margin:0">每次创建、更新或回滚均会生成不可变快照；回滚操作会新建更高版本号，不丢失任何历史记录。</p>
+        <div id="zone-rev-list" class="stack" style="max-height:60vh;overflow-y:auto"></div>
+      </div>
+    </dialog>
+
+    <dialog id="sudo-dialog" class="edit-dialog">
+      <form id="sudo-form" class="stack">
+        <div class="edit-dialog-head">
+          <strong>高危操作二次确认（Sudo）</strong>
+          <button type="button" id="sudo-dialog-close" class="icon-close" aria-label="关闭">×</button>
+        </div>
+        <p class="muted" id="sudo-hint" style="margin:0">请完成身份复核，验证通过后 5 分钟内无需重复确认。</p>
+        <label id="sudo-password-wrap">
+          <span>当前登录密码</span>
+          <input type="password" name="password" autocomplete="current-password" />
+        </label>
+        <label id="sudo-code-wrap" hidden>
+          <span>6 位动态验证码（TOTP）或恢复码</span>
+          <input type="text" name="code" autocomplete="one-time-code" placeholder="000000" />
+        </label>
+        <p class="err" id="sudo-error"></p>
+        <div class="actions" style="justify-content:flex-end">
+          <button type="button" class="btn" id="sudo-dialog-cancel">取消</button>
+          <button type="submit" class="btn primary" id="sudo-dialog-confirm">确认授权</button>
         </div>
       </form>
     </dialog>

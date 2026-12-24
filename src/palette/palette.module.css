@@ -235,7 +235,10 @@
   color: var(--on-paint);
   position: relative;
   box-shadow: inset 0 0 0 1px #6662;
-  transition: transform 0.4s var(--curve);
+  transition:
+    transform 0.34s var(--curve),
+    box-shadow 0.28s var(--curve),
+    filter 0.22s ease;
   margin-bottom: 6px;
   border-radius: 12px;
 }
@@ -256,7 +259,10 @@
   transform: none;
 }
 .root :global(.tile):not(:global(.signature-color)):hover :global(.paint) {
-  transform: translateY(-3px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent),
+    var(--shadow-md);
+  filter: saturate(1.05);
 }
 .root :global(.tile):not(:global(.signature-color)):active :global(.paint) {
   transform: scale(0.97);
@@ -298,7 +304,10 @@
   border-radius: inherit;
 }
 .root :global(.signature-color):is(:hover, :focus-visible) :global(.paint) {
-  transform: translateY(-4px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--on-paint) 24%, transparent),
+    var(--shadow-md);
+  filter: brightness(1.03);
 }
 .root :global(.signature-color) :global(.tone) b {
   font-size: clamp(17px, 1.4vw, 21px);

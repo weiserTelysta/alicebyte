@@ -64,6 +64,7 @@ export function CyberAmberApp({ locale }) {
   const [clipBuffer, setClipBuffer] = useState(null)
   const [result, setResult] = useState(null)
   const [uploadTriggerResult, setUploadTriggerResult] = useState(null)
+  const [zoneSubmitContext, setZoneSubmitContext] = useState(null)
   const [openFaq, setOpenFaq] = useState(() => new Set())
 
   const abortRef = useRef(null)
@@ -79,6 +80,13 @@ export function CyberAmberApp({ locale }) {
 
   useEffect(() => {
     checkBridge()
+    const params = new URLSearchParams(window.location.search)
+    const zSlug = (params.get('zone') || '').trim().toLowerCase()
+    const zCat = (params.get('category') || '').trim()
+    const zTag = (params.get('tag') || '').trim().replace(/^#+/, '')
+    if (/^[a-z0-9-]{2,32}$/.test(zSlug)) {
+      setZoneSubmitContext({ zoneSlug: zSlug, category: zCat, tag: zTag })
+    }
     const onFocus = () => checkBridge()
     window.addEventListener('focus', onFocus)
     return () => {
@@ -306,6 +314,8 @@ export function CyberAmberApp({ locale }) {
         cid: targetPart.cid,
         page: targetPart.page || pageNum,
         title: meta.title || bvid,
+        tid: Number(meta.tid) || 0,
+        tname: meta.tname || '',
         startSec: parsedStart,
         endSec: parsedEnd,
       }
@@ -468,6 +478,18 @@ export function CyberAmberApp({ locale }) {
                 onChange={handleLocalFileChange}
               />
             </div>
+            {zoneSubmitContext?.zoneSlug && (
+              <div className={styles.zoneContextChip}>
+                <span>#{zoneSubmitContext.tag || zoneSubmitContext.zoneSlug}</span>
+                <button
+                  type="button"
+                  aria-label="Clear zone target"
+                  onClick={() => setZoneSubmitContext(null)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
           </div>
 
           <form
@@ -654,6 +676,7 @@ export function CyberAmberApp({ locale }) {
           copy={copy}
           mode="preview"
           uploadTriggerResult={uploadTriggerResult}
+          defaultSubmissionContext={zoneSubmitContext}
           onClearUploadTrigger={() => setUploadTriggerResult(null)}
         />
 
@@ -734,10 +757,6 @@ export function CyberAmberApp({ locale }) {
           <footer className={styles.immersiveFoot}>
             <small>{copy.footerPrivacy}</small>
             <small className={styles.footRight}>
-              <a href="/feed.xml" target="_blank" rel="noopener noreferrer">
-                RSS
-              </a>
-              <span>·</span>
               <span>© 2026 AliceByte</span>
             </small>
           </footer>

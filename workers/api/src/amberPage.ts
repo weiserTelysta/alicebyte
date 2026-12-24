@@ -1,4 +1,5 @@
 import type { ApiEnv } from './types'
+import { getActiveZoneBySlug, parseStringArray } from './zones'
 
 const CATEGORY_LABELS: Record<string, string> = {
   anime: '番剧',
@@ -318,7 +319,6 @@ export async function handleAmberSharePage(
   <title>${escHtml(pageTitle)}</title>
   <meta name="description" content="${escHtml(descBase)}" />
   <link rel="canonical" href="${escHtml(canonical)}" />
-  <link rel="alternate" type="application/rss+xml" title="AliceByte 赛博琥珀 RSS" href="${escHtml(`${siteOrigin}/feed.xml`)}" />
   <link rel="icon" href="/aster-tab-v2.svg" type="image/svg+xml" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="AliceByte" />
@@ -416,5 +416,205 @@ export async function handleAmberSharePage(
     if (ctx?.waitUntil) ctx.waitUntil(putPromise)
     else await putPromise
   }
+  return res
+}
+
+export async function handleZoneSharePage(
+  request: Request,
+  env: ApiEnv,
+  slug: string,
+  ctx?: ExecutionContext
+): Promise<Response> {
+  const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
+  const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
+  const zone = await getActiveZoneBySlug(env, slug)
+
+  if (!zone) {
+    return new Response(
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>未找到该专题分区 · AliceByte</title></head><body style="font-family:system-ui;display:grid;place-items:center;min-height:100svh;margin:0;background:#f3f6fc;color:#19385e"><div style="text-align:center"><h1 style="font-weight:500">未找到该专题分区</h1><p><a href="/products/cyber-amber/gallery" style="color:#566fe0">返回琥珀陈列</a></p></div></body></html>`,
+      { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    )
+  }
+
+  const matchTags = parseStringArray(zone.match_tags_json, 16, 16)
+  const subTags = parseStringArray(zone.sub_tags_json, 16, 12)
+  const whereBinds: Array<string | number> = [zone.id]
+  let filterSql = `EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ?1 AND az.amber_id = a.id AND az.mode = 'include')`
+  if (matchTags.length > 0) {
+    const ph = matchTags
+      .map((t) => {
+        whereBinds.push(t)
+        return `?${whereBinds.length}`
+      })
+      .join(', ')
+    filterSql = `(${filterSql} OR (EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag IN (${ph})) AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ?1 AND ex.amber_id = a.id AND ex.mode = 'exclude')))`
+  }
+
+  const rows = await env.DB.prepare(
+    `SELECT a.id, a.title, a.caption, a.public_poster_key, a.width, a.height, a.like_count,
+            u.display_name AS author_name
+       FROM ambers a JOIN users u ON u.id = a.author_id
+      WHERE a.status = 'approved' AND a.public_poster_key IS NOT NULL AND ${filterSql}
+      ORDER BY COALESCE((SELECT azp.is_pinned FROM amber_zones azp WHERE azp.zone_id = ?1 AND azp.amber_id = a.id AND azp.mode = 'include'), 0) DESC,
+               a.hot_score DESC, a.like_count DESC, a.approved_at DESC
+      LIMIT 24`
+  )
+    .bind(...whereBinds)
+    .all<{
+      id: string
+      title: string
+      caption: string
+      public_poster_key: string
+      width: number
+      height: number
+      like_count: number
+      author_name: string
+    }>()
+
+  const canonical = `${siteOrigin}/z/${encodeURIComponent(zone.slug)}`
+  const galleryUrl = `/products/cyber-amber/gallery?zone=${encodeURIComponent(zone.slug)}`
+  const studioSubmitUrl = `/products/cyber-amber?zone=${encodeURIComponent(zone.slug)}${zone.base_category ? `&category=${encodeURIComponent(zone.base_category)}` : ''}`
+  const pageTitle = `${zone.name_zh}专题 · 赛博琥珀 · AliceByte`
+  const desc =
+    zone.description_zh ||
+    zone.tagline_zh ||
+    `浏览 AliceByte 赛博琥珀「${zone.name_zh}」专题收录的 B 站高压缩名场面动图。`
+  const ogImage = zone.cover_key
+    ? `${mediaBase}/${zone.cover_key}`
+    : rows.results[0]?.public_poster_key
+      ? `${mediaBase}/${rows.results[0].public_poster_key}`
+      : `${siteOrigin}/og/cyber-amber.png`
+  const catLabel = zone.base_category ? CATEGORY_LABELS[zone.base_category] || '' : ''
+
+  const jsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: `${zone.name_zh} · 赛博琥珀`,
+        description: desc,
+        url: canonical,
+        inLanguage: 'zh-CN',
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: rows.results.length,
+          itemListElement: rows.results.map((r, i) => ({
+            '@type': 'ListItem',
+            position: i + 1,
+            name: r.title,
+            url: `${siteOrigin}/g/${encodeURIComponent(r.id)}`,
+          })),
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'AliceByte', item: siteOrigin },
+          { '@type': 'ListItem', position: 2, name: '琥珀陈列', item: `${siteOrigin}/products/cyber-amber/gallery` },
+          { '@type': 'ListItem', position: 3, name: zone.name_zh, item: canonical },
+        ],
+      },
+    ],
+  }).replaceAll('<', '\\u003c')
+
+  const cardsHtml = rows.results.length
+    ? rows.results
+        .map(
+          (r) =>
+            `<a class="card" href="/g/${encodeURIComponent(r.id)}"><img src="${escHtml(`${mediaBase}/${r.public_poster_key}`)}" width="${r.width}" height="${r.height}" alt="${escHtml(r.title)}" loading="lazy" /><strong>${escHtml(r.title)}</strong><span>${escHtml(r.author_name)} · ♥ ${r.like_count}</span></a>`
+        )
+        .join('')
+    : `<p class="empty">本专题正在征集第一批赛博琥珀。</p>`
+
+  const subTagsHtml = subTags.map((t) => `<span class="pill">#${escHtml(t)}</span>`).join('')
+
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escHtml(pageTitle)}</title>
+  <meta name="description" content="${escHtml(desc)}" />
+  <link rel="canonical" href="${escHtml(canonical)}" />
+  <link rel="icon" href="/aster-tab-v2.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="AliceByte" />
+  <meta property="og:title" content="${escHtml(pageTitle)}" />
+  <meta property="og:description" content="${escHtml(desc)}" />
+  <meta property="og:url" content="${escHtml(canonical)}" />
+  <meta property="og:image" content="${escHtml(ogImage)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escHtml(pageTitle)}" />
+  <meta name="twitter:description" content="${escHtml(desc)}" />
+  <meta name="twitter:image" content="${escHtml(ogImage)}" />
+  <script type="application/ld+json">${jsonLd}</script>
+  <style>
+    :root,:root[data-palette='aster']{--bg:#f3f6fc;--surface:rgba(255,255,255,.82);--ink:#19385e;--muted:#627490;--rule:rgba(25,56,94,.12);--accent:${escHtml(zone.accent_hex || '#566fe0')};--on-accent:#fff}
+    :root[data-palette='nocturne']{--bg:#111320;--surface:rgba(24,27,44,.82);--ink:#e8ecfb;--muted:#939bb8;--rule:rgba(232,236,251,.12);--accent:${escHtml(zone.accent_hex || '#b6b1ff')};--on-accent:#16182c}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100svh;font:15px/1.6 system-ui,-apple-system,'PingFang SC',sans-serif;color:var(--ink);background:var(--bg)}
+    a{color:inherit;text-decoration:none}
+    header,main,footer{max-width:1080px;width:92%;margin:0 auto}
+    header{padding:20px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.04em}
+    .nav{display:inline-flex;gap:14px;font-size:13.5px;color:var(--muted)}
+    .nav a:hover{color:var(--accent)}
+    .hero{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:clamp(20px,3vw,28px);display:grid;gap:12px;margin-bottom:24px}
+    .hero h1{margin:0;font-size:clamp(24px,3vw,32px);font-weight:560}
+    .hero p{margin:0;color:var(--muted)}
+    .notice{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,transparent);font-size:13.5px;color:var(--ink)}
+    .tags{display:flex;flex-wrap:wrap;gap:6px}
+    .pill{font-size:12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent);font-family:ui-monospace,monospace}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
+    .btn{display:inline-flex;align-items:center;height:38px;padding:0 16px;border-radius:999px;font-size:13.5px;font-weight:520;border:1px solid var(--rule)}
+    .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:20px;margin-bottom:44px}
+    .card{display:grid;gap:6px}
+    .card img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;border:1px solid var(--rule);display:block}
+    .card strong{font-size:14px;font-weight:520;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .card span{font-size:12px;color:var(--muted)}
+    .empty{color:var(--muted);text-align:center;padding:36px 0}
+    footer{padding:20px 0 32px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;border-top:1px solid var(--rule)}
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/products/cyber-amber">
+      <img src="/brand/AliceByte_Emblem_Color.svg" width="26" height="24" alt="" />
+      <span>ALICEBYTE</span>
+    </a>
+    <div class="nav">
+      <a href="/products/cyber-amber">工坊</a>
+      <a href="/products/cyber-amber/gallery">全部陈列</a>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <h1>${escHtml(zone.name_zh)}${catLabel ? ` · <small style="font-size:14px;color:var(--muted);font-weight:400">${escHtml(catLabel)}</small>` : ''}</h1>
+      <p>${escHtml(desc)}</p>
+      ${zone.notice_zh ? `<div class="notice">${escHtml(zone.notice_zh)}</div>` : ''}
+      ${subTagsHtml ? `<div class="tags">${subTagsHtml}</div>` : ''}
+      <div class="actions">
+        <a class="btn primary" href="${escHtml(galleryUrl)}">进入交互专题空间</a>
+        <a class="btn" href="${escHtml(studioSubmitUrl)}">向本专题投稿</a>
+      </div>
+    </section>
+    <section class="grid">${cardsHtml}</section>
+  </main>
+  <footer>
+    <span>AliceByte · 赛博琥珀</span>
+    <a href="/products/cyber-amber/gallery">浏览全部陈列</a>
+  </footer>
+</body>
+</html>`
+
+  const res = new Response(request.method === 'HEAD' ? null : html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=180',
+    },
+  })
+  void ctx
   return res
 }

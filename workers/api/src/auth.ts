@@ -12,7 +12,8 @@ import {
   sha256Hex,
   verifyHmacHex,
 } from './http'
-import { sendVerificationCode, type MailPurpose } from './mail'
+import { sendSecurityAlert, sendVerificationCode, type MailPurpose } from './mail'
+import { getUserMfa, verifyUserMfaInput } from './mfa'
 import { hashPassword, validatePassword, verifyPassword } from './passwords'
 import { verifyTurnstile } from './turnstile'
 import type { ApiEnv, UserRecord } from './types'
@@ -23,6 +24,8 @@ export const REFRESH_COOKIE = '__Host-ab-refresh'
 const ACCESS_SECONDS = 2 * 60 * 60
 const PERSISTENT_SECONDS = 30 * 24 * 60 * 60
 const EPHEMERAL_SECONDS = 12 * 60 * 60
+const SUPER_ACCESS_SECONDS = 30 * 60
+const SUPER_ABSOLUTE_SECONDS = 24 * 60 * 60
 const REFRESH_OVERLAP_SECONDS = 10
 const MAX_SESSIONS_PER_USER = 10
 
@@ -124,20 +127,29 @@ export async function getAuthenticatedSession(request: Request, env: ApiEnv) {
   const row = await env.DB.prepare(
     `SELECT u.id, u.public_uid, u.email, u.display_name, u.avatar_key, u.role, u.status, u.credential_version,
             u.email_verified_at, u.created_at, u.updated_at, u.last_login_at,
-            s.id AS session_id, s.expires_at, s.absolute_expires_at, s.persistent
+            s.id AS session_id, s.expires_at, s.absolute_expires_at, s.persistent, s.sudo_until
        FROM sessions s
        JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND s.absolute_expires_at > ?2
         AND s.credential_version = u.credential_version AND u.status = 'active'`
   )
     .bind(tokenHash, now)
-    .first<UserRecord & { session_id: string; expires_at: number; absolute_expires_at: number; persistent: number }>()
+    .first<
+      UserRecord & {
+        session_id: string
+        expires_at: number
+        absolute_expires_at: number
+        persistent: number
+        sudo_until: number
+      }
+    >()
 
   if (!row) return null
   const effectiveRole =
     row.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : row.role
   return {
     sessionId: row.session_id,
+    sudoUntil: Number(row.sudo_until || 0),
     user: { ...row, role: effectiveRole } as UserRecord,
   }
 }
@@ -146,23 +158,53 @@ async function issueSessionResponse(
   request: Request,
   env: ApiEnv,
   user: UserRecord,
-  persistent = true
+  persistent = true,
+  ctx?: ExecutionContext
 ): Promise<Response> {
   const now = nowSeconds()
+  const isSuper =
+    user.role === 'superadmin' || user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
+  const accessTtl = isSuper ? SUPER_ACCESS_SECONDS : ACCESS_SECONDS
+  const absoluteTtl = isSuper
+    ? SUPER_ABSOLUTE_SECONDS
+    : persistent
+      ? PERSISTENT_SECONDS
+      : EPHEMERAL_SECONDS
+  const currentIpHint = ipHint(clientIp(request))
+  const currentUa = (request.headers.get('User-Agent') || '').slice(0, 240)
+
+  if (isSuper) {
+    const prevSess = await env.DB.prepare(
+      'SELECT ip_hint FROM sessions WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 1'
+    )
+      .bind(user.id)
+      .first<{ ip_hint: string }>()
+    if (prevSess?.ip_hint && prevSess.ip_hint !== currentIpHint) {
+      const alert = sendSecurityAlert(
+        env,
+        env.ADMIN_EMAIL,
+        'AliceByte 超级管理员新 IP 登录提醒',
+        `检测到超级管理员账号（${user.email}）从新的网络前缀登录。\n来源网段：${currentIpHint}\n设备标识：${currentUa || '未知'}\n时间：${new Date(now * 1000).toISOString()}\n如非本人操作，请立即进入控制台安全中心点击「踢出全部设备」并修改密码。`
+      )
+      if (ctx?.waitUntil) ctx.waitUntil(alert)
+      else void alert
+    }
+  }
+
   const accessToken = randomToken(32)
   const refreshToken = randomToken(32)
   const [accessHash, refreshHash] = await Promise.all([
     sha256Hex(accessToken),
     sha256Hex('refresh:' + refreshToken),
   ])
-  const accessExpiresAt = now + ACCESS_SECONDS
-  const absoluteExpiresAt = now + (persistent ? PERSISTENT_SECONDS : EPHEMERAL_SECONDS)
+  const accessExpiresAt = now + accessTtl
+  const absoluteExpiresAt = now + absoluteTtl
   const sessionId = crypto.randomUUID()
 
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO sessions(id, user_id, token_hash, refresh_hash, credential_version, persistent, user_agent, ip_hint, created_at, last_rotated_at, expires_at, absolute_expires_at)
-       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11)`
+      `INSERT INTO sessions(id, user_id, token_hash, refresh_hash, credential_version, persistent, user_agent, ip_hint, created_at, last_rotated_at, expires_at, absolute_expires_at, sudo_until)
+       VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12)`
     ).bind(
       sessionId,
       user.id,
@@ -170,11 +212,12 @@ async function issueSessionResponse(
       refreshHash,
       user.credential_version,
       persistent ? 1 : 0,
-      (request.headers.get('User-Agent') || '').slice(0, 240),
-      ipHint(clientIp(request)),
+      currentUa,
+      currentIpHint,
       now,
       accessExpiresAt,
-      absoluteExpiresAt
+      absoluteExpiresAt,
+      isSuper ? now + 300 : 0
     ),
     env.DB.prepare('UPDATE users SET last_login_at = ?1 WHERE id = ?2').bind(now, user.id),
     env.DB.prepare(
@@ -192,7 +235,7 @@ async function issueSessionResponse(
     buildCookie(
       cookieName(SESSION_COOKIE, secure),
       accessToken,
-      persistent ? ACCESS_SECONDS : null,
+      persistent ? accessTtl : null,
       'Lax',
       secure
     )
@@ -202,7 +245,7 @@ async function issueSessionResponse(
     buildCookie(
       cookieName(REFRESH_COOKIE, secure),
       refreshToken,
-      persistent ? PERSISTENT_SECONDS : null,
+      persistent ? absoluteTtl : null,
       'Strict',
       secure
     )
@@ -264,7 +307,8 @@ async function verifyAndConsumeCode(
 export async function handleAuthRoutes(
   request: Request,
   env: ApiEnv,
-  pathname: string
+  pathname: string,
+  ctx?: ExecutionContext
 ): Promise<Response> {
   if (pathname === '/api/auth/session' && request.method === 'GET') {
     const session = await getAuthenticatedSession(request, env)
@@ -488,6 +532,7 @@ export async function handleAuthRoutes(
   if (pathname === '/api/auth/login' && request.method === 'POST') {
     await checkRateLimit(request, env, 'auth')
     const body = await readJson(request)
+    await verifyTurnstile(request, env, body.turnstileToken, 'auth')
     const email = normalizeEmail(body.email)
     const password = validatePassword(body.password, false)
     if (!email) throw new HttpError(401, '邮箱或密码错误。', 'INVALID_CREDENTIALS')
@@ -518,7 +563,74 @@ export async function handleAuthRoutes(
     await env.DB.prepare('DELETE FROM rate_buckets WHERE key = ?1').bind(failKey).run()
     const effectiveRole =
       user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : user.role
-    return issueSessionResponse(request, env, { ...user, role: effectiveRole }, body.remember !== false)
+
+    // Optional TOTP 2FA second step when the user has opted in
+    const mfa = await getUserMfa(env, user.id)
+    if (mfa?.enabled === 1) {
+      const ticket = randomToken(24)
+      await env.DB.prepare(
+        'INSERT INTO mfa_challenges(ticket, user_id, remember, expires_at, created_at) VALUES(?1, ?2, ?3, ?4, ?5)'
+      )
+        .bind(ticket, user.id, body.remember !== false ? 1 : 0, now + 300, now)
+        .run()
+      return json({ mfaRequired: true, mfaTicket: ticket })
+    }
+
+    return issueSessionResponse(
+      request,
+      env,
+      { ...user, role: effectiveRole },
+      body.remember !== false,
+      ctx
+    )
+  }
+
+  if (pathname === '/api/auth/mfa-verify' && request.method === 'POST') {
+    await checkRateLimit(request, env, 'auth')
+    const body = await readJson(request)
+    const ticket = typeof body.ticket === 'string' ? body.ticket.trim() : ''
+    if (!ticket) throw new HttpError(400, '验证票据无效，请重新登录。', 'MFA_TICKET_INVALID')
+    const now = nowSeconds()
+    const ch = await env.DB.prepare(
+      'SELECT ticket, user_id, remember FROM mfa_challenges WHERE ticket = ?1 AND expires_at > ?2'
+    )
+      .bind(ticket, now)
+      .first<{ ticket: string; user_id: string; remember: number }>()
+    if (!ch) throw new HttpError(401, '二次验证已过期，请重新登录。', 'MFA_TICKET_EXPIRED')
+
+    const mfa = await getUserMfa(env, ch.user_id)
+    if (!mfa || mfa.enabled !== 1) {
+      throw new HttpError(401, '二次验证状态异常，请重新登录。', 'MFA_INVALID')
+    }
+    const check = await verifyUserMfaInput(env, mfa, body.code, now)
+    if (!check.ok) {
+      throw new HttpError(401, '动态验证码或恢复码无效。', 'MFA_CODE_INVALID')
+    }
+    await env.DB.prepare('DELETE FROM mfa_challenges WHERE ticket = ?1').bind(ticket).run()
+    const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?1 AND status = 'active'")
+      .bind(ch.user_id)
+      .first<UserRecord>()
+    if (!user) throw new HttpError(401, '账号状态异常。', 'SESSION_REQUIRED')
+    const effectiveRole =
+      user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : user.role
+    if (check.via === 'recovery') {
+      await recordAudit(env, user.id, 'user.mfa_recovery_used', 'user', user.id)
+    }
+    return issueSessionResponse(request, env, { ...user, role: effectiveRole }, ch.remember === 1, ctx)
+  }
+
+  if (pathname === '/api/auth/revoke-all' && request.method === 'POST') {
+    const session = await getAuthenticatedSession(request, env)
+    if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
+    const now = nowSeconds()
+    await env.DB.batch([
+      env.DB.prepare(
+        'UPDATE users SET credential_version = credential_version + 1, updated_at = ?1 WHERE id = ?2'
+      ).bind(now, session.user.id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(session.user.id),
+    ])
+    await recordAudit(env, session.user.id, 'user.revoke_all_sessions', 'user', session.user.id)
+    return clearAuthCookies(request, env, json({ ok: true }))
   }
 
   if (pathname === '/api/auth/refresh' && request.method === 'POST') {
@@ -540,7 +652,7 @@ export async function handleAuthRoutes(
       env.DB.prepare(
         `UPDATE sessions
             SET token_hash = ?1, refresh_hash = ?2, last_rotated_at = ?3,
-                expires_at = min(?4, absolute_expires_at)
+                expires_at = min(?4, absolute_expires_at), sudo_until = 0
           WHERE refresh_hash = ?5 AND absolute_expires_at > ?3
             AND EXISTS(SELECT 1 FROM users u WHERE u.id = sessions.user_id AND u.status = 'active' AND u.credential_version = sessions.credential_version)
          RETURNING id, user_id, persistent, expires_at, absolute_expires_at`

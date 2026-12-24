@@ -10,6 +10,8 @@ const PRIOR_ALPHA = 25
 const PRIOR_RATE = 0.08
 const GRAVITY = 1.35
 const GRACE_HOURS = 6
+const TRASH_RETENTION_SECONDS = 30 * 86400
+const BACKUP_RETENTION_DAYS = 30
 
 export function computeHotScore({
   likeCount,
@@ -34,10 +36,14 @@ export function computeHotScore({
   return Number(((bayesianCtr * logPop * boost) / decay).toFixed(8))
 }
 
+/**
+ * Incremental rolling score recomputation:
+ * - Zeros out items older than the 7-day window.
+ * - Skips writing rows whose score delta is negligible (< 1e-5) to conserve D1 write quota.
+ */
 export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): Promise<number> {
   const cutoff = now - ROLLING_WINDOW_SECONDS
 
-  // Zero out items that have aged out of the 7-day rolling window
   await env.DB.prepare(
     `UPDATE ambers SET hot_score = 0
       WHERE status = 'approved' AND hot_score > 0 AND (approved_at IS NULL OR approved_at < ?1)`
@@ -46,9 +52,11 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
     .run()
 
   const active = await env.DB.prepare(
-    `SELECT id, like_count, weighted_impressions, approved_at, boost_factor
+    `SELECT id, like_count, weighted_impressions, approved_at, boost_factor, hot_score
        FROM ambers
-      WHERE status = 'approved' AND approved_at >= ?1`
+      WHERE status = 'approved' AND approved_at >= ?1
+      ORDER BY approved_at DESC
+      LIMIT 500`
   )
     .bind(cutoff)
     .all<{
@@ -57,11 +65,13 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
       weighted_impressions: number
       approved_at: number
       boost_factor: number
+      hot_score: number
     }>()
 
   if (!active.results.length) return 0
 
-  const statements = active.results.map((row) => {
+  const statements: D1PreparedStatement[] = []
+  for (const row of active.results) {
     const score = computeHotScore({
       likeCount: row.like_count,
       weightedImpressions: row.weighted_impressions,
@@ -69,34 +79,136 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
       now,
       boostFactor: row.boost_factor,
     })
-    return env.DB.prepare('UPDATE ambers SET hot_score = ?1 WHERE id = ?2').bind(score, row.id)
-  })
+    if (Math.abs(score - Number(row.hot_score || 0)) >= 0.00001) {
+      statements.push(env.DB.prepare('UPDATE ambers SET hot_score = ?1 WHERE id = ?2').bind(score, row.id))
+    }
+  }
 
-  // Batch in chunks of 50 to keep D1 transactions compact
   for (let i = 0; i < statements.length; i += 50) {
     await env.DB.batch(statements.slice(i, i + 50))
   }
-  return active.results.length
+  return statements.length
+}
+
+/**
+ * Chunked NDJSON cold backup of core D1 tables into private STAGING_BUCKET (`backups/YYYY-MM-DD.ndjson`).
+ * Strictly excludes password hashes, sessions, MFA secrets, and email codes.
+ */
+export async function writeDailyColdBackup(env: ApiEnv, now = nowSeconds()): Promise<{
+  key: string
+  rows: number
+}> {
+  const dateStr = new Date(now * 1000).toISOString().slice(0, 10)
+  const key = `backups/${dateStr}.ndjson`
+  const lines: string[] = [
+    JSON.stringify({
+      _meta: true,
+      version: 1,
+      exportedAt: now,
+      date: dateStr,
+      secretsExcluded: true,
+    }),
+  ]
+  let totalRows = 0
+
+  const specs: Array<{ table: string; sql: string; orderCol: string }> = [
+    {
+      table: 'users',
+      sql: 'SELECT id, public_uid, email, display_name, role, status, avatar_key, created_at, updated_at FROM users ORDER BY created_at ASC',
+      orderCol: 'created_at',
+    },
+    { table: 'zones', sql: 'SELECT * FROM zones ORDER BY sort_order ASC, created_at ASC', orderCol: 'created_at' },
+    { table: 'amber_zones', sql: 'SELECT * FROM amber_zones ORDER BY created_at ASC', orderCol: 'created_at' },
+    { table: 'ambers', sql: 'SELECT * FROM ambers ORDER BY created_at ASC', orderCol: 'created_at' },
+    { table: 'amber_comments', sql: 'SELECT * FROM amber_comments ORDER BY created_at ASC', orderCol: 'created_at' },
+    { table: 'config_revisions', sql: 'SELECT * FROM config_revisions ORDER BY created_at ASC', orderCol: 'created_at' },
+    { table: 'audit_events', sql: 'SELECT * FROM audit_events ORDER BY created_at DESC', orderCol: 'created_at' },
+  ]
+
+  const CHUNK = 500
+  for (const spec of specs) {
+    let offset = 0
+    const maxRows = spec.table === 'audit_events' ? 2000 : 10000
+    while (offset < maxRows) {
+      const res = await env.DB.prepare(`${spec.sql} LIMIT ?1 OFFSET ?2`)
+        .bind(CHUNK, offset)
+        .all()
+      if (!res.results.length) break
+      for (const row of res.results) {
+        lines.push(JSON.stringify({ table: spec.table, row }))
+        totalRows++
+      }
+      if (res.results.length < CHUNK) break
+      offset += CHUNK
+    }
+  }
+
+  await env.STAGING_BUCKET.put(key, lines.join('\n') + '\n', {
+    httpMetadata: { contentType: 'application/x-ndjson; charset=utf-8' },
+  })
+
+  // Prune backup snapshots older than BACKUP_RETENTION_DAYS
+  const cutoffMs = (now - BACKUP_RETENTION_DAYS * 86400) * 1000
+  let cursor: string | undefined
+  do {
+    const page = await env.STAGING_BUCKET.list({ prefix: 'backups/', cursor, limit: 100 })
+    for (const obj of page.objects) {
+      if (obj.uploaded.getTime() < cutoffMs) {
+        await env.STAGING_BUCKET.delete(obj.key).catch(() => {})
+      }
+    }
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+
+  return { key, rows: totalRows }
 }
 
 /**
  * Daily maintenance cron:
- * 1. Prunes expired rate buckets, email codes, sessions, and >8-day impression dedupe rows.
- * 2. Scans private STAGING_BUCKET (`pending/`) and deletes orphan R2 objects older than 24h
- *    not referenced by any active `pending` row in D1.
+ * 1. Prunes expired rate buckets, email codes, MFA tickets, sessions, error logs, and >8-day impression dedupe rows.
+ * 2. Physically purges soft-deleted trash/ R2 files older than 30 days.
+ * 3. Cleans orphan pending/ uploads older than 24h.
+ * 4. Writes daily chunked NDJSON cold backup into private STAGING_BUCKET (`backups/`).
  */
 export async function cleanupOrphansAndOldData(env: ApiEnv, now = nowSeconds()): Promise<{
   orphansDeleted: number
+  trashPurged: number
+  backupKey: string
 }> {
   const eightDaysAgoBucket = Math.floor((now - 8 * 86400) / 86400)
   await env.DB.batch([
     env.DB.prepare('DELETE FROM amber_impressions WHERE day_bucket < ?1').bind(eightDaysAgoBucket),
     env.DB.prepare('DELETE FROM rate_buckets WHERE expires_at <= ?1').bind(now),
     env.DB.prepare('DELETE FROM email_codes WHERE expires_at <= ?1').bind(now - 3600),
+    env.DB.prepare('DELETE FROM mfa_challenges WHERE expires_at <= ?1').bind(now),
     env.DB.prepare('DELETE FROM sessions WHERE absolute_expires_at <= ?1').bind(now),
     env.DB.prepare('DELETE FROM used_session_refreshes WHERE used_at <= ?1').bind(now - 86400),
     env.DB.prepare('DELETE FROM error_logs WHERE created_at <= ?1').bind(now - 30 * 86400),
   ])
+
+  // Purge soft-deleted trash items older than 30 days
+  let trashPurged = 0
+  const trashCutoff = now - TRASH_RETENTION_SECONDS
+  const expiredTrash = await env.DB.prepare(
+    `SELECT id, trash_gif_key, trash_poster_key
+       FROM ambers
+      WHERE deleted_at IS NOT NULL AND deleted_at <= ?1
+        AND (trash_gif_key IS NOT NULL OR trash_poster_key IS NOT NULL)
+      LIMIT 100`
+  )
+    .bind(trashCutoff)
+    .all<{ id: string; trash_gif_key: string | null; trash_poster_key: string | null }>()
+
+  for (const row of expiredTrash.results) {
+    if (row.trash_gif_key) await env.STAGING_BUCKET.delete(row.trash_gif_key).catch(() => {})
+    if (row.trash_poster_key) await env.STAGING_BUCKET.delete(row.trash_poster_key).catch(() => {})
+    await env.DB.prepare(
+      'UPDATE ambers SET trash_gif_key = NULL, trash_poster_key = NULL WHERE id = ?1'
+    )
+      .bind(row.id)
+      .run()
+    trashPurged++
+  }
 
   const activePending = await env.DB.prepare(
     `SELECT staging_gif_key, staging_poster_key FROM ambers WHERE status = 'pending'`
@@ -123,5 +235,7 @@ export async function cleanupOrphansAndOldData(env: ApiEnv, now = nowSeconds()):
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
 
-  return { orphansDeleted }
+  const backup = await writeDailyColdBackup(env, now)
+
+  return { orphansDeleted, trashPurged, backupKey: backup.key }
 }

@@ -7,16 +7,26 @@ const stageSub = document.getElementById('stage-sub')
 const tabBody = document.getElementById('tab-body')
 const loginForm = document.getElementById('login-form')
 const loginError = document.getElementById('login-error')
+const mfaForm = document.getElementById('mfa-form')
+const mfaError = document.getElementById('mfa-error')
+const mfaBackBtn = document.getElementById('mfa-back-btn')
 
 let currentTab = 'mine'
 let currentUser = null
+let pendingMfaTicket = ''
 let mineFilter = 'all'
 let mineQuery = ''
 let amberFilter = 'all'
 let amberQuery = ''
+let amberPage = 1
+let usersPage = 1
+let logsPage = 1
 let bugFilter = 'all'
 let logSourceFilter = 'all'
+let mfaSetupState = null
+let latestRecoveryCodes = null
 const amberCache = new Map()
+const zoneCache = new Map()
 
 function fmtDateTime(unixSec) {
   if (!unixSec) return ''
@@ -46,6 +56,7 @@ const CATEGORIES = [
 ]
 
 function catLabel(id) {
+  if (!id) return lang === 'en' ? 'None' : lang === 'ja' ? 'なし' : '不联动'
   const found = CATEGORIES.find((c) => c[0] === id)
   if (!found) return id || 'other'
   return lang === 'en' ? found[2] : lang === 'ja' ? found[3] : found[1]
@@ -64,18 +75,9 @@ const STATUS_MAP = {
   rejected: ['已驳回', 'status-rejected'],
   hidden: ['已隐藏', 'status-hidden'],
   removed: ['已下架', 'status-removed'],
-}
-
-const TAB_META = {
-  mine: ['我的琥珀', '查看你投稿的所有赛博琥珀审核进度与陈列状态'],
-  profile: ['账号与头像', '自定义你的头像与公开展示昵称'],
-  pending: ['待审队列', '新投稿统一存放在私有暂存桶，核验通过后进入公共陈列'],
-  ambers: ['琥珀管理', '管理已上架、精选加权、隐藏或下架的赛博琥珀'],
-  comments: ['评论管理', '查看与清理作品下的最新评论'],
-  reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
-  bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
-  users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
-  overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
+  active: ['已开放', 'status-approved'],
+  draft: ['草稿', 'status-pending'],
+  archived: ['已归档', 'status-hidden'],
 }
 
 function applyPalette(id) {
@@ -99,10 +101,97 @@ document.querySelectorAll('.palette-dots button').forEach((btn) => {
   btn.addEventListener('click', () => applyPalette(btn.dataset.pal))
 })
 
+/* Step-up Sudo confirmation dialog */
+const sudoDialog = document.getElementById('sudo-dialog')
+const sudoForm = document.getElementById('sudo-form')
+const sudoHint = document.getElementById('sudo-hint')
+const sudoError = document.getElementById('sudo-error')
+const sudoPasswordWrap = document.getElementById('sudo-password-wrap')
+const sudoCodeWrap = document.getElementById('sudo-code-wrap')
+let sudoResolver = null
+
+function requestSudoConfirmation(serverHint) {
+  return new Promise((resolve, reject) => {
+    if (!sudoDialog || !sudoForm) {
+      reject(new Error(serverHint || '需要二次确认。'))
+      return
+    }
+    const useTotp = /TOTP|动态验证码/i.test(String(serverHint || ''))
+    sudoHint.textContent =
+      serverHint || '请完成身份复核，验证通过后 5 分钟内无需重复确认。'
+    sudoError.textContent = ''
+    sudoPasswordWrap.hidden = useTotp
+    sudoCodeWrap.hidden = !useTotp
+    sudoForm.elements.password.value = ''
+    sudoForm.elements.code.value = ''
+    sudoForm.dataset.mode = useTotp ? 'totp' : 'password'
+    sudoResolver = { resolve, reject }
+    if (!sudoDialog.open) sudoDialog.showModal()
+    ;(useTotp ? sudoForm.elements.code : sudoForm.elements.password).focus()
+  })
+}
+
+function cancelSudoDialog() {
+  if (sudoDialog?.open) sudoDialog.close()
+  if (sudoResolver) {
+    const r = sudoResolver
+    sudoResolver = null
+    r.reject(new Error('已取消高危操作二次确认'))
+  }
+}
+
+document.getElementById('sudo-dialog-close')?.addEventListener('click', cancelSudoDialog)
+document.getElementById('sudo-dialog-cancel')?.addEventListener('click', cancelSudoDialog)
+sudoDialog?.addEventListener('cancel', (e) => {
+  e.preventDefault()
+  cancelSudoDialog()
+})
+
+sudoForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  sudoError.textContent = ''
+  const confirmBtn = document.getElementById('sudo-dialog-confirm')
+  if (confirmBtn) confirmBtn.disabled = true
+  try {
+    const isTotp = sudoForm.dataset.mode === 'totp'
+    const payload = isTotp
+      ? { code: String(sudoForm.elements.code.value || '').trim() }
+      : { password: String(sudoForm.elements.password.value || '') }
+    const res = await fetch(`${API}/security/sudo`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    sudoDialog.close()
+    if (sudoResolver) {
+      const r = sudoResolver
+      sudoResolver = null
+      r.resolve(true)
+    }
+  } catch (err) {
+    sudoError.textContent = err.message
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false
+  }
+})
+
 async function req(url, options = {}) {
-  const res = await fetch(url, { credentials: 'same-origin', ...options })
+  const { _sudoRetried, ...fetchOpts } = options
+  const res = await fetch(url, { credentials: 'same-origin', ...fetchOpts })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+  if (!res.ok) {
+    if (res.status === 403 && data.code === 'STEP_UP_REQUIRED' && !_sudoRetried) {
+      await requestSudoConfirmation(data.error)
+      return req(url, { ...fetchOpts, _sudoRetried: true })
+    }
+    const err = new Error(data.error || `HTTP ${res.status}`)
+    err.code = data.code || ''
+    err.status = res.status
+    throw err
+  }
   return data
 }
 
@@ -134,23 +223,36 @@ const CONSOLE_I18N = {
     navProfile: '账号与头像',
     navPending: '待审队列',
     navAmbers: '琥珀管理',
+    navZones: '专题分区',
     navComments: '评论管理',
     navReports: '版权举报',
     navBugs: 'Bug 反馈',
     navUsers: '用户权限',
+    navSecurity: '安全与回收站',
     navLogs: '异常日志',
     navOverview: '概览与备份',
     roles: { superadmin: '超级管理员', admin: '管理员', trusted: '普通用户', user: '普通用户' },
-    status: { pending: '审核中', approved: '已陈列', rejected: '已驳回', hidden: '已隐藏', removed: '已下架' },
+    status: {
+      pending: '审核中',
+      approved: '已陈列',
+      rejected: '已驳回',
+      hidden: '已隐藏',
+      removed: '已下架',
+      active: '已开放',
+      draft: '草稿',
+      archived: '已归档',
+    },
     tabs: {
       mine: ['我的琥珀', '查看你投稿的所有赛博琥珀审核进度与陈列状态'],
       profile: ['账号与头像', '自定义你的头像与公开展示昵称'],
       pending: ['待审队列', '新投稿统一存放在私有暂存桶，核验通过后进入公共陈列'],
       ambers: ['琥珀管理', '管理已上架、精选加权、隐藏或下架的赛博琥珀'],
+      zones: ['专题分区', '超级管理员可创建独立专题（如街霸分区），联动 B 站主分区并支持任意历史版本一键回滚'],
       comments: ['评论管理', '查看与清理作品下的最新评论'],
       reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
       bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
       users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
+      security: ['安全与回收站', '可选 Bitwarden TOTP 2FA、活跃会话急停、每日 R2 冷备份与 30 天下架回收站'],
       logs: ['异常日志', '持久化记录的后端 5xx、前端报错与切片/编码失败（仅超管，自动保留 30 天）'],
       overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
     },
@@ -176,7 +278,7 @@ const CONSOLE_I18N = {
     setFeatured: '设为精选',
     hide: '隐藏',
     restore: '恢复公开',
-    takedown: '物理下架',
+    takedown: '移入回收站',
     exportBackup: '导出脱敏元数据备份 JSON',
   },
   en: {
@@ -194,24 +296,37 @@ const CONSOLE_I18N = {
     navProfile: 'Account & Avatar',
     navPending: 'Review Queue',
     navAmbers: 'All Ambers',
+    navZones: 'Themed Zones',
     navComments: 'Comments',
     navReports: 'Reports',
     navBugs: 'Bug Feedback',
     navUsers: 'Users & Roles',
+    navSecurity: 'Security & Trash',
     navLogs: 'Error Logs',
     navOverview: 'Overview & Backup',
     roles: { superadmin: 'Super Admin', admin: 'Admin', trusted: 'Member', user: 'Member' },
-    status: { pending: 'Pending', approved: 'Live', rejected: 'Rejected', hidden: 'Hidden', removed: 'Removed' },
+    status: {
+      pending: 'Pending',
+      approved: 'Live',
+      rejected: 'Rejected',
+      hidden: 'Hidden',
+      removed: 'Removed',
+      active: 'Active',
+      draft: 'Draft',
+      archived: 'Archived',
+    },
     tabs: {
       mine: ['My Ambers', 'Track moderation status and manage your submissions'],
       profile: ['Account & Avatar', 'Update your avatar and public display name'],
       pending: ['Review Queue', 'All new uploads stay in private staging until approved'],
-      ambers: ['All Ambers', 'Feature, hide, restore, or physically take down submissions'],
+      ambers: ['All Ambers', 'Feature, hide, restore, or move submissions to 30-day trash'],
+      zones: ['Themed Zones', 'Super Admin manages independent themed spaces with immutable rollback history'],
       comments: ['Comments', 'Review and moderate recent comments'],
       reports: ['Reports', 'Handle copyright and content takedown reports'],
       bugs: ['Bug Feedback', 'Reports and ideas submitted from the floating island'],
       users: ['Users & Roles', 'Manage accounts; Super Admin can appoint or revoke Admins'],
-      logs: ['Error Logs', 'Persisted backend 5xx, client runtime errors, and slice/encode failures (Super Admin only)'],
+      security: ['Security & Trash', 'Optional TOTP 2FA, session kill-switch, daily R2 cold backups, and 30-day trash'],
+      logs: ['Error Logs', 'Persisted backend 5xx, client runtime errors, and slice/encode failures'],
       overview: ['Overview & Backup', 'Live metrics, audit log, and sanitized metadata backup'],
     },
     all: 'All',
@@ -236,7 +351,7 @@ const CONSOLE_I18N = {
     setFeatured: 'Feature',
     hide: 'Hide',
     restore: 'Restore',
-    takedown: 'Takedown',
+    takedown: 'Move to Trash',
     exportBackup: 'Download sanitized metadata backup JSON',
   },
   ja: {
@@ -254,24 +369,37 @@ const CONSOLE_I18N = {
     navProfile: 'アカウント・アイコン',
     navPending: '審査待ち',
     navAmbers: '作品管理',
+    navZones: '特集ゾーン',
     navComments: 'コメント管理',
     navReports: '著作権・報告',
     navBugs: '不具合報告',
     navUsers: 'ユーザー権限',
+    navSecurity: '安全・ゴミ箱',
     navLogs: 'エラーログ',
     navOverview: '概要・バックアップ',
     roles: { superadmin: '特権管理者', admin: '管理者', trusted: '一般ユーザー', user: '一般ユーザー' },
-    status: { pending: '審査中', approved: '公開中', rejected: '却下', hidden: '非公開', removed: '削除済' },
+    status: {
+      pending: '審査中',
+      approved: '公開中',
+      rejected: '却下',
+      hidden: '非公開',
+      removed: '削除済',
+      active: '公開中',
+      draft: '下書き',
+      archived: 'アーカイブ',
+    },
     tabs: {
       mine: ['マイアンバー', '投稿した作品の審査状況と管理'],
       profile: ['アカウント・アイコン', 'アイコン画像と表示名を変更'],
       pending: ['審査待ち', '新規投稿は非公開ストレージに一時保存され、承認後に公開されます'],
-      ambers: ['作品管理', '厳選・非表示・復元・物理削除を管理'],
+      ambers: ['作品管理', '厳選・非表示・復元・30日間ゴミ箱への移動を管理'],
+      zones: ['特集ゾーン', '特権管理者専用の特集ページとバージョン履歴・ロールバック管理'],
       comments: ['コメント管理', '最新コメントの確認と削除'],
       reports: ['著作権・報告', '著作権や違反報告への対応'],
       bugs: ['不具合報告', 'フローティング島から届いた報告と提案'],
       users: ['ユーザー権限', 'アカウント管理（特権管理者は管理者の任免が可能）'],
-      logs: ['エラーログ', 'バックエンド5xx・フロントエンド例外・変換エラーの永続ログ（特権管理者のみ）'],
+      security: ['安全・ゴミ箱', '任意 TOTP 2FA、全端末ログアウト、R2 自動バックアップ、30日間ゴミ箱'],
+      logs: ['エラーログ', 'バックエンド5xx・フロントエンド例外・変換エラーの永続ログ'],
       overview: ['概要・バックアップ', '統計・監査ログ・安全なメタデータバックアップ'],
     },
     all: 'すべて',
@@ -296,7 +424,7 @@ const CONSOLE_I18N = {
     setFeatured: '厳選にする',
     hide: '非表示',
     restore: '再公開',
-    takedown: '物理削除',
+    takedown: 'ゴミ箱へ',
     exportBackup: '安全なメタデータバックアップ JSON を取得',
   },
 }
@@ -344,7 +472,20 @@ function statusPill(status) {
   return `<span class="status-dot ${cls}">${esc(label)}</span>`
 }
 
-async function cropAvatarWebp(file) {
+function pagerHtml(kind, page, totalPages, total) {
+  if (totalPages <= 1) {
+    return `<div class="pager"><span>共 ${total} 条</span><span>第 1 / 1 页</span></div>`
+  }
+  return `<div class="pager">
+    <span>共 ${total} 条 · 第 ${page} / ${totalPages} 页</span>
+    <div class="actions">
+      <button type="button" class="btn" data-page-kind="${kind}" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button type="button" class="btn" data-page-kind="${kind}" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>下一页</button>
+    </div>
+  </div>`
+}
+
+async function cropImageWebp(file, width, height) {
   const url = URL.createObjectURL(file)
   try {
     const img = new Image()
@@ -353,14 +494,25 @@ async function cropAvatarWebp(file) {
       img.onerror = reject
       img.src = url
     })
-    const size = 256
-    const side = Math.min(img.naturalWidth || size, img.naturalHeight || size)
-    const sx = Math.max(0, ((img.naturalWidth || side) - side) / 2)
-    const sy = Math.max(0, ((img.naturalHeight || side) - side) / 2)
+    const nw = img.naturalWidth || width
+    const nh = img.naturalHeight || height
+    const targetRatio = width / height
+    const srcRatio = nw / nh
+    let sw = nw
+    let sh = nh
+    let sx = 0
+    let sy = 0
+    if (srcRatio > targetRatio) {
+      sw = nh * targetRatio
+      sx = (nw - sw) / 2
+    } else {
+      sh = nw / targetRatio
+      sy = (nh - sh) / 2
+    }
     const canvas = document.createElement('canvas')
-    canvas.width = size
-    canvas.height = size
-    canvas.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, size, size)
+    canvas.width = width
+    canvas.height = height
+    canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, width, height)
     return await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/webp', 0.88))
   } finally {
     URL.revokeObjectURL(url)
@@ -482,7 +634,7 @@ async function renderProfile() {
     if (!file) return
     msgEl.textContent = '正在处理头像…'
     try {
-      const blob = (await cropAvatarWebp(file)) || file
+      const blob = (await cropImageWebp(file, 256, 256)) || file
       const fd = new FormData()
       fd.append('avatar', blob, 'avatar.webp')
       const res = await fetch('/api/auth/avatar', { method: 'POST', credentials: 'same-origin', body: fd })
@@ -528,7 +680,7 @@ async function renderPending() {
           <strong style="font-size:15px">${esc(item.title)}</strong>
           ${item.caption ? `<p class="muted" style="margin:6px 0">${esc(item.caption)}</p>` : ''}
           <div class="meta" style="margin-top:6px">
-            <span>分区：${esc(item.category || 'other')}</span>
+            <span>分区：${esc(catLabel(item.category || 'other'))}</span>
             <span>标签：${esc(item.tags_json)}</span>
             <span>作者：${esc(item.author_name)} #${esc(item.author_uid)}</span>
             <span>${esc(item.width)}×${esc(item.height)} · ${esc(item.frame_count)}帧 · ${fmtBytes(item.gif_bytes)}</span>
@@ -546,14 +698,21 @@ async function renderPending() {
 }
 
 async function renderAmbers() {
-  const { items, mediaBase } = await req(`${API}/ambers`)
+  const { items, mediaBase, page, total, totalPages } = await req(
+    `${API}/ambers?page=${amberPage}&limit=40`
+  )
   items.forEach((i) => amberCache.set(i.id, i))
   const dict = t()
   const base = String(mediaBase || '/api/media').replace(/\/+$/, '')
   const q = amberQuery.trim().toLowerCase()
   const filtered = items.filter((i) => {
     if (amberFilter !== 'all' && i.status !== amberFilter) return false
-    if (q && !String(i.title || '').toLowerCase().includes(q) && !String(i.bvid || '').toLowerCase().includes(q)) {
+    if (
+      q &&
+      !String(i.title || '').toLowerCase().includes(q) &&
+      !String(i.bvid || '').toLowerCase().includes(q) &&
+      !String(i.id || '').toLowerCase().includes(q)
+    ) {
       return false
     }
     return true
@@ -564,7 +723,7 @@ async function renderAmbers() {
       <div class="toolbar">
         <div class="seg-group">
           ${[
-            ['all', `全部 ${items.length}`],
+            ['all', `本页 ${items.length}`],
             ['approved', '已陈列'],
             ['hidden', '已隐藏'],
             ['removed', '已下架'],
@@ -575,7 +734,7 @@ async function renderAmbers() {
             )
             .join('')}
         </div>
-        <input type="search" id="amber-search" class="search-input" value="${esc(amberQuery)}" placeholder="搜索标题或 BV 号…" />
+        <input type="search" id="amber-search" class="search-input" value="${esc(amberQuery)}" placeholder="搜索标题、ID 或 BV 号…" />
       </div>
       ${
         !filtered.length
@@ -596,6 +755,7 @@ async function renderAmbers() {
                       <div class="meta">
                         ${statusPill(i.status)}
                         <span>${esc(catLabel(i.category || 'other'))}</span>
+                        <span>ID: ${esc(i.id)}</span>
                         <span>${esc(i.author_name)} #${esc(i.author_uid)}</span>
                         <span>${esc(i.bvid)}</span>
                         <span>♥ ${i.like_count} · 👁 ${i.raw_impressions}</span>
@@ -617,13 +777,16 @@ async function renderAmbers() {
                         : i.status === 'hidden'
                           ? `<button type="button" class="btn ok" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="0">${esc(dict.restore)}</button>
                              <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">${esc(dict.takedown)}</button>`
-                          : ''
+                          : i.deleted_at
+                            ? `<button type="button" class="btn ok" data-act="restore-trash" data-id="${esc(i.id)}">从回收站还原</button>`
+                            : ''
                     }
                   </div>
                 </div>`
               })
               .join('')}</div>`
       }
+      ${pagerHtml('ambers', page || amberPage, totalPages || 1, total ?? items.length)}
     </div>`
 
   tabBody.querySelectorAll('[data-amber-filter]').forEach((btn) => {
@@ -637,6 +800,244 @@ async function renderAmbers() {
     amberQuery = searchEl.value
     renderAmbers()
   })
+}
+
+async function renderZones() {
+  const { items } = await req(`${API}/zones`)
+  zoneCache.clear()
+  items.forEach((z) => zoneCache.set(z.id, z))
+
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="muted">专题分区独立于 B 站 17 分类，但可联动主分区；支持「标签自动聚合 + 手动置顶/移出」双轨管理与版本一键回滚。</div>
+        <button type="button" class="btn primary" data-act="new-zone">+ 新建专题分区</button>
+      </div>
+      ${
+        !items.length
+          ? '<p class="muted">还没有创建任何专题分区，点击右上角「新建专题分区」（例如：街霸 6）。</p>'
+          : items
+              .map((z) => {
+                const bg = z.accentHex || '#566fe0'
+                const coverEl = z.coverUrl
+                  ? `<img class="zone-cover-thumb" src="${esc(z.coverUrl)}" alt="${esc(z.nameZh)}" />`
+                  : `<div class="zone-cover-thumb" style="background:linear-gradient(135deg, ${esc(bg)}, color-mix(in srgb, ${esc(bg)} 62%, #0e1628))">${esc(z.nameZh.slice(0, 2))}</div>`
+                return `<article style="padding:14px 0;border-top:1px solid var(--rule);display:grid;gap:10px">
+                  <div class="amber-row" style="padding:0;border:none">
+                    <div class="amber-row-main">
+                      ${coverEl}
+                      <div class="amber-row-text">
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                          <strong>${esc(z.nameZh)}</strong>
+                          <span class="badge-pill neutral">/z/${esc(z.slug)}</span>
+                          <span class="badge-pill">v${esc(z.currentRev)}</span>
+                          ${statusPill(z.status)}
+                          ${z.baseCategory ? `<span class="badge-pill neutral">联动：${esc(catLabel(z.baseCategory))}</span>` : ''}
+                        </div>
+                        ${z.taglineZh ? `<div class="muted">${esc(z.taglineZh)}</div>` : ''}
+                        <div class="meta">
+                          <span>已收录 ${z.amberCount} 枚</span>
+                          <span>排序 ${z.sortOrder}</span>
+                          ${z.matchTags?.length ? `<span>自动标签：${z.matchTags.map((x) => `#${esc(x)}`).join(' ')}</span>` : '<span>仅手动收录</span>'}
+                          ${z.subTags?.length ? `<span>子筛选：${z.subTags.map((x) => `#${esc(x)}`).join(' ')}</span>` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="actions">
+                      <a class="btn" href="/products/cyber-amber/gallery?zone=${encodeURIComponent(z.slug)}" target="_blank" rel="noopener noreferrer">前端预览</a>
+                      <a class="btn" href="/z/${encodeURIComponent(z.slug)}" target="_blank" rel="noopener noreferrer">SEO 页</a>
+                      <label class="btn" style="cursor:pointer">
+                        换封面
+                        <input type="file" data-zone-cover="${esc(z.id)}" accept="image/png,image/jpeg,image/webp" hidden />
+                      </label>
+                      <button type="button" class="btn" data-act="edit-zone" data-id="${esc(z.id)}">编辑</button>
+                      <button type="button" class="btn" data-act="zone-revisions" data-id="${esc(z.id)}">历史 / 回滚</button>
+                      ${
+                        z.status !== 'archived'
+                          ? `<button type="button" class="btn danger" data-act="archive-zone" data-id="${esc(z.id)}">归档</button>`
+                          : `<button type="button" class="btn ok" data-act="activate-zone" data-id="${esc(z.id)}">重新开放</button>`
+                      }
+                    </div>
+                  </div>
+                  <div class="zone-bind-box">
+                    <span class="muted">手动编排作品：</span>
+                    <input type="text" data-bind-amber="${esc(z.id)}" placeholder="输入琥珀 ID（如 dff66d71...）" />
+                    <select data-bind-mode="${esc(z.id)}">
+                      <option value="include">纳入本专题</option>
+                      <option value="pin">纳入并置顶</option>
+                      <option value="exclude">从本专题屏蔽</option>
+                    </select>
+                    <button type="button" class="btn" data-act="zone-bind-amber" data-id="${esc(z.id)}">应用</button>
+                    <button type="button" class="btn" data-act="zone-unbind-amber" data-id="${esc(z.id)}">清除覆盖</button>
+                  </div>
+                </article>`
+              })
+              .join('')
+      }
+    </div>`
+
+  tabBody.querySelectorAll('input[data-zone-cover]').forEach((input) => {
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0]
+      const zoneId = input.dataset.zoneCover
+      if (!file || !zoneId) return
+      try {
+        const blob = (await cropImageWebp(file, 480, 300)) || file
+        const fd = new FormData()
+        fd.append('cover', blob, 'cover.webp')
+        await req(`${API}/zones/${encodeURIComponent(zoneId)}/cover`, { method: 'POST', body: fd })
+        await renderZones()
+      } catch (err) {
+        alert(err.message)
+      }
+    })
+  })
+}
+
+async function renderSecurity() {
+  const [sec, trash] = await Promise.all([req(`${API}/security/status`), req(`${API}/trash`)])
+  const nowSec = Math.floor(Date.now() / 1000)
+
+  tabBody.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat"><span class="muted">可选 TOTP 2FA</span><b>${sec.mfaEnabled ? '已开启' : '未开启'}</b></div>
+      <div class="stat"><span class="muted">Sudo 提权窗</span><b>${sec.sudoActive ? `${Math.max(1, Math.ceil((sec.sudoUntil - nowSec) / 60))} 分钟` : '需复核'}</b></div>
+      <div class="stat"><span class="muted">在线设备数</span><b>${sec.sessions.length}</b></div>
+      <div class="stat"><span class="muted">30 天回收站</span><b>${sec.trashCount}</b></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div>
+          <strong>双因素认证（TOTP · 兼容 Bitwarden / Apple 密码）</strong>
+          <div class="muted">默认保持低摩擦密码登录；开启后每次超管登录与高危提权需输入 6 位动态码，附带 10 个一次性恢复码。</div>
+        </div>
+        <div class="actions">
+          ${
+            sec.mfaEnabled
+              ? `<span class="badge-pill">恢复码剩余 ${sec.recoveryRemaining} / 10</span>
+                 <button type="button" class="btn danger" data-act="mfa-disable">关闭 2FA</button>`
+              : `<button type="button" class="btn primary" data-act="mfa-start">启用 TOTP 2FA</button>`
+          }
+        </div>
+      </div>
+
+      ${
+        mfaSetupState
+          ? `<div class="stack" style="padding-top:12px;border-top:1px solid var(--rule)">
+              <div class="muted">1. 在 Bitwarden（或任意验证器）中新建 TOTP，填入下方 Base32 密钥或复制 otpauth URI：</div>
+              <div class="mono-box"><strong>密钥：</strong>${esc(mfaSetupState.secret)}</div>
+              <div class="mono-box">${esc(mfaSetupState.otpauthUri)}</div>
+              <div class="actions">
+                <button type="button" class="btn" data-act="copy-totp-uri">复制 otpauth URI</button>
+              </div>
+              <div class="muted">2. 输入验证器当前显示的 6 位数字完成绑定：</div>
+              <div class="actions">
+                <input type="text" id="mfa-confirm-code" placeholder="6 位动态码" maxlength="8" style="width:160px" />
+                <button type="button" class="btn primary" data-act="mfa-confirm">确认启用 2FA</button>
+                <button type="button" class="btn" data-act="mfa-cancel">取消</button>
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${
+        latestRecoveryCodes
+          ? `<div class="stack" style="padding-top:12px;border-top:1px solid var(--rule)">
+              <strong style="color:var(--ok)">2FA 已开启！请立即将以下 10 个一次性恢复码保存到 Bitwarden（关闭页面后不再明文展示）：</strong>
+              <div class="code-grid">${latestRecoveryCodes.map((c) => `<div class="code-chip">${esc(c)}</div>`).join('')}</div>
+              <div class="actions">
+                <button type="button" class="btn primary" data-act="copy-recovery-codes">一键复制全部恢复码</button>
+                <button type="button" class="btn" data-act="dismiss-recovery-codes">我已妥善保存</button>
+              </div>
+            </div>`
+          : ''
+      }
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div>
+          <strong>活跃会话与紧急止损</strong>
+          <div class="muted">超管会话固定 30 分钟访问刷新、24 小时绝对过期，新 IP 登录自动向 ${esc(currentUser?.email || '')} 发送安全提醒。</div>
+        </div>
+        <button type="button" class="btn danger" data-act="revoke-all-sessions">踢出全部设备（紧急止损）</button>
+      </div>
+      <table>
+        <thead><tr><th>设备 / UA</th><th>IP 提示</th><th>登录时间</th><th>状态</th></tr></thead>
+        <tbody>${sec.sessions
+          .map(
+            (s) => `<tr>
+            <td style="max-width:340px;word-break:break-word">${esc(s.user_agent || '未知客户端')}</td>
+            <td class="muted">${esc(s.ip_hint || '-')}</td>
+            <td class="muted">${esc(fmtDateTime(s.created_at))}</td>
+            <td>${s.id === sec.currentSessionId ? '<span class="badge-pill">当前设备</span>' : '<span class="muted">在线</span>'}</td>
+          </tr>`
+          )
+          .join('')}</tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <div>
+          <strong>每日 R2 私有冷备份快照（保留 30 天）</strong>
+          <div class="muted">每日自动将核心表按 NDJSON 流式归档至私有暂存桶 backups/，与主库故障隔离。</div>
+        </div>
+        <button type="button" class="btn primary" data-act="run-cold-backup">立即生成今日快照</button>
+      </div>
+      ${
+        !sec.backups.length
+          ? '<p class="muted">尚未生成 R2 冷备份快照，可点击右侧按钮立即生成。</p>'
+          : `<table>
+              <thead><tr><th>对象路径</th><th>体积</th><th>写入时间</th></tr></thead>
+              <tbody>${sec.backups
+                .map(
+                  (b) => `<tr>
+                  <td style="font-family:ui-monospace,monospace;font-size:12.5px">${esc(b.key)}</td>
+                  <td class="muted">${fmtBytes(b.size)}</td>
+                  <td class="muted">${esc(fmtDateTime(b.uploaded))}</td>
+                </tr>`
+                )
+                .join('')}</tbody>
+            </table>`
+      }
+    </div>
+
+    <div class="card">
+      <div>
+        <strong>30 天下架回收站</strong>
+        <div class="muted">前台下架会立即从公开桶移除并清除 CDN 缓存，同时保留私有回收副本 30 天，支持误操作或被盗后一键还原。</div>
+      </div>
+      ${
+        !trash.items.length
+          ? '<p class="muted">回收站为空。</p>'
+          : `<div>${trash.items
+              .map((item) => {
+                const daysLeft = Math.max(
+                  0,
+                  Math.ceil((item.deleted_at + 30 * 86400 - nowSec) / 86400)
+                )
+                return `<div class="amber-row">
+                  <div class="amber-row-text">
+                    <strong>${esc(item.title)}</strong>
+                    <div class="meta">
+                      <span>ID: ${esc(item.id)}</span>
+                      <span>${esc(catLabel(item.category || 'other'))}</span>
+                      <span>${esc(item.bvid)}</span>
+                      <span>作者：${esc(item.author_name)} #${esc(item.author_uid)}</span>
+                      <span>原因：${esc(item.reject_reason || '-')}</span>
+                      <span>剩余 ${daysLeft} 天自动清理</span>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button type="button" class="btn ok" data-act="restore-trash" data-id="${esc(item.id)}">一键还原上架</button>
+                  </div>
+                </div>`
+              })
+              .join('')}</div>`
+      }
+    </div>`
 }
 
 async function renderComments() {
@@ -674,7 +1075,7 @@ async function renderReports() {
       ${
         r.status === 'open'
           ? `<div class="actions">
-              <button type="button" class="btn danger" data-act="takedown" data-id="${esc(r.amber_id)}">下架该作品</button>
+              <button type="button" class="btn danger" data-act="takedown" data-id="${esc(r.amber_id)}">下架并移入回收站</button>
               <button type="button" class="btn" data-act="dismiss-report" data-id="${esc(r.id)}">标记忽略</button>
             </div>`
           : ''
@@ -773,8 +1174,9 @@ async function renderBugs() {
 }
 
 async function renderLogs() {
-  const qs = logSourceFilter !== 'all' ? `?source=${encodeURIComponent(logSourceFilter)}` : ''
-  const { items } = await req(`${API}/logs${qs}`)
+  const params = new URLSearchParams({ page: String(logsPage), limit: '40' })
+  if (logSourceFilter !== 'all') params.set('source', logSourceFilter)
+  const { items, page, total, totalPages } = await req(`${API}/logs?${params.toString()}`)
   const srcNames = { api: '后端 API', client: '前端运行时', slice: '切片失败', encode: 'GIF 编码' }
 
   tabBody.innerHTML = `
@@ -828,25 +1230,29 @@ async function renderLogs() {
               )
               .join('')
       }
+      ${pagerHtml('logs', page || logsPage, totalPages || 1, total ?? items.length)}
     </div>`
 
   tabBody.querySelectorAll('[data-log-source]').forEach((btn) => {
     btn.addEventListener('click', () => {
       logSourceFilter = btn.dataset.logSource
+      logsPage = 1
       renderLogs()
     })
   })
 }
 
 async function renderUsers() {
-  const { items } = await req(`${API}/users`)
+  const { items, page, total, totalPages } = await req(
+    `${API}/users?page=${usersPage}&limit=40`
+  )
   const isSuper = currentUser?.role === 'superadmin'
   tabBody.innerHTML = `
     <div class="card">
       <div class="meta" style="padding-bottom:8px;border-bottom:1px solid var(--rule)">
         <span><strong>普通用户</strong>：投稿（审后陈列）、评论、标签点赞、管理自己作品</span>
-        <span><strong>管理员</strong>：审核队列、琥珀精选/隐藏/下架、删评、举报与 Bug 处理、停用普通用户</span>
-        <span><strong>超级管理员</strong>：完整邮箱、任免管理员、系统异常日志、概览审计、脱敏备份与 IndexNow</span>
+        <span><strong>管理员</strong>：审核队列、琥珀精选/隐藏/移入回收站、删评、举报与 Bug 处理、停用普通用户</span>
+        <span><strong>超级管理员</strong>：专题分区与回滚、安全与回收站、任免管理员、系统日志、冷备份与 IndexNow</span>
       </div>
       <table>
     <thead><tr><th>用户</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
@@ -873,7 +1279,9 @@ async function renderUsers() {
         </div></td>
       </tr>`
       )
-      .join('')}</tbody></table></div>`
+      .join('')}</tbody></table>
+      ${pagerHtml('users', page || usersPage, totalPages || 1, total ?? items.length)}
+    </div>`
 }
 
 async function renderOverview() {
@@ -883,6 +1291,8 @@ async function renderOverview() {
     <div class="stats-grid">
       <div class="stat"><span class="muted">待审核</span><b>${counts.pending}</b></div>
       <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
+      <div class="stat"><span class="muted">活跃专题</span><b>${counts.activeZones ?? 0}</b></div>
+      <div class="stat"><span class="muted">30 天回收站</span><b>${counts.trashCount ?? 0}</b></div>
       <div class="stat"><span class="muted">版权举报</span><b>${counts.openReports}</b></div>
       <div class="stat"><span class="muted">Bug 反馈</span><b>${counts.openBugs ?? 0}</b></div>
       <div class="stat"><span class="muted">7日异常日志</span><b>${counts.recentErrors7d ?? 0}</b></div>
@@ -892,7 +1302,7 @@ async function renderOverview() {
       ${
         isSuper
           ? `<div class="actions">
-              <a class="btn primary" href="${API}/backup" download="alicebyte-backup.json">${esc(t().exportBackup)}</a>
+              <button type="button" class="btn primary" data-act="export-backup">${esc(t().exportBackup)}</button>
               <button type="button" class="btn" data-act="indexnow-sync">${esc(t().indexnowSync)}</button>
             </div>`
           : ''
@@ -917,10 +1327,12 @@ async function renderCurrentTab() {
   try {
     if (currentTab === 'pending') await renderPending()
     else if (currentTab === 'ambers') await renderAmbers()
+    else if (currentTab === 'zones') await renderZones()
     else if (currentTab === 'comments') await renderComments()
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
+    else if (currentTab === 'security') await renderSecurity()
     else if (currentTab === 'logs') await renderLogs()
     else if (currentTab === 'profile') await renderProfile()
     else if (currentTab === 'overview') await renderOverview()
@@ -930,7 +1342,211 @@ async function renderCurrentTab() {
   }
 }
 
+/* Zone Create / Edit Dialog & Revisions Dialog */
+const zoneDialog = document.getElementById('zone-dialog')
+const zoneForm = document.getElementById('zone-form')
+const zoneFormError = document.getElementById('zone-form-error')
+const zoneBaseCatSelect = document.getElementById('zone-basecat-select')
+const zoneSummaryWrap = document.getElementById('zone-summary-wrap')
+const zoneRevDialog = document.getElementById('zone-revisions-dialog')
+const zoneRevTitle = document.getElementById('zone-rev-title')
+const zoneRevList = document.getElementById('zone-rev-list')
+let activeRevZoneId = ''
+
+function openZoneModal(zoneId = null) {
+  if (!zoneDialog || !zoneForm) return
+  zoneFormError.textContent = ''
+  zoneBaseCatSelect.innerHTML = [
+    `<option value="">不联动（独立专题）</option>`,
+    ...CATEGORIES.map(([slug]) => `<option value="${slug}">${esc(catLabel(slug))}</option>`),
+  ].join('')
+
+  const z = zoneId ? zoneCache.get(zoneId) : null
+  document.getElementById('zone-dialog-title').textContent = z
+    ? `编辑专题 · ${z.nameZh} (v${z.currentRev})`
+    : '新建专题分区'
+  zoneForm.elements.id.value = z ? z.id : ''
+  zoneForm.elements.slug.value = z ? z.slug : ''
+  zoneForm.elements.nameZh.value = z ? z.nameZh : ''
+  zoneForm.elements.nameEn.value = z ? z.nameEn : ''
+  zoneForm.elements.nameJa.value = z ? z.nameJa : ''
+  zoneForm.elements.baseCategory.value = z ? z.baseCategory || '' : ''
+  zoneForm.elements.accentHex.value = z ? z.accentHex || '' : ''
+  zoneForm.elements.sortOrder.value = z ? String(z.sortOrder ?? 100) : '100'
+  zoneForm.elements.status.value = z ? z.status : 'active'
+  zoneForm.elements.taglineZh.value = z ? z.taglineZh || '' : ''
+  zoneForm.elements.noticeZh.value = z ? z.noticeZh || '' : ''
+  zoneForm.elements.matchTags.value = z ? (z.matchTags || []).join(' ') : ''
+  zoneForm.elements.subTags.value = z ? (z.subTags || []).join(' ') : ''
+  zoneForm.elements.descriptionZh.value = z ? z.descriptionZh || '' : ''
+  zoneForm.elements.isFeatured.checked = z ? Boolean(z.isFeatured) : true
+  zoneForm.elements.summary.value = ''
+  zoneSummaryWrap.hidden = !z
+  if (!zoneDialog.open) zoneDialog.showModal()
+}
+
+document.getElementById('zone-dialog-close')?.addEventListener('click', () => zoneDialog?.close())
+document.getElementById('zone-dialog-cancel')?.addEventListener('click', () => zoneDialog?.close())
+zoneDialog?.addEventListener('click', (e) => {
+  if (e.target === zoneDialog) zoneDialog.close()
+})
+
+zoneForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  zoneFormError.textContent = ''
+  const saveBtn = document.getElementById('zone-dialog-save')
+  if (saveBtn) saveBtn.disabled = true
+  try {
+    const id = zoneForm.elements.id.value.trim()
+    const payload = {
+      slug: zoneForm.elements.slug.value.trim().toLowerCase(),
+      nameZh: zoneForm.elements.nameZh.value.trim(),
+      nameEn: zoneForm.elements.nameEn.value.trim(),
+      nameJa: zoneForm.elements.nameJa.value.trim(),
+      baseCategory: zoneForm.elements.baseCategory.value,
+      accentHex: zoneForm.elements.accentHex.value.trim(),
+      sortOrder: Number(zoneForm.elements.sortOrder.value) || 100,
+      status: zoneForm.elements.status.value,
+      taglineZh: zoneForm.elements.taglineZh.value.trim(),
+      noticeZh: zoneForm.elements.noticeZh.value.trim(),
+      matchTags: zoneForm.elements.matchTags.value.trim(),
+      subTags: zoneForm.elements.subTags.value.trim(),
+      descriptionZh: zoneForm.elements.descriptionZh.value.trim(),
+      isFeatured: zoneForm.elements.isFeatured.checked,
+      summary: zoneForm.elements.summary.value.trim(),
+    }
+    if (id) {
+      await req(`${API}/zones/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    } else {
+      await req(`${API}/zones`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    }
+    zoneDialog.close()
+    await renderZones()
+  } catch (err) {
+    zoneFormError.textContent = err.message
+  } finally {
+    if (saveBtn) saveBtn.disabled = false
+  }
+})
+
+function summarizeSnapshotDiff(curStr, prevStr) {
+  if (!prevStr) return '初始创建快照'
+  try {
+    const cur = JSON.parse(curStr || '{}')
+    const prev = JSON.parse(prevStr || '{}')
+    const labels = {
+      slug: 'Slug',
+      name_zh: '中文名',
+      tagline_zh: '副标题',
+      notice_zh: '公告',
+      base_category: '联动分区',
+      cover_key: '封面图',
+      accent_hex: '强调色',
+      match_tags_json: '自动标签',
+      sub_tags_json: '子标签',
+      sort_order: '排序',
+      is_featured: '卡轨展示',
+      status: '状态',
+    }
+    const diffs = []
+    for (const [k, label] of Object.entries(labels)) {
+      if (String(cur[k] ?? '') !== String(prev[k] ?? '')) {
+        diffs.push(`${label}: ${String(prev[k] ?? '空')} → ${String(cur[k] ?? '空')}`)
+      }
+    }
+    return diffs.length ? diffs.join(' · ') : '无字段差异'
+  } catch {
+    return ''
+  }
+}
+
+async function openZoneRevisionsModal(zoneId) {
+  const z = zoneCache.get(zoneId)
+  if (!zoneRevDialog || !z) return
+  activeRevZoneId = zoneId
+  zoneRevTitle.textContent = `版本历史 · ${z.nameZh}（当前 v${z.currentRev}）`
+  zoneRevList.innerHTML = '<p class="muted">正在加载历史版本…</p>'
+  if (!zoneRevDialog.open) zoneRevDialog.showModal()
+  try {
+    const { items } = await req(`${API}/zones/${encodeURIComponent(zoneId)}/revisions`)
+    if (!items.length) {
+      zoneRevList.innerHTML = '<p class="muted">暂无历史记录。</p>'
+      return
+    }
+    zoneRevList.innerHTML = items
+      .map((r) => {
+        const isCurrent = Number(r.rev_no) === Number(z.currentRev)
+        const diff = summarizeSnapshotDiff(r.snapshot_json, r.prev_snapshot_json)
+        return `<div class="zone-rev-item">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>v${esc(r.rev_no)} · ${esc(r.summary || r.action)}</strong>
+              ${isCurrent ? '<span class="badge-pill">当前线上版本</span>' : ''}
+              ${r.restored_from_rev ? `<span class="badge-pill neutral">回滚自 v${esc(r.restored_from_rev)}</span>` : ''}
+            </div>
+            ${
+              !isCurrent
+                ? `<button type="button" class="btn primary" data-rollback-rev="${esc(r.rev_no)}">回滚到此版本</button>`
+                : ''
+            }
+          </div>
+          <div class="meta">
+            <span>操作人：${esc(r.actor_name || '系统')}${r.actor_uid ? ` #${esc(r.actor_uid)}` : ''}</span>
+            <span>${esc(fmtDateTime(r.created_at))}</span>
+          </div>
+          ${diff ? `<div class="zone-diff-row">${esc(diff)}</div>` : ''}
+        </div>`
+      })
+      .join('')
+  } catch (err) {
+    zoneRevList.innerHTML = `<p class="err">${esc(err.message)}</p>`
+  }
+}
+
+document.getElementById('zone-rev-close')?.addEventListener('click', () => zoneRevDialog?.close())
+zoneRevDialog?.addEventListener('click', (e) => {
+  if (e.target === zoneRevDialog) zoneRevDialog.close()
+})
+zoneRevList?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-rollback-rev]')
+  if (!btn || !activeRevZoneId) return
+  const targetRev = Number(btn.dataset.rollbackRev)
+  if (!confirm(`确认将专题一键回滚至历史版本 v${targetRev}？（将生成新版本，历史记录完整保留）`)) return
+  btn.disabled = true
+  try {
+    await req(`${API}/zones/${encodeURIComponent(activeRevZoneId)}/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetRev }),
+    })
+    zoneRevDialog.close()
+    await renderZones()
+  } catch (err) {
+    alert(err.message)
+    btn.disabled = false
+  }
+})
+
 tabBody.addEventListener('click', async (e) => {
+  const pageBtn = e.target.closest('button[data-page-kind]')
+  if (pageBtn && !pageBtn.disabled) {
+    const nextPage = Math.max(1, Number(pageBtn.dataset.page) || 1)
+    const kind = pageBtn.dataset.pageKind
+    if (kind === 'ambers') amberPage = nextPage
+    else if (kind === 'users') usersPage = nextPage
+    else if (kind === 'logs') logsPage = nextPage
+    await renderCurrentTab()
+    return
+  }
+
   const btn = e.target.closest('button[data-act]')
   if (!btn) return
   const { act, id, role, status } = btn.dataset
@@ -944,7 +1560,10 @@ tabBody.addEventListener('click', async (e) => {
       })
     } else if (act === 'reject') {
       const reason = prompt('输入驳回原因（可选）：', '不符合社区内容规范')
-      if (reason === null) { btn.disabled = false; return }
+      if (reason === null) {
+        btn.disabled = false
+        return
+      }
       await req(`${API}/ambers/${id}/reject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -963,12 +1582,17 @@ tabBody.addEventListener('click', async (e) => {
         body: JSON.stringify({ hidden: btn.dataset.hidden === '1' }),
       })
     } else if (act === 'takedown') {
-      if (!confirm('确认物理删除该作品的公开 R2 文件并永久下架？')) { btn.disabled = false; return }
+      if (!confirm('确认下架该作品并移入 30 天回收站？（将立即从前台移除并清理公开文件，30 天内可在「安全与回收站」还原）')) {
+        btn.disabled = false
+        return
+      }
       await req(`${API}/ambers/${id}/takedown`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason: '管理员下架处理' }),
       })
+    } else if (act === 'restore-trash') {
+      await req(`${API}/ambers/${id}/restore`, { method: 'POST' })
     } else if (act === 'dismiss-report') {
       await req(`${API}/reports/${id}/resolve`, {
         method: 'POST',
@@ -982,11 +1606,128 @@ tabBody.addEventListener('click', async (e) => {
         body: JSON.stringify({ dismiss: act === 'dismiss-bug' }),
       })
     } else if (act === 'delete-comment') {
-      if (!confirm('确认删除该条评论？')) { btn.disabled = false; return }
+      if (!confirm('确认删除该条评论？')) {
+        btn.disabled = false
+        return
+      }
       await req(`/api/amber/${btn.dataset.amber}/comments/${id}`, { method: 'DELETE' })
     } else if (act === 'edit-amber') {
       btn.disabled = false
       openEditAmberModal(id)
+      return
+    } else if (act === 'new-zone') {
+      btn.disabled = false
+      openZoneModal(null)
+      return
+    } else if (act === 'edit-zone') {
+      btn.disabled = false
+      openZoneModal(id)
+      return
+    } else if (act === 'zone-revisions') {
+      btn.disabled = false
+      openZoneRevisionsModal(id)
+      return
+    } else if (act === 'archive-zone' || act === 'activate-zone') {
+      const nextStatus = act === 'archive-zone' ? 'archived' : 'active'
+      if (nextStatus === 'archived' && !confirm('确认归档该专题分区？（可随时在版本历史中一键回滚恢复）')) {
+        btn.disabled = false
+        return
+      }
+      await req(`${API}/zones/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+    } else if (act === 'zone-bind-amber') {
+      const amberInput = tabBody.querySelector(`input[data-bind-amber="${id}"]`)
+      const modeSelect = tabBody.querySelector(`select[data-bind-mode="${id}"]`)
+      const amberId = String(amberInput?.value || '').trim()
+      if (!amberId) {
+        alert('请先输入目标琥珀 ID（可在「琥珀管理」中查看）。')
+        btn.disabled = false
+        return
+      }
+      const modeVal = modeSelect?.value || 'include'
+      await req(`${API}/zones/${encodeURIComponent(id)}/ambers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amberId,
+          mode: modeVal === 'exclude' ? 'exclude' : 'include',
+          isPinned: modeVal === 'pin',
+        }),
+      })
+      if (amberInput) amberInput.value = ''
+    } else if (act === 'zone-unbind-amber') {
+      const amberInput = tabBody.querySelector(`input[data-bind-amber="${id}"]`)
+      const amberId = String(amberInput?.value || '').trim()
+      if (!amberId) {
+        alert('请先输入要清除手动覆盖的琥珀 ID。')
+        btn.disabled = false
+        return
+      }
+      await req(`${API}/zones/${encodeURIComponent(id)}/ambers/${encodeURIComponent(amberId)}`, {
+        method: 'DELETE',
+      })
+      if (amberInput) amberInput.value = ''
+    } else if (act === 'mfa-start') {
+      mfaSetupState = await req(`${API}/security/mfa/setup`, { method: 'POST' })
+    } else if (act === 'mfa-cancel') {
+      mfaSetupState = null
+    } else if (act === 'copy-totp-uri') {
+      if (mfaSetupState?.otpauthUri) {
+        await navigator.clipboard.writeText(mfaSetupState.otpauthUri)
+        alert('已复制 otpauth URI，可直接粘贴到 Bitwarden。')
+      }
+      btn.disabled = false
+      return
+    } else if (act === 'mfa-confirm') {
+      const code = document.getElementById('mfa-confirm-code')?.value?.trim() || ''
+      const res = await req(`${API}/security/mfa/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+      mfaSetupState = null
+      latestRecoveryCodes = res.recoveryCodes || []
+    } else if (act === 'copy-recovery-codes') {
+      if (latestRecoveryCodes?.length) {
+        await navigator.clipboard.writeText(latestRecoveryCodes.join('\n'))
+        alert('已复制全部 10 个一次性恢复码，请存入 Bitwarden。')
+      }
+      btn.disabled = false
+      return
+    } else if (act === 'dismiss-recovery-codes') {
+      latestRecoveryCodes = null
+    } else if (act === 'mfa-disable') {
+      if (!confirm('确认关闭双因素认证（2FA）？关闭后登录将仅需密码。')) {
+        btn.disabled = false
+        return
+      }
+      await req(`${API}/security/mfa/disable`, { method: 'POST' })
+      mfaSetupState = null
+      latestRecoveryCodes = null
+    } else if (act === 'revoke-all-sessions') {
+      if (!confirm('确认立即踢出当前账号在所有设备上的登录态？你当前浏览器也需要重新登录。')) {
+        btn.disabled = false
+        return
+      }
+      await req('/api/auth/revoke-all', { method: 'POST' })
+      await boot()
+      return
+    } else if (act === 'run-cold-backup') {
+      const res = await req(`${API}/security/cold-backup`, { method: 'POST' })
+      alert(`已写入私有 R2 冷备份：${res.key}（${fmtBytes(res.bytes)}）`)
+    } else if (act === 'export-backup') {
+      const data = await req(`${API}/backup`)
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `alicebyte-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      btn.disabled = false
       return
     } else if (act === 'indexnow-sync') {
       const res = await req(`${API}/indexnow-sync`, { method: 'POST' })
@@ -994,7 +1735,10 @@ tabBody.addEventListener('click', async (e) => {
     } else if (act === 'prune-logs') {
       await req(`${API}/logs`, { method: 'DELETE' })
     } else if (act === 'delete-mine') {
-      if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
+      if (!confirm('确认永久删除该赛博琥珀？')) {
+        btn.disabled = false
+        return
+      }
       await req(`/api/amber/${id}`, { method: 'DELETE' })
     } else if (act === 'toggle-admin') {
       await req(`${API}/users/${id}`, {
@@ -1044,7 +1788,7 @@ loginForm.addEventListener('submit', async (e) => {
   }
   const fd = new FormData(loginForm)
   try {
-    await req('/api/auth/login', {
+    const res = await req('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1053,6 +1797,15 @@ loginForm.addEventListener('submit', async (e) => {
         remember: true,
       }),
     })
+    if (res.mfaRequired && res.mfaTicket) {
+      pendingMfaTicket = res.mfaTicket
+      loginForm.hidden = true
+      mfaForm.hidden = false
+      mfaError.textContent = ''
+      mfaForm.elements.code.value = ''
+      mfaForm.elements.code.focus()
+      return
+    }
     await boot()
   } catch (err) {
     loginError.textContent = err.message
@@ -1061,6 +1814,38 @@ loginForm.addEventListener('submit', async (e) => {
       submitBtn.disabled = false
       submitBtn.textContent = prevText
     }
+  }
+})
+
+mfaBackBtn?.addEventListener('click', () => {
+  pendingMfaTicket = ''
+  mfaForm.hidden = true
+  loginForm.hidden = false
+  mfaError.textContent = ''
+})
+
+mfaForm?.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  mfaError.textContent = ''
+  const submitBtn = mfaForm.querySelector('button[type="submit"]')
+  if (submitBtn) submitBtn.disabled = true
+  try {
+    await req('/api/auth/mfa-verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ticket: pendingMfaTicket,
+        code: String(mfaForm.elements.code.value || '').trim(),
+      }),
+    })
+    pendingMfaTicket = ''
+    mfaForm.hidden = true
+    loginForm.hidden = false
+    await boot()
+  } catch (err) {
+    mfaError.textContent = err.message
+  } finally {
+    if (submitBtn) submitBtn.disabled = false
   }
 })
 
@@ -1092,7 +1877,7 @@ async function boot(keepTab = false) {
   if (!keepTab) {
     const requested = new URLSearchParams(location.search).get('tab')
     const staffTabs = new Set(['pending', 'ambers', 'comments', 'reports', 'bugs', 'users'])
-    const superTabs = new Set(['overview', 'logs'])
+    const superTabs = new Set(['zones', 'security', 'overview', 'logs'])
     if (requested && superTabs.has(requested) && isSuper) currentTab = requested
     else if (requested && (isStaff || !staffTabs.has(requested)) && !superTabs.has(requested)) {
       currentTab = requested

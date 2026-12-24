@@ -12,10 +12,12 @@ import {
   readJson,
   verifyHmacHex,
 } from './http'
+import { bumpSystemGen, getSystemGen } from './mfa'
 import { pushNotification } from './notifications'
 import { computeHotScore } from './ranking'
 import { verifyTurnstile } from './turnstile'
 import type { ApiEnv } from './types'
+import { getActiveZoneBySlug, parseStringArray } from './zones'
 
 const VOTER_COOKIE = 'ab-vid'
 const VALID_CATEGORIES = new Set([
@@ -64,6 +66,19 @@ interface FeedRow {
   author_name: string
   author_uid: number
   author_avatar_key: string | null
+  zone_pinned?: number
+}
+
+async function syncAmberTags(env: ApiEnv, amberId: string, tags: string[]) {
+  const stmts: D1PreparedStatement[] = [
+    env.DB.prepare('DELETE FROM amber_tags WHERE amber_id = ?1').bind(amberId),
+  ]
+  for (const t of tags) {
+    stmts.push(
+      env.DB.prepare('INSERT OR IGNORE INTO amber_tags(amber_id, tag) VALUES(?1, ?2)').bind(amberId, t)
+    )
+  }
+  await env.DB.batch(stmts)
 }
 
 function getOrCreateVoterId(request: Request): { id: string; isNew: boolean } {
@@ -131,6 +146,7 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
     endSec: row.end_sec,
     gifUrl: `${base}/${row.public_gif_key}`,
     posterUrl: `${base}/${row.public_poster_key}`,
+    downloadUrl: `/api/media/${row.public_gif_key}?dl=1&name=${encodeURIComponent(`${row.bvid}-${row.id}.gif`)}`,
     gifBytes: row.gif_bytes,
     width: row.width,
     height: row.height,
@@ -141,6 +157,7 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
     authorUid: row.author_uid,
     authorAvatarUrl: row.author_avatar_key ? `${base}/${row.author_avatar_key}` : null,
     isFresh,
+    isPinnedInZone: Boolean(row.zone_pinned),
     liked: false,
     impToken: '',
   }
@@ -150,9 +167,10 @@ export async function handleAmberRoutes(
   request: Request,
   env: ApiEnv,
   pathname: string,
-  url: URL
+  url: URL,
+  ctx?: ExecutionContext
 ): Promise<Response> {
-  // 1. GET /api/amber/feed (D1-backed paginated gallery: sort=hot|latest|featured|all, period=7d|30d|365d|all)
+  // 1. GET /api/amber/feed (D1-backed paginated gallery + optional themed zone dual-track + 30s Edge Cache)
   if (pathname === '/api/amber/feed' && request.method === 'GET') {
     const sortParam = url.searchParams.get('sort') || 'hot'
     const sort =
@@ -166,6 +184,7 @@ export async function handleAmberRoutes(
       periodParam === '30d' || periodParam === '365d' || periodParam === 'all'
         ? periodParam
         : '7d'
+    const zoneSlug = (url.searchParams.get('zone') || '').trim().toLowerCase()
     const categoryParam = url.searchParams.get('category') || url.searchParams.get('tag') || ''
     const category = VALID_CATEGORIES.has(categoryParam) ? categoryParam : ''
     const hashtag = String(url.searchParams.get('hashtag') || '')
@@ -181,99 +200,195 @@ export async function handleAmberRoutes(
     const offset = (page - 1) * pageSize
     const now = nowSeconds()
 
-    const periodSeconds =
-      period === '7d'
-        ? 7 * 86400
-        : period === '30d'
-          ? 30 * 86400
-          : period === '365d'
-            ? 365 * 86400
-            : null
-    const minApprovedAt = sort === 'hot' && periodSeconds ? now - periodSeconds : 0
-
-    const whereParts = ["a.status = 'approved'"]
-    const whereBinds: Array<string | number> = []
-    if (sort === 'featured') {
-      whereParts.push('a.boost_factor >= 1.5')
+    const activeZone = zoneSlug ? await getActiveZoneBySlug(env, zoneSlug) : null
+    if (zoneSlug && !activeZone) {
+      throw new HttpError(404, '该专题分区不存在或未开放。', 'ZONE_NOT_FOUND')
     }
-    if (minApprovedAt > 0) {
-      whereBinds.push(minApprovedAt)
-      whereParts.push(`a.approved_at >= ?${whereBinds.length}`)
-    }
-    if (category) {
-      whereBinds.push(category)
-      whereParts.push(`a.category = ?${whereBinds.length}`)
-    }
-    if (hashtag) {
-      whereBinds.push(hashtag)
-      whereParts.push(`EXISTS (SELECT 1 FROM json_each(a.tags_json) WHERE value = ?${whereBinds.length})`)
-    }
-    if (q) {
-      whereBinds.push(`%${q}%`)
-      const p = `?${whereBinds.length}`
-      whereParts.push(`(a.title LIKE ${p} OR a.caption LIKE ${p} OR a.bvid LIKE ${p} OR a.tags_json LIKE ${p})`)
-    }
-    const whereSql = whereParts.join(' AND ')
 
-    const countRow = await env.DB.prepare(`SELECT count(*) AS n FROM ambers a WHERE ${whereSql}`)
-      .bind(...whereBinds)
-      .first<{ n: number }>()
-    const total = countRow?.n ?? 0
-    const totalPages = Math.max(1, Math.ceil(total / pageSize))
+    // Public list caching via Cloudflare Cache API keyed by feed_gen (eliminates repeat D1 reads on traffic spikes)
+    const cache =
+      typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+    const feedGen = cache && !q ? await getSystemGen(env, 'feed_gen') : '0'
+    const cacheKey =
+      cache && !q
+        ? new Request(
+            `${url.origin}/__cache/feed?v=${feedGen}&s=${sort}&p=${period}&z=${zoneSlug}&c=${category}&h=${encodeURIComponent(hashtag)}&pg=${page}&l=${pageSize}`,
+            { method: 'GET' }
+          )
+        : null
 
-    const orderSql =
-      sort === 'hot'
-        ? period === '7d'
-          ? 'a.hot_score DESC, a.like_count DESC, a.approved_at DESC'
-          : 'a.like_count DESC, a.hot_score DESC, a.approved_at DESC'
-        : sort === 'featured'
-          ? 'a.boost_factor DESC, a.like_count DESC, a.approved_at DESC'
-          : 'a.approved_at DESC'
+    let rows: FeedRow[] = []
+    let total = 0
+    let totalPages = 1
 
-    const listBinds = [...whereBinds, pageSize, offset]
-    const listRes = await env.DB.prepare(
-      `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-              a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-              a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
-              u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
-         FROM ambers a JOIN users u ON u.id = a.author_id
-        WHERE ${whereSql}
-        ORDER BY ${orderSql} LIMIT ?${whereBinds.length + 1} OFFSET ?${whereBinds.length + 2}`
-    )
-      .bind(...listBinds)
-      .all<FeedRow>()
-    let rows = listRes.results
-
-    // On page 1 of 7-day rolling hot board, interleave 1–2 Fresh Exploration slots
-    if (sort === 'hot' && period === '7d' && page === 1 && !hashtag && !q && rows.length >= 3) {
-      const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
-      const freshSql = category
-        ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
-              AND a.category = ?2
-            ORDER BY a.approved_at DESC LIMIT 4`
-        : `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
-                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
-             FROM ambers a JOIN users u ON u.id = a.author_id
-            WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
-            ORDER BY a.approved_at DESC LIMIT 4`
-      const freshRes = category
-        ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, category).all<FeedRow>()
-        : await env.DB.prepare(freshSql).bind(now - 6 * 3600).all<FeedRow>()
-
-      const freshCandidates = freshRes.results.filter((f) => !existingIds.has(f.id)).slice(0, 2)
-      for (const [idx, candidate] of freshCandidates.entries()) {
-        const targetPos = idx === 0 ? 2 : 6
-        rows = rows.filter((r) => r.id !== candidate.id)
-        rows.splice(Math.min(targetPos, rows.length), 0, candidate)
+    const cachedFeed = cacheKey && cache ? await cache.match(cacheKey) : undefined
+    if (cachedFeed) {
+      const payload = (await cachedFeed.json()) as {
+        rows: FeedRow[]
+        total: number
+        totalPages: number
       }
-      rows = rows.slice(0, pageSize)
+      rows = payload.rows
+      total = payload.total
+      totalPages = payload.totalPages
+    } else {
+      const periodSeconds =
+        period === '7d'
+          ? 7 * 86400
+          : period === '30d'
+            ? 30 * 86400
+            : period === '365d'
+              ? 365 * 86400
+              : null
+      const minApprovedAt = sort === 'hot' && periodSeconds ? now - periodSeconds : 0
+
+      const whereParts = ["a.status = 'approved'"]
+      const whereBinds: Array<string | number> = []
+      if (sort === 'featured') {
+        whereParts.push('a.boost_factor >= 1.5')
+      }
+      if (minApprovedAt > 0) {
+        whereBinds.push(minApprovedAt)
+        whereParts.push(`a.approved_at >= ?${whereBinds.length}`)
+      }
+      if (category && !activeZone) {
+        whereBinds.push(category)
+        whereParts.push(`a.category = ?${whereBinds.length}`)
+      }
+      if (activeZone) {
+        whereBinds.push(activeZone.id)
+        const zidParam = `?${whereBinds.length}`
+        const matchTags = parseStringArray(activeZone.match_tags_json, 16, 16)
+        if (matchTags.length > 0) {
+          const ph = matchTags
+            .map((t) => {
+              whereBinds.push(t)
+              return `?${whereBinds.length}`
+            })
+            .join(', ')
+          whereParts.push(
+            `(EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include') OR (EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag IN (${ph})) AND NOT EXISTS (SELECT 1 FROM amber_zones ex WHERE ex.zone_id = ${zidParam} AND ex.amber_id = a.id AND ex.mode = 'exclude')))`
+          )
+        } else {
+          whereParts.push(
+            `EXISTS (SELECT 1 FROM amber_zones az WHERE az.zone_id = ${zidParam} AND az.amber_id = a.id AND az.mode = 'include')`
+          )
+        }
+      }
+      if (hashtag) {
+        whereBinds.push(hashtag)
+        whereParts.push(
+          `EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag = ?${whereBinds.length})`
+        )
+      }
+      if (q) {
+        whereBinds.push(`%${q}%`)
+        const p = `?${whereBinds.length}`
+        whereParts.push(
+          `(a.title LIKE ${p} OR a.caption LIKE ${p} OR a.bvid LIKE ${p} OR EXISTS (SELECT 1 FROM amber_tags at WHERE at.amber_id = a.id AND at.tag LIKE ${p}))`
+        )
+      }
+      const whereSql = whereParts.join(' AND ')
+
+      const countRow = await env.DB.prepare(`SELECT count(*) AS n FROM ambers a WHERE ${whereSql}`)
+        .bind(...whereBinds)
+        .first<{ n: number }>()
+      total = countRow?.n ?? 0
+      totalPages = Math.max(1, Math.ceil(total / pageSize))
+
+      const baseOrderSql =
+        sort === 'hot'
+          ? period === '7d'
+            ? 'a.hot_score DESC, a.like_count DESC, a.approved_at DESC'
+            : 'a.like_count DESC, a.hot_score DESC, a.approved_at DESC'
+          : sort === 'featured'
+            ? 'a.boost_factor DESC, a.like_count DESC, a.approved_at DESC'
+            : 'a.approved_at DESC'
+
+      let listRes: D1Result<FeedRow>
+      if (activeZone) {
+        const zPinBindIdx = whereBinds.length + 1
+        const limIdx = whereBinds.length + 2
+        const offIdx = whereBinds.length + 3
+        listRes = await env.DB.prepare(
+          `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
+                  COALESCE((SELECT azp.is_pinned FROM amber_zones azp WHERE azp.zone_id = ?${zPinBindIdx} AND azp.amber_id = a.id AND azp.mode = 'include'), 0) AS zone_pinned
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE ${whereSql}
+            ORDER BY zone_pinned DESC, ${baseOrderSql} LIMIT ?${limIdx} OFFSET ?${offIdx}`
+        )
+          .bind(...whereBinds, activeZone.id, pageSize, offset)
+          .all<FeedRow>()
+      } else {
+        const listBinds = [...whereBinds, pageSize, offset]
+        listRes = await env.DB.prepare(
+          `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
+                  0 AS zone_pinned
+             FROM ambers a JOIN users u ON u.id = a.author_id
+            WHERE ${whereSql}
+            ORDER BY ${baseOrderSql} LIMIT ?${whereBinds.length + 1} OFFSET ?${whereBinds.length + 2}`
+        )
+          .bind(...listBinds)
+          .all<FeedRow>()
+      }
+      rows = listRes.results
+
+      // On page 1 of 7-day rolling hot board (outside zone view), interleave 1–2 Fresh Exploration slots
+      if (
+        !activeZone &&
+        sort === 'hot' &&
+        period === '7d' &&
+        page === 1 &&
+        !hashtag &&
+        !q &&
+        rows.length >= 3
+      ) {
+        const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
+        const freshSql = category
+          ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                    a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                    a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                    u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
+                    0 AS zone_pinned
+               FROM ambers a JOIN users u ON u.id = a.author_id
+              WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
+                AND a.category = ?2
+              ORDER BY a.approved_at DESC LIMIT 4`
+          : `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                    a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                    a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                    u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
+                    0 AS zone_pinned
+               FROM ambers a JOIN users u ON u.id = a.author_id
+              WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
+              ORDER BY a.approved_at DESC LIMIT 4`
+        const freshRes = category
+          ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, category).all<FeedRow>()
+          : await env.DB.prepare(freshSql).bind(now - 6 * 3600).all<FeedRow>()
+
+        const freshCandidates = freshRes.results.filter((f) => !existingIds.has(f.id)).slice(0, 2)
+        for (const [idx, candidate] of freshCandidates.entries()) {
+          const targetPos = idx === 0 ? 2 : 6
+          rows = rows.filter((r) => r.id !== candidate.id)
+          rows.splice(Math.min(targetPos, rows.length), 0, candidate)
+        }
+        rows = rows.slice(0, pageSize)
+      }
+
+      if (cache && cacheKey) {
+        const cacheResp = new Response(JSON.stringify({ rows, total, totalPages }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=30' },
+        })
+        const p = cache.put(cacheKey, cacheResp)
+        if (ctx?.waitUntil) ctx.waitUntil(p)
+        else await p
+      }
     }
 
     const session = await getAuthenticatedSession(request, env)
@@ -309,6 +424,7 @@ export async function handleAmberRoutes(
     const res = json({
       sort,
       period,
+      zone: activeZone?.slug || null,
       category: category || null,
       hashtag: hashtag || null,
       q: q || null,
@@ -327,7 +443,7 @@ export async function handleAmberRoutes(
     return res
   }
 
-  // 1a. GET /api/amber/tags (Community-maintained #tags ranked by popularity + optional prefix/substring search)
+  // 1a. GET /api/amber/tags (Indexed amber_tags lookup — eliminates json_each full-table scan)
   if (pathname === '/api/amber/tags' && request.method === 'GET') {
     const q = String(url.searchParams.get('q') || '')
       .trim()
@@ -337,20 +453,22 @@ export async function handleAmberRoutes(
     const limit = Math.max(1, Math.min(40, Math.floor(Number(url.searchParams.get('limit')) || 18)))
     const rows = q
       ? await env.DB.prepare(
-          `SELECT j.value AS tag, count(*) AS count, sum(a.like_count) AS likes
-             FROM ambers a, json_each(a.tags_json) j
-            WHERE a.status = 'approved' AND j.value LIKE ?1
-            GROUP BY j.value
+          `SELECT t.tag AS tag, count(*) AS count, sum(a.like_count) AS likes
+             FROM amber_tags t
+             JOIN ambers a ON a.id = t.amber_id
+            WHERE a.status = 'approved' AND t.tag LIKE ?1
+            GROUP BY t.tag
             ORDER BY count DESC, likes DESC
             LIMIT ?2`
         )
           .bind(`%${q}%`, limit)
           .all<{ tag: string; count: number; likes: number }>()
       : await env.DB.prepare(
-          `SELECT j.value AS tag, count(*) AS count, sum(a.like_count) AS likes
-             FROM ambers a, json_each(a.tags_json) j
+          `SELECT t.tag AS tag, count(*) AS count, sum(a.like_count) AS likes
+             FROM amber_tags t
+             JOIN ambers a ON a.id = t.amber_id
             WHERE a.status = 'approved'
-            GROUP BY j.value
+            GROUP BY t.tag
             ORDER BY count DESC, likes DESC
             LIMIT ?1`
         )
@@ -475,6 +593,10 @@ export async function handleAmberRoutes(
 
     const catRaw = String(form.get('category') || 'other').trim()
     const category = VALID_CATEGORIES.has(catRaw) ? catRaw : 'other'
+    const zoneSlugRaw = String(form.get('zoneSlug') || form.get('zone') || '')
+      .trim()
+      .toLowerCase()
+    const targetZone = zoneSlugRaw ? await getActiveZoneBySlug(env, zoneSlugRaw) : null
 
     const caption = String(form.get('caption') || '')
       .trim()
@@ -580,7 +702,7 @@ export async function handleAmberRoutes(
       : 0
 
     try {
-      await env.DB.batch([
+      const insertBatch: D1PreparedStatement[] = [
         env.DB.prepare(
           `INSERT INTO ambers(
             id, author_id, title, category, caption, tags_json, bvid, bili_page, start_sec, end_sec,
@@ -619,7 +741,24 @@ export async function handleAmberRoutes(
           `INSERT INTO rate_buckets(key, count, bytes, expires_at) VALUES(?1, 1, ?2, ?3)
            ON CONFLICT(key) DO UPDATE SET count = count + 1, bytes = bytes + excluded.bytes`
         ).bind(quotaKey, gifInfo.bytes, now + 86400),
-      ])
+      ]
+      for (const t of tags) {
+        insertBatch.push(
+          env.DB.prepare('INSERT OR IGNORE INTO amber_tags(amber_id, tag) VALUES(?1, ?2)').bind(
+            amberId,
+            t
+          )
+        )
+      }
+      if (targetZone) {
+        insertBatch.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO amber_zones(zone_id, amber_id, mode, is_pinned, added_by, created_at)
+             VALUES(?1, ?2, 'include', 0, ?3, ?4)`
+          ).bind(targetZone.id, amberId, session.user.id, now)
+        )
+      }
+      await env.DB.batch(insertBatch)
     } catch (err) {
       // Rollback R2 writes if D1 insert fails to avoid orphan objects
       if (stagingGifKey) await env.STAGING_BUCKET.delete(stagingGifKey).catch(() => {})
@@ -709,6 +848,7 @@ export async function handleAmberRoutes(
     const updated = await env.DB.prepare('SELECT like_count FROM ambers WHERE id = ?1')
       .bind(amberId)
       .first<{ like_count: number }>()
+    await bumpSystemGen(env, 'feed_gen')
 
     const res = json({ id: amberId, liked, likeCount: updated?.like_count ?? 0 })
     if (voter.isNew) {
@@ -1301,6 +1441,8 @@ export async function handleAmberRoutes(
     await env.DB.prepare('UPDATE ambers SET tags_json = ?1, updated_at = ?2 WHERE id = ?3')
       .bind(JSON.stringify(activeTags), nowSeconds(), amberId)
       .run()
+    await syncAmberTags(env, amberId, activeTags)
+    await Promise.all([bumpSystemGen(env, 'feed_gen'), bumpSystemGen(env, 'zones_gen')])
     if (promoted) {
       await pushNotification(env, {
         userId: amber.author_id,
@@ -1419,6 +1561,8 @@ export async function handleAmberRoutes(
     )
       .bind(nextTitle, nextCategory, nextCaption, JSON.stringify(nextTags), now, amberId)
       .run()
+    await syncAmberTags(env, amberId, nextTags)
+    await Promise.all([bumpSystemGen(env, 'feed_gen'), bumpSystemGen(env, 'zones_gen')])
     await recordAudit(env, session.user.id, 'amber.edit', 'amber', amberId, {
       category: nextCategory,
       tagCount: nextTags.length,
@@ -1471,6 +1615,7 @@ export async function handleAmberRoutes(
     )
       .bind(nowSeconds(), amberId)
       .run()
+    await Promise.all([bumpSystemGen(env, 'feed_gen'), bumpSystemGen(env, 'zones_gen')])
     await recordAudit(env, session.user.id, 'amber.self_delete', 'amber', amberId)
     return json({ ok: true })
   }

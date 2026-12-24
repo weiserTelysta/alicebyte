@@ -5,9 +5,7 @@ export type MailPurpose = 'register' | 'reset'
 
 function buildCodeEmail(purpose: MailPurpose, code: string) {
   const subject =
-    purpose === 'reset'
-      ? 'AliceByte 密码重置验证码'
-      : 'AliceByte 账号注册验证码'
+    purpose === 'reset' ? 'AliceByte 密码重置验证码' : 'AliceByte 账号注册验证码'
   const text =
     purpose === 'reset'
       ? `你的 AliceByte（绮境数语）密码重置验证码为：${code}（5 分钟内有效）。若非本人操作请忽略本邮件。`
@@ -15,9 +13,8 @@ function buildCodeEmail(purpose: MailPurpose, code: string) {
   return { subject, text }
 }
 
-async function sendViaResend(env: ApiEnv, recipient: string, code: string, purpose: MailPurpose) {
+async function sendViaResend(env: ApiEnv, recipient: string, subject: string, text: string) {
   if (!env.RESEND_API_KEY) throw new Error('RESEND_API_KEY missing')
-  const { subject, text } = buildCodeEmail(purpose, code)
   const resp = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -34,7 +31,7 @@ async function sendViaResend(env: ApiEnv, recipient: string, code: string, purpo
   if (!resp.ok) throw new Error(`Resend HTTP ${resp.status}`)
 }
 
-async function sendViaSmtp(env: ApiEnv, recipient: string, code: string, purpose: MailPurpose) {
+async function sendViaSmtp(env: ApiEnv, recipient: string, subject: string, text: string) {
   if (!env.SMTP_PASSWORD) throw new Error('SMTP_PASSWORD missing')
   const socket = connect(
     { hostname: env.SMTP_HOST, port: 465 },
@@ -84,7 +81,6 @@ async function sendViaSmtp(env: ApiEnv, recipient: string, code: string, purpose
     await command(`MAIL FROM:<${env.SMTP_USER}>`, 250)
     await command(`RCPT TO:<${recipient}>`, 250)
     await command('DATA', 354)
-    const { subject, text } = buildCodeEmail(purpose, code)
     const encodedSubj = `=?UTF-8?B?${btoa(String.fromCharCode(...encoder.encode(subject)))}?=`
     const message = [
       `From: ${env.MAIL_FROM || `AliceByte <${env.SMTP_USER}>`}`,
@@ -118,9 +114,32 @@ export async function sendVerificationCode(
   code: string,
   purpose: MailPurpose
 ): Promise<void> {
+  const { subject, text } = buildCodeEmail(purpose, code)
   if (env.MAIL_PROVIDER === 'resend') {
-    await sendViaResend(env, recipient, code, purpose)
+    await sendViaResend(env, recipient, subject, text)
     return
   }
-  await sendViaSmtp(env, recipient, code, purpose)
+  await sendViaSmtp(env, recipient, subject, text)
+}
+
+/**
+ * Best-effort security notification email (e.g. new-IP superadmin login or circuit-breaker alert).
+ * Never throws so authentication/audit paths remain resilient if SMTP is temporarily unreachable.
+ */
+export async function sendSecurityAlert(
+  env: ApiEnv,
+  recipient: string,
+  subject: string,
+  text: string
+): Promise<void> {
+  if (!recipient) return
+  try {
+    if (env.MAIL_PROVIDER === 'resend') {
+      if (!env.RESEND_API_KEY) return
+      await sendViaResend(env, recipient, subject, text)
+      return
+    }
+    if (!env.SMTP_PASSWORD) return
+    await sendViaSmtp(env, recipient, subject, text)
+  } catch {}
 }

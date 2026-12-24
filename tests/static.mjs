@@ -64,10 +64,12 @@ for (const route of routes) {
       assert.ok(html.includes('SoftwareApplication'), 'Cyber Amber missing SoftwareApplication schema')
       assert.ok(html.includes('BreadcrumbList'), 'Cyber Amber missing BreadcrumbList schema')
       assert.ok(html.includes('FAQPage'), 'Cyber Amber missing FAQPage schema')
+      assert.ok(!html.includes('application/rss+xml'), 'Cyber Amber must not link redundant RSS')
     }
     if (route.key === 'cyberAmberGallery') {
       assert.ok(html.includes('CollectionPage'), 'Cyber Amber Gallery missing CollectionPage schema')
       assert.ok(html.includes('BreadcrumbList'), 'Cyber Amber Gallery missing BreadcrumbList schema')
+      assert.ok(!html.includes('application/rss+xml'), 'Cyber Amber Gallery must not link redundant RSS')
     }
   }
 }

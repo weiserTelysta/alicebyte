@@ -1,7 +1,36 @@
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { after, before, test } from 'node:test'
 import { Miniflare } from 'miniflare'
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+function generateTestTotp(secretBase32, nowSec = Math.floor(Date.now() / 1000)) {
+  const clean = secretBase32.toUpperCase().replace(/[^A-Z2-7]/g, '')
+  const bytes = []
+  let bits = 0
+  let value = 0
+  for (const ch of clean) {
+    value = (value << 5) | B32.indexOf(ch)
+    bits += 5
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff)
+      bits -= 8
+    }
+  }
+  const step = Math.floor(nowSec / 30)
+  const msg = Buffer.alloc(8)
+  msg.writeUInt32BE(Math.floor(step / 0x100000000), 0)
+  msg.writeUInt32BE(step >>> 0, 4)
+  const digest = createHmac('sha1', Buffer.from(bytes)).update(msg).digest()
+  const offset = digest[digest.length - 1] & 0x0f
+  const bin =
+    ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff)
+  return String(bin % 1_000_000).padStart(6, '0')
+}
 
 // Minimal valid 2x2 GIF89a (1 frame, clean trailer 0x3B)
 const VALID_GIF = new Uint8Array([
@@ -106,6 +135,7 @@ before(async () => {
   const sql7 = await readFile('migrations/0007_full_bili_categories.sql', 'utf8')
   const sql8 = await readFile('migrations/0008_threads_tags_notifications.sql', 'utf8')
   const sql9 = await readFile('migrations/0009_error_logs.sql', 'utf8')
+  const sql10 = await readFile('migrations/0010_zones_security_revisions.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -115,6 +145,7 @@ before(async () => {
   await db.exec(stripComments(sql7))
   await db.exec(stripComments(sql8))
   await db.exec(stripComments(sql9))
+  await db.exec(stripComments(sql10))
 })
 
 after(async () => {
@@ -326,7 +357,7 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
     body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
   })
-  const adminCookie = extractCookies(adminLogin)
+  let adminCookie = extractCookies(adminLogin)
 
   // Upload valid GIF as normal user -> lands in STAGING_BUCKET only, status = pending
   const fd = new FormData()
@@ -477,7 +508,7 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.ok(shareHtml.includes(`rel="canonical" href="http://127.0.0.1/g/${amberId}"`))
   assert.ok(shareHtml.includes('property="og:image"'))
   assert.ok(shareHtml.includes('ImageObject'))
-  assert.ok(shareHtml.includes('application/rss+xml'))
+  assert.ok(!shareHtml.includes('application/rss+xml'))
 
   const rssRes = await mf.dispatchFetch('http://127.0.0.1/feed.xml')
   assert.equal(rssRes.status, 200)
@@ -654,9 +685,42 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   )
   assert.equal(takeRes.status, 200)
   assert.equal((await pub.list()).objects.length, 0)
+  // Soft-deleted files land in STAGING_BUCKET/trash/ for 30-day recovery
+  const trashListRes = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/trash', {
+      headers: { Cookie: adminCookie },
+    })
+  ).json()
+  assert.equal(trashListRes.items.length, 1)
+  assert.equal(trashListRes.items[0].id, amberId)
 
   const feedFinal = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed')).json()
   assert.equal(feedFinal.items.length, 0)
+
+  // 1-click restore from 30-day trash brings media back to PUBLIC_BUCKET and live feed
+  const restoreRes = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/ambers/${amberId}/restore`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+    }
+  )
+  assert.equal(restoreRes.status, 200)
+  assert.equal((await pub.list()).objects.length, 2)
+  const feedRestored = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed')).json()
+  assert.equal(feedRestored.items.length, 1)
+  assert.equal(feedRestored.items[0].id, amberId)
+
+  // Takedown again so subsequent staging orphan check starts clean after clearing trash
+  await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/ambers/${amberId}/takedown`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: '版权方确认下架' }),
+  })
+  // Clear trash objects before checking orphan pending/ cleanup below
+  for (const obj of (await staging.list({ prefix: 'trash/' })).objects) {
+    await staging.delete(obj.key)
+  }
 
   // Admin PII-safe backup excludes password_hash & sessions
   const backup = await (
@@ -677,7 +741,20 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     })
   ).json()
   assert.equal(cleanRes.orphansDeleted, 1)
-  assert.equal((await staging.list()).objects.length, 0)
+  assert.equal((await staging.list({ prefix: 'pending/' })).objects.length, 0)
+  assert.equal((await staging.list({ prefix: 'backups/' })).objects.length, 1)
+
+  // Superadmin's 24h absolute session was purged by the +25h cleanup; re-authenticate cleanly
+  const expiredCheck = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/feedback', {
+    headers: { Cookie: adminCookie },
+  })
+  assert.equal(expiredCheck.status, 401)
+  const adminRelogin = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+  })
+  adminCookie = extractCookies(adminRelogin)
 
   // Bug feedback submission + console inbox & resolve
   const bugRes = await mf.dispatchFetch('http://127.0.0.1/api/feedback', {
@@ -801,4 +878,310 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     await mf.dispatchFetch('http://127.0.0.1/api/auth/session', { headers: { Cookie: userCookie } })
   ).json()
   assert.equal(afterDel.user, null)
+})
+
+test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slug> SSR, optional TOTP 2FA, step-up sudo, cold backup & circuit breaker', async () => {
+  // Fresh superadmin login (grants 5m sudo_until)
+  const adminLogin = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+  })
+  assert.equal(adminLogin.status, 200)
+  let adminCookie = extractCookies(adminLogin)
+
+  // Non-superadmin moderator login (alice2@example.com)
+  const modLogin = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'alice2@example.com', password: 'StarPass_2026!' }),
+  })
+  const modCookie = extractCookies(modLogin)
+
+  // Regular admin CANNOT access /alicebyte-console/api/zones or /api/security/status
+  const modZoneForbid = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    headers: { Cookie: modCookie },
+  })
+  assert.equal(modZoneForbid.status, 403)
+  const modSecForbid = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/status', {
+    headers: { Cookie: modCookie },
+  })
+  assert.equal(modSecForbid.status, 403)
+
+  // Expire superadmin sudo_until in D1 to verify Step-Up Sudo blocks zone creation until re-verified
+  await db.prepare('UPDATE sessions SET sudo_until = 0').run()
+  const needSudoRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slug: 'sf6', nameZh: '街霸 6' }),
+  })
+  assert.equal(needSudoRes.status, 403)
+  assert.equal((await needSudoRes.json()).code, 'STEP_UP_REQUIRED')
+
+  // Re-verify step-up sudo with current password
+  const sudoGrant = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/sudo', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'OwnerSecretPass_2026!' }),
+  })
+  assert.equal(sudoGrant.status, 200)
+
+  // Create themed zone "sf6" linked to Bilibili base category "game"
+  const createZoneRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      slug: 'sf6',
+      nameZh: '街霸 6',
+      nameEn: 'Street Fighter 6',
+      nameJa: 'スト6',
+      taglineZh: '格斗名场面与读秒反杀',
+      noticeZh: '带 #街霸6 标签自动收录',
+      baseCategory: 'game',
+      accentHex: '#566fe0',
+      matchTags: ['街霸6', 'SF6'],
+      subTags: ['立回', '绿冲'],
+      sortOrder: 10,
+      isFeatured: true,
+    }),
+  })
+  assert.equal(createZoneRes.status, 201)
+  const { item: sf6 } = await createZoneRes.json()
+  assert.equal(sf6.slug, 'sf6')
+  assert.equal(sf6.currentRev, 1)
+
+  // Upload and approve an amber tagged #街霸6 -> auto-aggregates into sf6 zone!
+  const fd = new FormData()
+  fd.append('title', '梅原大吾 Evo Moment 37')
+  fd.append('category', 'game')
+  fd.append('bvid', 'BV1xx411c7mD')
+  fd.append('biliPage', '1')
+  fd.append('startSec', '30')
+  fd.append('endSec', '35')
+  fd.append('tags', '["街霸6","立回"]')
+  fd.append('gif', new File([VALID_GIF], 'sf6.gif', { type: 'image/gif' }))
+  fd.append('poster', new File([VALID_WEBP], 'sf6.webp', { type: 'image/webp' }))
+  const enc = new Response(fd)
+  const upRes = await mf.dispatchFetch('http://127.0.0.1/api/amber/upload', {
+    method: 'POST',
+    headers: {
+      Cookie: adminCookie,
+      Origin: 'http://127.0.0.1',
+      'Content-Type': enc.headers.get('content-type'),
+    },
+    body: await enc.arrayBuffer(),
+  })
+  assert.equal(upRes.status, 201)
+  const { id: sfAmberId } = await upRes.json()
+  const appRes = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/ambers/${sfAmberId}/approve`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }
+  )
+  assert.equal(appRes.status, 200)
+
+  // Public /api/zones?category=game highlights sf6 as linkedToCategory = true with amberCount = 1
+  const pubZones = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/zones?category=game')
+  ).json()
+  assert.equal(pubZones.items.length, 1)
+  assert.equal(pubZones.items[0].slug, 'sf6')
+  assert.equal(pubZones.items[0].linkedToCategory, true)
+  assert.equal(pubZones.items[0].amberCount, 1)
+
+  // Auto-aggregated feed for ?zone=sf6 includes sfAmberId; subTag filter (#立回) works
+  const zFeed = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?zone=sf6&hashtag=' + encodeURIComponent('立回'))
+  ).json()
+  assert.equal(zFeed.items.length, 1)
+  assert.equal(zFeed.items[0].id, sfAmberId)
+  assert.equal(zFeed.items[0].isPinnedInZone, false)
+
+  // Manual pin -> isPinnedInZone = true
+  const pinRes = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}/ambers`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amberId: sfAmberId, mode: 'include', isPinned: true }),
+    }
+  )
+  assert.equal(pinRes.status, 200)
+  const zFeedPinned = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?zone=sf6')
+  ).json()
+  assert.equal(zFeedPinned.items[0].isPinnedInZone, true)
+
+  // Manual exclude overrides tag match; deleting override restores auto-match
+  await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}/ambers`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amberId: sfAmberId, mode: 'exclude' }),
+  })
+  const zFeedEx = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?zone=sf6')).json()
+  assert.equal(zFeedEx.items.length, 0)
+
+  await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}/ambers/${sfAmberId}`,
+    {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+    }
+  )
+  const zFeedBack = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?zone=sf6')).json()
+  assert.equal(zFeedBack.items.length, 1)
+
+  // Edge SSR /z/sf6 page + /sitemaps/ambers.xml inclusion
+  const zPageRes = await mf.dispatchFetch('http://127.0.0.1/z/sf6')
+  assert.equal(zPageRes.status, 200)
+  const zHtml = await zPageRes.text()
+  assert.ok(zHtml.includes('rel="canonical" href="http://127.0.0.1/z/sf6"'))
+  assert.ok(zHtml.includes('CollectionPage'))
+  assert.ok(zHtml.includes('街霸 6'))
+  const smXml = await (await mf.dispatchFetch('http://127.0.0.1/sitemaps/ambers.xml')).text()
+  assert.ok(smXml.includes('/z/sf6'))
+
+  // Update zone (v2) then 1-click atomic rollback to v1 -> produces v3 preserving full history
+  const updRes = await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}`, {
+    method: 'PATCH',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nameZh: '街霸 6（误改名称）', summary: '测试修改' }),
+  })
+  assert.equal(updRes.status, 200)
+  assert.equal((await updRes.json()).item.currentRev, 2)
+
+  const rbRes = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}/rollback`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetRev: 1 }),
+    }
+  )
+  assert.equal(rbRes.status, 200)
+  const rbData = await rbRes.json()
+  assert.equal(rbData.item.nameZh, '街霸 6')
+  assert.equal(rbData.item.currentRev, 3)
+
+  const revs = await (
+    await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/zones/${sf6.id}/revisions`, {
+      headers: { Cookie: adminCookie },
+    })
+  ).json()
+  assert.equal(revs.items.length, 3)
+  assert.equal(revs.items[0].action, 'rollback')
+  assert.equal(revs.items[0].restored_from_rev, 1)
+
+  // Daily R2 NDJSON cold backup excludes secrets
+  const coldRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/cold-backup', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(coldRes.status, 200)
+  const coldData = await coldRes.json()
+  assert.ok(coldData.key.startsWith('backups/'))
+  const coldObj = await staging.get(coldData.key)
+  assert.ok(coldObj)
+  const coldText = await coldObj.text()
+  assert.ok(coldText.includes('"table":"zones"'))
+  assert.ok(!coldText.includes('scrypt-v1'))
+
+  // Optional Bitwarden-compatible TOTP 2FA: setup -> confirm -> login ticket -> recovery code -> anti-replay -> disable
+  const setupMfa = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/mfa/setup', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+    })
+  ).json()
+  assert.ok(setupMfa.secret && setupMfa.otpauthUri.startsWith('otpauth://totp/'))
+
+  const totpCode = generateTestTotp(setupMfa.secret)
+  const confirmMfa = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/mfa/confirm', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: totpCode }),
+  })
+  assert.equal(confirmMfa.status, 200)
+  const { recoveryCodes } = await confirmMfa.json()
+  assert.equal(recoveryCodes.length, 10)
+
+  // Fresh login now returns mfaRequired + mfaTicket
+  const mfaLoginRes = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+  })
+  assert.equal(mfaLoginRes.status, 200)
+  const mfaPrompt = await mfaLoginRes.json()
+  assert.equal(mfaPrompt.mfaRequired, true)
+  assert.ok(mfaPrompt.mfaTicket)
+
+  // Verify with recovery code #0 succeeds & burns it
+  const mfaVerify = await mf.dispatchFetch('http://127.0.0.1/api/auth/mfa-verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ ticket: mfaPrompt.mfaTicket, code: recoveryCodes[0] }),
+  })
+  assert.equal(mfaVerify.status, 200)
+  adminCookie = extractCookies(mfaVerify)
+
+  // Same recovery code CANNOT be reused on next login
+  const mfaLogin2 = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+      body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+    })
+  ).json()
+  const replayFail = await mf.dispatchFetch('http://127.0.0.1/api/auth/mfa-verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ ticket: mfaLogin2.mfaTicket, code: recoveryCodes[0] }),
+  })
+  assert.equal(replayFail.status, 401)
+
+  // Disable optional 2FA cleanly
+  const disableMfa = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/mfa/disable', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(disableMfa.status, 200)
+
+  // Hourly destructive circuit breaker: 4th zone archive in 1 hour -> 429 CIRCUIT_BREAKER_TRIGGERED
+  for (let i = 1; i <= 4; i++) {
+    const cz = await (
+      await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+        method: 'POST',
+        headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: `cb-zone-${i}`, nameZh: `熔断测试 ${i}` }),
+      })
+    ).json()
+    const arch = await mf.dispatchFetch(
+      `http://127.0.0.1/alicebyte-console/api/zones/${cz.item.id}`,
+      {
+        method: 'PATCH',
+        headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'archived' }),
+      }
+    )
+    if (i <= 3) assert.equal(arch.status, 200)
+    else {
+      assert.equal(arch.status, 429)
+      assert.equal((await arch.json()).code, 'CIRCUIT_BREAKER_TRIPPED')
+    }
+  }
+
+  // 1-click revoke-all immediately invalidates all sessions for the user
+  const revAll = await mf.dispatchFetch('http://127.0.0.1/api/auth/revoke-all', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(revAll.status, 200)
+  const afterRev = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/auth/session', { headers: { Cookie: adminCookie } })
+  ).json()
+  assert.equal(afterRev.user, null)
 })

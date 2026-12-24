@@ -15,10 +15,6 @@ export function CyberAmberGalleryApp({ locale }) {
         <footer className={`${styles.immersiveFoot} ${styles.galleryFoot}`}>
           <small>{copy.footerPrivacy}</small>
           <small className={styles.footRight}>
-            <a href="/feed.xml" target="_blank" rel="noopener noreferrer">
-              RSS
-            </a>
-            <span>·</span>
             <span>© 2026 AliceByte</span>
           </small>
         </footer>

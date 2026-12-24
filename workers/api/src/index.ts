@@ -1,12 +1,14 @@
 import { handleAmberRoutes, handleFeedbackRoute } from './amber'
-import { handleAmberRssFeed, handleAmberSharePage } from './amberPage'
+import { handleAmberRssFeed, handleAmberSharePage, handleZoneSharePage } from './amberPage'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
 import { handleClientErrorRoute, recordErrorLog } from './errorLog'
 import { HttpError, json } from './http'
+import { getSystemGen } from './mfa'
 import { handleNotificationRoutes } from './notifications'
 import { cleanupOrphansAndOldData, recomputeRollingScores } from './ranking'
 import type { ApiEnv } from './types'
+import { handlePublicZoneRoutes } from './zones'
 
 function escapeXml(str: string): string {
   return String(str || '')
@@ -78,7 +80,7 @@ export default {
       if (isConsole) {
         const subPath = pathname.slice(CONSOLE_PREFIX.length) || '/'
         if (subPath.startsWith('/api/')) {
-          response = await handleConsoleApi(request, env, subPath)
+          response = await handleConsoleApi(request, env, subPath, ctx)
         } else {
           if (!SAFE_METHODS.has(request.method)) {
             throw new HttpError(405, '方法不支持。', 'METHOD_NOT_ALLOWED')
@@ -88,12 +90,17 @@ export default {
           response = await env.ASSETS.fetch(new Request(assetUrl, request))
         }
       } else if (pathname.startsWith('/api/auth/')) {
-        response = await handleAuthRoutes(request, env, pathname)
+        response = await handleAuthRoutes(request, env, pathname, ctx)
+      } else if (pathname === '/api/zones' || pathname.startsWith('/api/zones/')) {
+        response = await handlePublicZoneRoutes(request, env, pathname, url, ctx)
       } else if (pathname.startsWith('/api/amber')) {
-        response = await handleAmberRoutes(request, env, pathname, url)
+        response = await handleAmberRoutes(request, env, pathname, url, ctx)
       } else if (/^\/g\/([a-zA-Z0-9_-]{8,32})$/.test(pathname) && SAFE_METHODS.has(request.method)) {
         const id = pathname.slice(3)
         response = await handleAmberSharePage(request, env, id, ctx)
+      } else if (/^\/z\/([a-z0-9-]{2,32})$/i.test(pathname) && SAFE_METHODS.has(request.method)) {
+        const slug = pathname.slice(3).toLowerCase()
+        response = await handleZoneSharePage(request, env, slug, ctx)
       } else if (
         (pathname === '/feed.xml' || pathname === '/api/feed.xml') &&
         SAFE_METHODS.has(request.method)
@@ -107,30 +114,55 @@ export default {
       ) {
         const cache =
           typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
-        const cacheKey = new Request(url.origin + '/sitemaps/ambers.xml', { method: 'GET' })
+        const [fGen, zGen] = await Promise.all([
+          getSystemGen(env, 'feed_gen'),
+          getSystemGen(env, 'zones_gen'),
+        ])
+        const cacheKey = new Request(
+          `${url.origin}/sitemaps/ambers.xml?fg=${fGen}&zg=${zGen}`,
+          { method: 'GET' }
+        )
         const cached = cache ? await cache.match(cacheKey) : undefined
         if (cached) {
           response = request.method === 'HEAD' ? new Response(null, cached) : cached
         } else {
           const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
           const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
-          const rows = await env.DB.prepare(
-            `SELECT id, title, caption, public_gif_key, public_poster_key, updated_at, approved_at
-               FROM ambers
-              WHERE status = 'approved' AND public_poster_key IS NOT NULL AND public_gif_key IS NOT NULL
-              ORDER BY approved_at DESC
-              LIMIT 1000`
-          ).all<{
-            id: string
-            title: string
-            caption: string
-            public_gif_key: string
-            public_poster_key: string
-            updated_at: number
-            approved_at: number
-          }>()
-          const urls = rows.results
-            .map((r) => {
+          const [rows, zoneRows] = await Promise.all([
+            env.DB.prepare(
+              `SELECT id, title, caption, public_gif_key, public_poster_key, updated_at, approved_at
+                 FROM ambers
+                WHERE status = 'approved' AND public_poster_key IS NOT NULL AND public_gif_key IS NOT NULL
+                ORDER BY approved_at DESC
+                LIMIT 1000`
+            ).all<{
+              id: string
+              title: string
+              caption: string
+              public_gif_key: string
+              public_poster_key: string
+              updated_at: number
+              approved_at: number
+            }>(),
+            env.DB.prepare(
+              `SELECT slug, name_zh, updated_at FROM zones WHERE status = 'active' ORDER BY sort_order ASC LIMIT 100`
+            ).all<{ slug: string; name_zh: string; updated_at: number }>(),
+          ])
+          const zoneUrls = zoneRows.results.map((z) => {
+            const lastmod = new Date((z.updated_at || 0) * 1000).toISOString()
+            const loc = `${siteOrigin}/z/${encodeURIComponent(z.slug)}`
+            return [
+              '  <url>',
+              `    <loc>${escapeXml(loc)}</loc>`,
+              `    <lastmod>${escapeXml(lastmod)}</lastmod>`,
+              '    <changefreq>daily</changefreq>',
+              '    <priority>0.7</priority>',
+              '  </url>',
+            ].join('\n')
+          })
+          const urls = [
+            ...zoneUrls,
+            ...rows.results.map((r) => {
               const lastmod = new Date((r.updated_at || r.approved_at || 0) * 1000).toISOString()
               const loc = `${siteOrigin}/g/${encodeURIComponent(r.id)}`
               const poster = `${mediaBase}/${r.public_poster_key}`
@@ -152,8 +184,8 @@ export default {
                 '    </image:image>',
                 '  </url>',
               ].join('\n')
-            })
-            .join('\n')
+            }),
+          ].join('\n')
           const xml = [
             '<?xml version="1.0" encoding="UTF-8"?>',
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
@@ -248,13 +280,16 @@ export default {
           }
         }
       } else if (
-        (pathname.startsWith('/api/media/amber/') || pathname.startsWith('/api/media/avatar/')) &&
+        (pathname.startsWith('/api/media/amber/') ||
+          pathname.startsWith('/api/media/avatar/') ||
+          pathname.startsWith('/api/media/zone/')) &&
         SAFE_METHODS.has(request.method)
       ) {
         const key = pathname.slice('/api/media/'.length)
         const isValidMedia =
           /^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key) ||
-          /^avatar\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key)
+          /^avatar\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key) ||
+          /^zone\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key)
         if (!isValidMedia) {
           response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
         } else {
