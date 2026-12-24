@@ -584,13 +584,39 @@ try {
   )
   await fits(gallery)
 
-  // Dedicated All Zones directory page (/products/cyber-amber/zones)
+  // Dedicated All Zones directory page (/products/cyber-amber/zones) with logged-in avatar + particle backdrop
+  await gallery.route('**/api/auth/session', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        user: {
+          id: 'u1',
+          publicUid: 1001,
+          displayName: 'weiser',
+          role: 'superadmin',
+          avatarUrl:
+            'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="%23566fe0"/></svg>',
+        },
+      }),
+    })
+  )
   await gallery.locator('.zone-masthead a[href="/products/cyber-amber/zones"]').click()
   await gallery.waitForURL('**/products/cyber-amber/zones')
   await gallery.waitForSelector('.zones-page-shell .zone-editorial-row')
+  await gallery.waitForSelector('.avatar-circle img')
   assert.equal(await gallery.evaluate(() => document.body.dataset.page), 'cyber-amber-zones')
   assert.equal(await gallery.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await gallery.locator('h1').textContent(), '全部专题')
+  assert.equal(await gallery.locator('.immersive-backdrop canvas').count(), 1)
+  const avatarBox = await gallery.locator('.avatar-circle img').boundingBox()
+  const headerBox = await gallery.locator('.masthead.immersive-head').boundingBox()
+  const crumbBox = await gallery.locator('.zones-page-shell .zone-crumb-row').boundingBox()
+  assert.ok(
+    avatarBox.width <= 32 && avatarBox.height <= 32,
+    'Avatar must be constrained inside 28px circle'
+  )
+  assert.ok(headerBox.height <= 96, 'Header must stay compact when logged in')
+  assert.ok(crumbBox.y >= headerBox.y + headerBox.height - 2, 'Breadcrumb must not collide with header')
   await fits(gallery)
   await gallery.close()
 

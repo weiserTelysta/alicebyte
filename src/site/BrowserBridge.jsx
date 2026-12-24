@@ -38,9 +38,17 @@ export function BrowserBridge() {
       const home = nextKey === 'home'
       const main = document.querySelector('main')
       let fromTransform = home ? 'scale(.988)' : 'translateY(10px)'
-      if (prevKey === 'cyberAmber' && nextKey === 'cyberAmberGallery') {
+      if (
+        (prevKey === 'cyberAmber' &&
+          (nextKey === 'cyberAmberGallery' || nextKey === 'cyberAmberZones')) ||
+        (prevKey === 'cyberAmberGallery' && nextKey === 'cyberAmberZones')
+      ) {
         fromTransform = 'translateX(16px)'
-      } else if (prevKey === 'cyberAmberGallery' && nextKey === 'cyberAmber') {
+      } else if (
+        ((prevKey === 'cyberAmberGallery' || prevKey === 'cyberAmberZones') &&
+          nextKey === 'cyberAmber') ||
+        (prevKey === 'cyberAmberZones' && nextKey === 'cyberAmberGallery')
+      ) {
         fromTransform = 'translateX(-16px)'
       }
       entrance.current = main?.animate?.(
@@ -71,8 +79,10 @@ export function BrowserBridge() {
           currentKey === 'cyberAmber'
             ? ['cyberAmberGallery']
             : currentKey === 'cyberAmberGallery'
-              ? ['cyberAmber']
-              : ['products', 'about']
+              ? ['cyberAmber', 'cyberAmberZones']
+              : currentKey === 'cyberAmberZones'
+                ? ['cyberAmberGallery']
+                : ['products', 'about']
         for (const key of targets) {
           const path = localizedPath(key, match.locale)
           if (location.pathname !== path) router.prefetch(path)

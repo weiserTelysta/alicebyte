@@ -8,6 +8,6 @@ export function ImmersiveBackdrop() {
   const pathname = normalizePathname(usePathname())
   const match = routeFromPathname(pathname)
   const key = match?.route.key
-  if (key !== 'cyberAmber' && key !== 'cyberAmberGallery') return null
+  if (key !== 'cyberAmber' && key !== 'cyberAmberGallery' && key !== 'cyberAmberZones') return null
   return <ParticleBackdrop className="immersive-backdrop" />
 }

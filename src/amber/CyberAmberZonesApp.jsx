@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cyberAmberCopy } from '../site/content'
 import { localizedPath } from '../site/routes'
@@ -21,7 +21,9 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [user, setUser] = useState(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const [accountSlot, setAccountSlot] = useState(null)
+  const menuWrapRef = useRef(null)
 
   const localizedZoneName = useCallback(
     (z) => (locale === 'en' ? z.nameEn || z.nameZh : locale === 'ja' ? z.nameJa || z.nameZh : z.nameZh),
@@ -49,6 +51,22 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
       })
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onDocClick = (e) => {
+      if (!menuWrapRef.current?.contains(e.target)) setMenuOpen(false)
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('click', onDocClick)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('click', onDocClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
 
   useEffect(() => {
     const t = setTimeout(() => setSearchQuery(searchInput.trim()), 220)
@@ -88,28 +106,64 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
     return zones.reduce((m, z) => Math.max(m, Number(z.heatScore) || 0), 1)
   }, [maxHeat, zones])
 
-  const topRightSlot = user ? (
+  const handleLogout = useCallback(async () => {
+    setMenuOpen(false)
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {})
+    setUser(null)
+  }, [])
+
+  const topRightSlot = (
     <div className="top-account-cluster">
-      <a
-        href={`/alicebyte-console/?tab=mine&lang=${locale}`}
-        className="account-trigger"
-        title={user.displayName}
-      >
-        <span className="account-avatar">
-          {user.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" crossOrigin="anonymous" />
-          ) : (
-            (user.displayName || 'A').slice(0, 1).toUpperCase()
-          )}
-        </span>
-        <span className="account-name">{user.displayName}</span>
-      </a>
-    </div>
-  ) : (
-    <div className="top-account-cluster">
-      <Link href={galleryHref} className="top-login-btn" prefetch={false}>
-        {copy.accountTrigger}
-      </Link>
+      <div ref={menuWrapRef} style={{ position: 'relative' }}>
+        {user ? (
+          <>
+            <button
+              type="button"
+              className="avatar-trigger"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <span className="avatar-circle">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.displayName} crossOrigin="anonymous" />
+                ) : (
+                  (user.displayName || 'A').slice(0, 1).toUpperCase()
+                )}
+              </span>
+              <span className="avatar-name">{user.displayName}</span>
+            </button>
+            {menuOpen && (
+              <div className="account-dropdown" role="menu">
+                <div className="account-dropdown-head">
+                  <strong>{user.displayName}</strong>
+                  <small>
+                    #{user.publicUid} · {ui.roles[user.role] || ui.roles.user}
+                  </small>
+                </div>
+                <a href={`/alicebyte-console/?tab=mine&lang=${locale}`} role="menuitem">
+                  <span>{ui.myAmbers}</span>
+                </a>
+                <a href={`/alicebyte-console/?tab=profile&lang=${locale}`} role="menuitem">
+                  <span>{ui.accountProfile}</span>
+                </a>
+                {(user.role === 'admin' || user.role === 'superadmin') && (
+                  <a href={`/alicebyte-console/?tab=pending&lang=${locale}`} role="menuitem">
+                    <span>{ui.consoleLink}</span>
+                  </a>
+                )}
+                <button type="button" role="menuitem" className="danger" onClick={handleLogout}>
+                  <span>{copy.logout}</span>
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <Link href={galleryHref} className="top-login-btn" prefetch={false}>
+            {copy.accountTrigger}
+          </Link>
+        )}
+      </div>
     </div>
   )
 
@@ -218,10 +272,11 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
                 <div className="zones-empty-note">{ui.zonesEmpty}</div>
               ) : (
                 <div className="zones-editorial-list">
-                  {zones.map((z) => {
+                  {zones.map((z, idx) => {
                     const name = localizedZoneName(z)
                     const tagline = localizedZoneTagline(z)
                     const cat = z.baseCategory ? catLabel(z.baseCategory) : ''
+                    const rankNum = z.heatRank || idx + 1
                     return (
                       <Link
                         key={z.id}
@@ -230,26 +285,25 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
                         style={z.accentHex ? { '--z-accent': z.accentHex } : undefined}
                         prefetch={false}
                       >
-                        <div className="zone-editorial-kicker">
-                          <span className="zone-editorial-kicker-left">
-                            <span className="zone-accent-dot" aria-hidden="true" />
-                            {z.heatRank ? (
-                              <span className="zone-rank-tag">{ui.zoneRankLabel(z.heatRank)}</span>
-                            ) : null}
+                        <span className={'zone-editorial-idx' + (rankNum <= 3 ? ' top' : '')}>
+                          {String(rankNum).padStart(2, '0')}
+                        </span>
+                        <div className="zone-editorial-body">
+                          <div className="zone-editorial-title-line">
+                            <strong className="zone-editorial-title">{name}</strong>
                             {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
-                            {cat && <span>{cat}</span>}
-                          </span>
-                          <span className="zone-editorial-count">{ui.zoneCount(z.amberCount || 0)}</span>
-                        </div>
-                        <strong className="zone-editorial-title">{name}</strong>
-                        {tagline && <p className="zone-editorial-tagline">{tagline}</p>}
-                        {Array.isArray(z.subTags) && z.subTags.length > 0 && (
-                          <div className="zone-editorial-tags">
-                            {z.subTags.slice(0, 5).map((st) => (
-                              <span key={st}>#{st}</span>
-                            ))}
+                            {cat && <span className="zone-editorial-cat">{cat}</span>}
                           </div>
-                        )}
+                          {tagline && <p className="zone-editorial-tagline">{tagline}</p>}
+                          {Array.isArray(z.subTags) && z.subTags.length > 0 && (
+                            <div className="zone-editorial-tags">
+                              {z.subTags.slice(0, 5).map((st) => (
+                                <span key={st}>#{st}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <span className="zone-editorial-count">{ui.zoneCount(z.amberCount || 0)}</span>
                       </Link>
                     )
                   })}
@@ -267,7 +321,10 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
                   {leaderboard.map((z, idx) => {
                     const rank = z.heatRank || idx + 1
                     const heatVal = Number(z.heatScore) || 0
-                    const pct = Math.max(8, Math.min(100, Math.round((heatVal / effectiveMaxHeat) * 100)))
+                    const pct = Math.max(
+                      12,
+                      Math.min(100, Math.round((heatVal / effectiveMaxHeat) * 100))
+                    )
                     return (
                       <li key={z.id}>
                         <Link

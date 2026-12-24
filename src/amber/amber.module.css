@@ -2925,7 +2925,7 @@
 .root :global(.zones-below-section) {
   margin-top: 28px;
   padding-top: 32px;
-  border-top: 1px solid color-mix(in srgb, var(--rule) 55%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--rule) 50%, transparent);
 }
 
 .root :global(.zones-page-shell) {
@@ -2933,29 +2933,36 @@
   gap: 18px;
 }
 
+.root :global(.zones-page-shell) :global(.community-head) h1 {
+  font-size: clamp(26px, 2.8vw, 36px);
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  color: var(--ink);
+}
+
 .root :global(.zones-editorial-split) {
   display: grid;
-  grid-template-columns: minmax(0, 1.58fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: clamp(28px, 4vw, 56px);
   align-items: start;
 }
 
 .root :global(.zones-editorial-page) {
-  padding-top: 6px;
+  padding-top: 8px;
 }
 
 .root :global(.zones-directory-col) {
   min-width: 0;
   display: grid;
-  gap: 14px;
+  gap: 8px;
 }
 
 .root :global(.zones-heat-col) {
   min-width: 0;
   display: grid;
-  gap: 14px;
-  padding-left: clamp(20px, 3vw, 40px);
-  border-left: 1px solid color-mix(in srgb, var(--rule) 48%, transparent);
+  gap: 8px;
+  padding-left: clamp(24px, 3.2vw, 44px);
+  border-left: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
 }
 
 .root :global(.zones-col-head) {
@@ -2963,16 +2970,16 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 52%, transparent);
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 48%, transparent);
 }
 
 .root :global(.zones-col-head) h2 {
   margin: 0;
+  font-family: var(--sans);
   font-size: 13px;
-  font-weight: 560;
+  font-weight: 540;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -2990,7 +2997,7 @@
   font-family: var(--mono);
   font-size: 11.5px;
   color: var(--muted);
-  opacity: 0.78;
+  opacity: 0.72;
 }
 
 .root :global(.zones-editorial-list) {
@@ -3001,29 +3008,37 @@
   --z-accent: var(--accent);
   position: relative;
   display: grid;
-  gap: 6px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0 14px;
   width: 100%;
-  padding: 18px 0 20px;
+  padding: 18px 8px 20px;
+  margin: 0 -8px;
+  border-radius: 10px;
   text-align: left;
   background: transparent;
   border: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 38%, transparent);
   cursor: pointer;
   min-width: 0;
-  transition: border-color 0.24s ease;
+  transition: background-color 0.2s ease;
+}
+
+.root :global(.zone-editorial-row):hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 
 .root :global(.zone-editorial-row)::after {
   content: '';
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 8px;
+  right: 8px;
   bottom: -1px;
   height: 1px;
   background: var(--z-accent);
   transform: scaleX(0);
   transform-origin: left center;
-  opacity: 0.85;
+  opacity: 0.82;
   transition: transform 0.34s var(--curve);
 }
 
@@ -3031,22 +3046,53 @@
   transform: scaleX(1);
 }
 
-.root :global(.zone-editorial-kicker) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.root :global(.zone-editorial-idx) {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+  opacity: 0.56;
+  padding-top: 4px;
 }
 
-.root :global(.zone-editorial-kicker-left) {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+.root :global(.zone-editorial-idx.top) {
+  color: var(--z-accent);
+  opacity: 0.92;
+}
+
+.root :global(.zone-editorial-body) {
   min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.root :global(.zone-editorial-title-line) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.root :global(.zone-editorial-title) {
+  font-family: var(--display);
+  font-size: clamp(23px, 2.3vw, 29px);
+  font-weight: 400;
+  line-height: 1.24;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  transition: color 0.2s ease;
+  word-break: break-word;
+}
+
+.root :global(.zone-editorial-row):hover :global(.zone-editorial-title) {
+  color: var(--z-accent);
+}
+
+.root :global(.zone-editorial-cat) {
+  font-size: 11.5px;
+  color: var(--muted);
+  opacity: 0.78;
 }
 
 .root :global(.zone-accent-dot) {
@@ -3064,39 +3110,28 @@
 }
 
 .root :global(.zone-pin-word) {
+  font-family: var(--mono);
   font-size: 10.5px;
-  padding: 0 6px;
+  padding: 1px 7px;
   border-radius: 999px;
   color: var(--z-accent, var(--accent));
   background: color-mix(in srgb, var(--z-accent, var(--accent)) 12%, transparent);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .root :global(.zone-editorial-count) {
   flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-}
-
-.root :global(.zone-editorial-title) {
-  font-family: var(--serif);
-  font-size: clamp(24px, 2.5vw, 31px);
-  font-weight: 500;
-  line-height: 1.22;
-  letter-spacing: -0.015em;
-  color: var(--ink);
-  transition: color 0.2s ease;
-  word-break: break-word;
-}
-
-.root :global(.zone-editorial-row):hover :global(.zone-editorial-title) {
-  color: var(--z-accent);
+  opacity: 0.82;
 }
 
 .root :global(.zone-editorial-tagline) {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.58;
   color: var(--muted);
   max-width: 44em;
 }
@@ -3104,12 +3139,12 @@
 .root :global(.zone-editorial-tags) {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 4px 12px;
   padding-top: 2px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--muted);
-  opacity: 0.78;
+  opacity: 0.72;
 }
 
 .root :global(.zones-heat-list) {
@@ -3122,15 +3157,22 @@
 .root :global(.zone-heat-row) {
   --z-accent: var(--accent);
   display: grid;
-  gap: 8px;
+  gap: 9px;
   width: 100%;
-  padding: 13px 0;
+  padding: 14px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
   text-align: left;
   background: transparent;
   border: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 34%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 30%, transparent);
   cursor: pointer;
   min-width: 0;
+  transition: background-color 0.18s ease;
+}
+
+.root :global(.zone-heat-row):hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 
 .root :global(.zone-heat-top) {
@@ -3144,23 +3186,25 @@
   flex: none;
   width: 24px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  opacity: 0.68;
+  opacity: 0.58;
 }
 
 .root :global(.zone-heat-rank.top) {
   color: var(--z-accent);
   opacity: 1;
-  font-weight: 600;
+  font-weight: 560;
 }
 
 .root :global(.zone-heat-name) {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 15px;
-  font-weight: 500;
+  font-family: var(--display);
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.015em;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -3175,16 +3219,16 @@
 .root :global(.zone-heat-val) {
   flex: none;
   font-family: var(--mono);
-  font-size: 12.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
 .root :global(.zone-heat-track) {
-  height: 2px;
+  height: 1.5px;
   width: 100%;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--rule) 42%, transparent);
+  background: color-mix(in srgb, var(--rule) 36%, transparent);
   overflow: hidden;
 }
 
@@ -3192,8 +3236,12 @@
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: var(--z-accent);
-  opacity: 0.72;
+  background: linear-gradient(
+    90deg,
+    var(--z-accent),
+    color-mix(in srgb, var(--z-accent) 45%, transparent)
+  );
+  opacity: 0.78;
   transition: opacity 0.2s ease;
 }
 
@@ -3207,35 +3255,28 @@
   color: var(--muted);
 }
 
-/* Open, zero-glass-box Magazine Masthead Zone Header */
+/* Open, zero-glass-box Magazine Masthead Zone Header (zero clipped backdrop rectangle) */
 .root :global(.zone-open-head) {
   --z-accent: var(--zone-accent, var(--accent));
-  position: relative;
   display: grid;
-  gap: 8px;
-  padding: 6px 0 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--rule) 46%, transparent);
+  gap: 10px;
+  padding: 0 0 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
 }
 
-.root :global(.zone-masthead)::before {
-  content: '';
-  position: absolute;
-  inset: -24px -32px 0;
-  background: radial-gradient(
-    52% 110% at 14% 20%,
-    color-mix(in srgb, var(--z-accent) 13%, transparent),
-    transparent 70%
-  );
-  pointer-events: none;
-  z-index: -1;
+.root :global(.zone-masthead-bar) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 
 .root :global(.zone-masthead-kicker) {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 6px;
+  gap: 7px;
   font-family: var(--mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -3243,15 +3284,16 @@
 }
 
 .root :global(.zone-masthead-row) {
-  align-items: flex-end;
+  align-items: center;
+  flex-wrap: nowrap;
 }
 
 .root :global(.zone-masthead-title) {
-  font-family: var(--serif);
-  font-size: clamp(32px, 4.4vw, 48px) !important;
-  font-weight: 500;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  font-family: var(--display);
+  font-size: clamp(30px, 3.6vw, 44px) !important;
+  font-weight: 400;
+  line-height: 1.14;
+  letter-spacing: 0.02em;
   color: var(--ink);
 }
 
@@ -3296,21 +3338,27 @@
   display: grid;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .root :global(.zone-inline-note) {
   margin: 0;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.6;
   color: var(--muted);
   max-width: 44em;
 }
 
 .root :global(.zone-head-tools) {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.root :global(.zone-head-tools) :global(.gallery-search-box) {
+  width: 224px;
 }
 
 .root :global(.zone-submit-pill) {
@@ -3318,10 +3366,10 @@
   align-items: center;
   justify-content: center;
   height: 36px;
-  padding: 0 15px;
+  padding: 0 16px;
   border-radius: 999px;
   font-size: 13px;
-  font-weight: 530;
+  font-weight: 520;
   white-space: nowrap;
   color: var(--on-accent);
   background: var(--z-accent);
@@ -3342,7 +3390,19 @@
     padding-left: 0;
     border-left: none;
     padding-top: 20px;
-    border-top: 1px solid color-mix(in srgb, var(--rule) 45%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--rule) 42%, transparent);
+  }
+  .root :global(.zone-masthead-row) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .root :global(.zone-head-tools) {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .root :global(.zone-head-tools) :global(.gallery-search-box) {
+    flex: 1 1 200px;
+    width: auto;
   }
 }
 

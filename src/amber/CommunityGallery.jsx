@@ -1401,48 +1401,50 @@ export function CommunityGallery({
           className="zone-open-head zone-masthead"
           style={activeZone.accentHex ? { '--zone-accent': activeZone.accentHex } : undefined}
         >
-          <div className="zone-crumb-row">
-            <button type="button" className="zone-crumb-link" onClick={() => exitZone('')}>
-              {ui.zoneAllCrumb}
-            </button>
-            <span className="zone-crumb-sep" aria-hidden="true">
-              /
-            </span>
-            <Link href={zonesHref} className="zone-crumb-link" prefetch={false}>
-              {ui.zonesAllLink}
-            </Link>
-            {activeZone.baseCategory &&
-              (() => {
-                const catInfo = copy.tags.find((c) => c.id === activeZone.baseCategory)
-                return catInfo ? (
-                  <>
-                    <span className="zone-crumb-sep" aria-hidden="true">
-                      /
-                    </span>
-                    <button
-                      type="button"
-                      className="zone-linked-cat"
-                      onClick={() => exitZone(activeZone.baseCategory)}
-                    >
-                      {catInfo.label}
-                    </button>
-                  </>
-                ) : null
-              })()}
-          </div>
-          <div className="zone-masthead-kicker">
-            <span className="zone-accent-dot" aria-hidden="true" />
-            {activeZone.heatRank ? (
-              <span className="zone-rank-tag">{ui.zoneRankLabel(activeZone.heatRank)}</span>
-            ) : null}
-            {activeZone.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
-            <span>
-              {ui.zoneHeatLabel(activeZone.heatDisplay ?? Math.round(activeZone.heatScore || 0))}
-            </span>
-            <span className="zone-crumb-sep" aria-hidden="true">
-              ·
-            </span>
-            <span>{ui.zoneCount(activeZone.amberCount || total || 0)}</span>
+          <div className="zone-masthead-bar">
+            <div className="zone-crumb-row">
+              <button type="button" className="zone-crumb-link" onClick={() => exitZone('')}>
+                {ui.zoneAllCrumb}
+              </button>
+              <span className="zone-crumb-sep" aria-hidden="true">
+                /
+              </span>
+              <Link href={zonesHref} className="zone-crumb-link" prefetch={false}>
+                {ui.zonesAllLink}
+              </Link>
+              {activeZone.baseCategory &&
+                (() => {
+                  const catInfo = copy.tags.find((c) => c.id === activeZone.baseCategory)
+                  return catInfo ? (
+                    <>
+                      <span className="zone-crumb-sep" aria-hidden="true">
+                        /
+                      </span>
+                      <button
+                        type="button"
+                        className="zone-linked-cat"
+                        onClick={() => exitZone(activeZone.baseCategory)}
+                      >
+                        {catInfo.label}
+                      </button>
+                    </>
+                  ) : null
+                })()}
+            </div>
+            <div className="zone-masthead-kicker">
+              <span className="zone-accent-dot" aria-hidden="true" />
+              {activeZone.heatRank ? (
+                <span className="zone-rank-tag">{ui.zoneRankLabel(activeZone.heatRank)}</span>
+              ) : null}
+              {activeZone.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
+              <span>
+                {ui.zoneHeatLabel(activeZone.heatDisplay ?? Math.round(activeZone.heatScore || 0))}
+              </span>
+              <span className="zone-crumb-sep" aria-hidden="true">
+                ·
+              </span>
+              <span>{ui.zoneCount(activeZone.amberCount || total || 0)}</span>
+            </div>
           </div>
           <div className="community-head zone-masthead-row">
             <div className="zone-title-stack">
@@ -2050,10 +2052,11 @@ export function CommunityGallery({
                     </Link>
                   </div>
                   <div className="zones-editorial-list">
-                    {directoryZones.map((z) => {
+                    {directoryZones.map((z, idx) => {
                       const name = localizedZoneName(z)
                       const tagline = localizedZoneTagline(z)
                       const cat = z.baseCategory ? catLabelOf(z.baseCategory) : ''
+                      const rankNum = z.heatRank || idx + 1
                       return (
                         <button
                           key={z.id}
@@ -2065,28 +2068,25 @@ export function CommunityGallery({
                             window.scrollTo({ top: 0, behavior: 'smooth' })
                           }}
                         >
-                          <div className="zone-editorial-kicker">
-                            <span className="zone-editorial-kicker-left">
-                              <span className="zone-accent-dot" aria-hidden="true" />
+                          <span className={'zone-editorial-idx' + (rankNum <= 3 ? ' top' : '')}>
+                            {String(rankNum).padStart(2, '0')}
+                          </span>
+                          <div className="zone-editorial-body">
+                            <div className="zone-editorial-title-line">
+                              <strong className="zone-editorial-title">{name}</strong>
                               {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
-                              {cat && <span>{cat}</span>}
-                              {!cat && z.heatRank ? (
-                                <span className="zone-rank-tag">{ui.zoneRankLabel(z.heatRank)}</span>
-                              ) : null}
-                            </span>
-                            <span className="zone-editorial-count">
-                              {ui.zoneCount(z.amberCount || 0)}
-                            </span>
-                          </div>
-                          <strong className="zone-editorial-title">{name}</strong>
-                          {tagline && <p className="zone-editorial-tagline">{tagline}</p>}
-                          {Array.isArray(z.subTags) && z.subTags.length > 0 && (
-                            <div className="zone-editorial-tags">
-                              {z.subTags.slice(0, 4).map((st) => (
-                                <span key={st}>#{st}</span>
-                              ))}
+                              {cat && <span className="zone-editorial-cat">{cat}</span>}
                             </div>
-                          )}
+                            {tagline && <p className="zone-editorial-tagline">{tagline}</p>}
+                            {Array.isArray(z.subTags) && z.subTags.length > 0 && (
+                              <div className="zone-editorial-tags">
+                                {z.subTags.slice(0, 4).map((st) => (
+                                  <span key={st}>#{st}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <span className="zone-editorial-count">{ui.zoneCount(z.amberCount || 0)}</span>
                         </button>
                       )
                     })}
