@@ -193,6 +193,9 @@ export async function handleAmberRoutes(
 
     const whereParts = ["a.status = 'approved'"]
     const whereBinds: Array<string | number> = []
+    if (sort === 'featured') {
+      whereParts.push('a.boost_factor >= 1.5')
+    }
     if (minApprovedAt > 0) {
       whereBinds.push(minApprovedAt)
       whereParts.push(`a.approved_at >= ?${whereBinds.length}`)
@@ -276,24 +279,29 @@ export async function handleAmberRoutes(
     const session = await getAuthenticatedSession(request, env)
     const voter = getOrCreateVoterId(request)
 
+    // Precompute voter hashes & impTokens in memory, then fetch liked state in 1 batched D1 query (eliminates N+1)
+    const hashes = await Promise.all(
+      rows.map((row) =>
+        computeVoterHash(request, env, row.id, voter.id, session?.user.id ?? null)
+      )
+    )
+    const likedAmberIds = new Set<string>()
+    if (hashes.length > 0) {
+      const ph = hashes.map((_, i) => `?${i + 1}`).join(', ')
+      const likedRes = await env.DB.prepare(
+        `SELECT amber_id FROM amber_likes WHERE voter_hash IN (${ph})`
+      )
+        .bind(...hashes)
+        .all<{ amber_id: string }>()
+      for (const r of likedRes.results) likedAmberIds.add(r.amber_id)
+    }
+
     const items = await Promise.all(
       rows.map(async (row, idx) => {
         const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
         const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
         card.impToken = await signImpToken(env, row.id, offset + idx, now)
-        const vHash = await computeVoterHash(
-          request,
-          env,
-          row.id,
-          voter.id,
-          session?.user.id ?? null
-        )
-        const likedRow = await env.DB.prepare(
-          'SELECT 1 AS hit FROM amber_likes WHERE amber_id = ?1 AND voter_hash = ?2'
-        )
-          .bind(row.id, vHash)
-          .first<{ hit: number }>()
-        card.liked = Boolean(likedRow)
+        card.liked = likedAmberIds.has(row.id)
         return card
       })
     )
@@ -348,7 +356,9 @@ export async function handleAmberRoutes(
         )
           .bind(limit)
           .all<{ tag: string; count: number; likes: number }>()
-    return json({ items: rows.results })
+    const res = json({ items: rows.results })
+    res.headers.set('Cache-Control', 'public, max-age=60')
+    return res
   }
 
   // 1b. GET /api/amber/:id (Single approved amber for shareable ?amber=<id> deep-link modal)
@@ -392,30 +402,39 @@ export async function handleAmberRoutes(
     const voter = getOrCreateVoterId(request)
     const visitorKey = `${clientIp(request)}:${voter.id}`
 
+    const verifiedList: Array<{ amberId: string; dedupeHash: string; weight: number }> = []
     for (const token of rawList) {
       const verified = await verifyImpToken(env, String(token), now)
       if (!verified) continue
       const dedupeHash = await hmacHex(env.IMP_PEPPER, `${dayBucket}:${verified.amberId}:${visitorKey}`)
       const weight = Number((1 / Math.log2(verified.rank + 2)).toFixed(4))
+      verifiedList.push({ amberId: verified.amberId, dedupeHash, weight })
+    }
+    if (!verifiedList.length) return new Response(null, { status: 204 })
 
-      const inserted = await env.DB.prepare(
-        `INSERT OR IGNORE INTO amber_impressions(amber_id, dedupe_hash, weight, day_bucket, created_at)
-         VALUES(?1, ?2, ?3, ?4, ?5) RETURNING amber_id`
+    // Batched impression insert + conditional update (avoids serial D1 write locks)
+    const insertResults = await env.DB.batch<{ amber_id: string }>(
+      verifiedList.map((v) =>
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO amber_impressions(amber_id, dedupe_hash, weight, day_bucket, created_at)
+           VALUES(?1, ?2, ?3, ?4, ?5) RETURNING amber_id`
+        ).bind(v.amberId, v.dedupeHash, v.weight, dayBucket, now)
       )
-        .bind(verified.amberId, dedupeHash, weight, dayBucket, now)
-        .first<{ amber_id: string }>()
-
-      if (inserted) {
-        await env.DB.prepare(
-          `UPDATE ambers
-              SET raw_impressions = raw_impressions + 1,
-                  weighted_impressions = weighted_impressions + ?1
-            WHERE id = ?2 AND status = 'approved'`
+    )
+    const updates: D1PreparedStatement[] = []
+    for (let i = 0; i < verifiedList.length; i++) {
+      if (insertResults[i]?.results?.length) {
+        updates.push(
+          env.DB.prepare(
+            `UPDATE ambers
+                SET raw_impressions = raw_impressions + 1,
+                    weighted_impressions = weighted_impressions + ?1
+              WHERE id = ?2 AND status = 'approved'`
+          ).bind(verifiedList[i].weight, verifiedList[i].amberId)
         )
-          .bind(weight, verified.amberId)
-          .run()
       }
     }
+    if (updates.length) await env.DB.batch(updates)
     return new Response(null, { status: 204 })
   }
 
@@ -1483,11 +1502,27 @@ export async function handleFeedbackRoute(request: Request, env: ApiEnv): Promis
 
   let diagnosticsJson = '{}'
   if (body.diagnostics && typeof body.diagnostics === 'object') {
-    const safeDiag: Record<string, string | boolean> = {}
-    for (const key of ['ua', 'lang', 'crossOriginIsolated', 'bridge', 'viewport']) {
-      const val = (body.diagnostics as Record<string, unknown>)[key]
-      if (typeof val === 'boolean') safeDiag[key] = val
+    const safeDiag: Record<string, unknown> = {}
+    const diagObj = body.diagnostics as Record<string, unknown>
+    for (const key of [
+      'ua',
+      'lang',
+      'crossOriginIsolated',
+      'sharedArrayBuffer',
+      'bridge',
+      'viewport',
+      'cores',
+      'memoryGB',
+    ]) {
+      const val = diagObj[key]
+      if (typeof val === 'boolean' || typeof val === 'number') safeDiag[key] = val
       else if (typeof val === 'string') safeDiag[key] = val.slice(0, 180)
+    }
+    if (Array.isArray(diagObj.recentErrors)) {
+      safeDiag.recentErrors = diagObj.recentErrors
+        .slice(0, 5)
+        .map((e) => String(e ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 220))
+        .filter(Boolean)
     }
     diagnosticsJson = JSON.stringify(safeDiag)
   }

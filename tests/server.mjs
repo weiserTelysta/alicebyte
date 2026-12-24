@@ -60,7 +60,7 @@ export async function startStaticServer() {
       response.end('{"items":[],"unreadCount":0}')
       return
     }
-    if (pathname === '/api/amber/impressions') {
+    if (pathname === '/api/amber/impressions' || pathname === '/api/client-error') {
       response.writeHead(204)
       response.end()
       return

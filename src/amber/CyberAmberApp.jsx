@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { reportClientError, setBridgeDiag } from '../shared/clientDiagnostics'
 import { cyberAmberCopy } from '../site/content'
 import { CommunityGallery } from './CommunityGallery'
 import { OutputDock } from './OutputDock'
@@ -71,6 +72,7 @@ export function CyberAmberApp({ locale }) {
 
   const checkBridge = useCallback(async () => {
     const status = await pingBridge(1100)
+    setBridgeDiag(status)
     setBridge({ checked: true, ...status })
     return status
   }, [])
@@ -326,7 +328,19 @@ export function CyberAmberApp({ locale }) {
       })
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        setErrorText(err?.message || '切片或转码失败，请重试。')
+        const msg = err?.message || '切片或转码失败，请重试。'
+        setErrorText(msg)
+        reportClientError({
+          source: /ffmpeg|wasm|编码|encode|memory/i.test(msg) ? 'encode' : 'slice',
+          code: err?.code || 'PIPELINE_FAILED',
+          message: msg,
+          stack: err?.stack || '',
+          context: {
+            bvid: parsed?.bvid || '',
+            preset: chosenPreset?.id || '',
+            stage: stageText || '',
+          },
+        })
       }
     } finally {
       setBusy(false)

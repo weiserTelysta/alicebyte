@@ -2,6 +2,7 @@ import { handleAmberRoutes, handleFeedbackRoute } from './amber'
 import { handleAmberSharePage } from './amberPage'
 import { handleAuthRoutes } from './auth'
 import { handleConsoleApi } from './consoleAdmin'
+import { handleClientErrorRoute, recordErrorLog } from './errorLog'
 import { HttpError, json } from './http'
 import { handleNotificationRoutes } from './notifications'
 import { cleanupOrphansAndOldData, recomputeRollingScores } from './ranking'
@@ -161,6 +162,8 @@ export default {
         }
       } else if (pathname === '/api/feedback') {
         response = await handleFeedbackRoute(request, env)
+      } else if (pathname === '/api/client-error') {
+        response = await handleClientErrorRoute(request, env)
       } else if (pathname === '/api/health') {
         response = json({ ok: true, service: 'alicebyte-api' })
       } else if (
@@ -303,11 +306,36 @@ export default {
       }
     } catch (err) {
       if (err instanceof HttpError) {
+        if (err.status >= 500) {
+          const p = recordErrorLog(env, {
+            source: 'api',
+            code: err.code,
+            route: pathname,
+            method: request.method,
+            statusCode: err.status,
+            message: err.message,
+          })
+          if (ctx?.waitUntil) ctx.waitUntil(p)
+          else await p
+        }
         const body: Record<string, unknown> = { error: err.message, code: err.code }
         if (err.field) body.field = err.field
         response = json(body, err.status)
       } else {
-        console.error(JSON.stringify({ event: 'alicebyte_api_error', msg: String(err) }))
+        const errMsg = err instanceof Error ? err.message : String(err)
+        const errStack = err instanceof Error ? err.stack || '' : ''
+        console.error(JSON.stringify({ event: 'alicebyte_api_error', msg: errMsg }))
+        const p = recordErrorLog(env, {
+          source: 'api',
+          code: 'INTERNAL_ERROR',
+          route: pathname,
+          method: request.method,
+          statusCode: 503,
+          message: errMsg,
+          stack: errStack,
+        })
+        if (ctx?.waitUntil) ctx.waitUntil(p)
+        else await p
         response = json({ error: '服务暂时不可用。', code: 'INTERNAL_ERROR' }, 503)
       }
     }

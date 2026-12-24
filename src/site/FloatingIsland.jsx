@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { collectDiagnostics, installGlobalErrorCapture } from '../shared/clientDiagnostics'
 import { commonCopy } from './content'
 import { normalizePathname, routeFromPathname } from './routes'
 
@@ -19,6 +20,10 @@ export function FloatingIsland({ locale }) {
   const [contact, setContact] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+
+  useEffect(() => {
+    installGlobalErrorCapture()
+  }, [])
 
   useEffect(() => {
     if (isHome) return
@@ -61,12 +66,7 @@ export function FloatingIsland({ locale }) {
           detail: detail.trim(),
           contact: contact.trim(),
           pagePath: pathname,
-          diagnostics: {
-            ua: (navigator.userAgent || '').slice(0, 160),
-            lang: navigator.language || locale,
-            crossOriginIsolated: Boolean(window.crossOriginIsolated),
-            viewport: `${innerWidth}x${innerHeight}`,
-          },
+          diagnostics: collectDiagnostics(locale),
         }),
       })
       const data = await res.json().catch(() => ({}))

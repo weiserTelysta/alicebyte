@@ -849,10 +849,13 @@ a {
   height: 18px;
   transition: transform 0.4s var(--curve);
 }
-.button:active,
-button:active:not(.tile):not(.language-trigger) {
+.button:active {
   scale: 0.98;
   box-shadow: inset 0 2px 4px #070d241c;
+  transition-duration: 0.08s;
+}
+button:active:not(.tile):not(.language-trigger):not(.button) {
+  scale: 0.985;
   transition-duration: 0.08s;
 }
 button,

@@ -105,6 +105,7 @@ before(async () => {
   const sql6 = await readFile('migrations/0006_amber_comments.sql', 'utf8')
   const sql7 = await readFile('migrations/0007_full_bili_categories.sql', 'utf8')
   const sql8 = await readFile('migrations/0008_threads_tags_notifications.sql', 'utf8')
+  const sql9 = await readFile('migrations/0009_error_logs.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -113,6 +114,7 @@ before(async () => {
   await db.exec(stripComments(sql6))
   await db.exec(stripComments(sql7))
   await db.exec(stripComments(sql8))
+  await db.exec(stripComments(sql9))
 })
 
 after(async () => {
@@ -197,10 +199,29 @@ test('Auth: duplicate displayNames allowed, reserved names blocked, unique UIDs,
   const modCookie = extractCookies(modLogin)
   assert.equal((await modLogin.json()).user.role, 'admin')
 
-  const modOverview = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/overview', {
+  // Admin (moderator) CAN view moderation queue & users (with masked emails), CANNOT access superadmin overview/logs/backup/indexnow/promote
+  const modPending = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/pending', {
     headers: { Cookie: modCookie },
   })
-  assert.equal(modOverview.status, 200)
+  assert.equal(modPending.status, 200)
+
+  const modUsers = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/users', {
+      headers: { Cookie: modCookie },
+    })
+  ).json()
+  assert.ok(modUsers.items.every((u) => u.email.includes('***@')))
+
+  const modOverviewForbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/overview', {
+    headers: { Cookie: modCookie },
+  })
+  assert.equal(modOverviewForbidden.status, 403)
+
+  const modIndexNowForbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/indexnow-sync', {
+    method: 'POST',
+    headers: { Cookie: modCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(modIndexNowForbidden.status, 403)
 
   const modBackupForbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/backup', {
     headers: { Cookie: modCookie },
@@ -376,6 +397,23 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=hot&period=7d&category=pet')
   ).json()
   assert.equal(feedOtherCat.items.length, 0)
+
+  // Featured tab MUST only return ambers explicitly marked as featured (boost_factor >= 1.5) by admin/superadmin
+  const featuredBefore = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=featured')
+  ).json()
+  assert.equal(featuredBefore.items.length, 0)
+
+  await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/ambers/${amberId}/boost`, {
+    method: 'PATCH',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boostFactor: 2 }),
+  })
+  const featuredAfter = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=featured')
+  ).json()
+  assert.equal(featuredAfter.items.length, 1)
+  assert.equal(featuredAfter.items[0].id, amberId)
 
   // Frictionless guest like toggle ON, then deduped impression ingestion
   const likeRes = await mf.dispatchFetch(`http://127.0.0.1/api/amber/${amberId}/like`, {
@@ -664,6 +702,33 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     }
   )
   assert.equal(bugResolve.status, 200)
+
+  // Client error auto-log + superadmin-only /alicebyte-console/api/logs
+  const cerrRes = await mf.dispatchFetch('http://127.0.0.1/api/client-error', {
+    method: 'POST',
+    headers: { Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: 'slice',
+      code: 'SIDX_PARSE_ERR',
+      route: '/products/cyber-amber',
+      message: 'Failed to parse sidx box on test clip',
+      context: { bvid: 'BV1xx411c7mD', bridge: 'extension v1.0.3' },
+    }),
+  })
+  assert.equal(cerrRes.status, 204)
+
+  const logsRes = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/logs?source=slice', {
+      headers: { Cookie: adminCookie },
+    })
+  ).json()
+  assert.equal(logsRes.items.length, 1)
+  assert.equal(logsRes.items[0].code, 'SIDX_PARSE_ERR')
+
+  const logsForbidden = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/logs', {
+    headers: { Cookie: userCookie },
+  })
+  assert.equal(logsForbidden.status, 403)
 
   // Superadmin upload MUST ALSO enter pending queue (universal moderation)
   const superFd = new FormData()

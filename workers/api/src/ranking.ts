@@ -95,6 +95,7 @@ export async function cleanupOrphansAndOldData(env: ApiEnv, now = nowSeconds()):
     env.DB.prepare('DELETE FROM email_codes WHERE expires_at <= ?1').bind(now - 3600),
     env.DB.prepare('DELETE FROM sessions WHERE absolute_expires_at <= ?1').bind(now),
     env.DB.prepare('DELETE FROM used_session_refreshes WHERE used_at <= ?1').bind(now - 86400),
+    env.DB.prepare('DELETE FROM error_logs WHERE created_at <= ?1').bind(now - 30 * 86400),
   ])
 
   const activePending = await env.DB.prepare(

@@ -35,6 +35,13 @@ async function purgeCdnUrls(env: ApiEnv, keys: Array<string | null>) {
   }).catch(() => {})
 }
 
+function maskEmail(email: string): string {
+  const [local, domain] = String(email || '').split('@')
+  if (!domain) return '***'
+  const head = local.slice(0, Math.min(2, local.length))
+  return `${head}***@${domain}`
+}
+
 export async function handleConsoleApi(
   request: Request,
   env: ApiEnv,
@@ -43,15 +50,21 @@ export async function handleConsoleApi(
   const admin = await requireStaff(request, env)
   const actorIsSuper = isSuperAdmin(admin, env)
 
-  // 1. Overview stats & recent audit log
+  // 1. Overview stats & recent audit log (superadmin only — matches UI super-only boundary)
   if (subPath === '/api/overview' && request.method === 'GET') {
-    const [pendingCnt, approvedCnt, openReportsCnt, openBugsCnt, userCnt, recentAudit] =
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可查看系统概览与审计日志。', 'SUPERADMIN_REQUIRED')
+    }
+    const [pendingCnt, approvedCnt, openReportsCnt, openBugsCnt, userCnt, errorLogCnt, recentAudit] =
       await Promise.all([
         env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'pending'").first<{ n: number }>(),
         env.DB.prepare("SELECT count(*) AS n FROM ambers WHERE status = 'approved'").first<{ n: number }>(),
         env.DB.prepare("SELECT count(*) AS n FROM amber_reports WHERE status = 'open'").first<{ n: number }>(),
         env.DB.prepare("SELECT count(*) AS n FROM bug_reports WHERE status = 'open'").first<{ n: number }>(),
         env.DB.prepare("SELECT count(*) AS n FROM users WHERE status = 'active'").first<{ n: number }>(),
+        env.DB.prepare('SELECT count(*) AS n FROM error_logs WHERE created_at >= ?1')
+          .bind(nowSeconds() - 7 * 86400)
+          .first<{ n: number }>(),
         env.DB.prepare('SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_events ORDER BY created_at DESC LIMIT 30').all(),
       ])
     return json({
@@ -61,6 +74,7 @@ export async function handleConsoleApi(
         openReports: openReportsCnt?.n ?? 0,
         openBugs: openBugsCnt?.n ?? 0,
         activeUsers: userCnt?.n ?? 0,
+        recentErrors7d: errorLogCnt?.n ?? 0,
       },
       audit: recentAudit.results,
     })
@@ -105,8 +119,7 @@ export async function handleConsoleApi(
   const approveMatch = /^\/api\/ambers\/([a-zA-Z0-9_-]{8,32})\/approve$/.exec(subPath)
   if (approveMatch && request.method === 'POST') {
     const amberId = approveMatch[1]
-    const body = await readJson(request)
-    const promoteTrusted = body.promoteTrusted === true
+    await readJson(request).catch(() => ({}))
 
     const row = await env.DB.prepare(
       `SELECT id, author_id, title, storage_rev, staging_gif_key, staging_poster_key, status
@@ -161,29 +174,21 @@ export async function handleConsoleApi(
       now,
     })
 
-    const stmts: D1PreparedStatement[] = [
-      env.DB.prepare(
-        `UPDATE ambers
-            SET status = 'approved', approved_at = ?1, updated_at = ?1, reviewed_by = ?2,
-                public_gif_key = ?3, public_poster_key = ?4,
-                staging_gif_key = NULL, staging_poster_key = NULL,
-                hot_score = ?5
-          WHERE id = ?6`
-      ).bind(now, admin.id, pubGifKey, pubPosterKey, initialScore, amberId),
-    ]
-    if (promoteTrusted) {
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE users SET role = 'trusted', updated_at = ?1 WHERE id = ?2 AND role = 'user'`
-        ).bind(now, row.author_id)
-      )
-    }
-    await env.DB.batch(stmts)
+    await env.DB.prepare(
+      `UPDATE ambers
+          SET status = 'approved', approved_at = ?1, updated_at = ?1, reviewed_by = ?2,
+              public_gif_key = ?3, public_poster_key = ?4,
+              staging_gif_key = NULL, staging_poster_key = NULL,
+              hot_score = ?5
+        WHERE id = ?6`
+    )
+      .bind(now, admin.id, pubGifKey, pubPosterKey, initialScore, amberId)
+      .run()
     await Promise.all([
       env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {}),
       env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {}),
     ])
-    await recordAudit(env, admin.id, 'amber.approve', 'amber', amberId, { promoteTrusted })
+    await recordAudit(env, admin.id, 'amber.approve', 'amber', amberId, {})
     await pushNotification(env, {
       userId: row.author_id,
       actorId: admin.id,
@@ -374,13 +379,26 @@ export async function handleConsoleApi(
     return json({ items: rows.results })
   }
 
-  // 10. User management (promote/demote admin or suspend/restore + revoke sessions)
+  // 10. User management (superadmin sees full email & appoints admins; admin sees masked email & can only suspend/restore regular users)
   if (subPath === '/api/users' && request.method === 'GET') {
     const rows = await env.DB.prepare(
       `SELECT id, public_uid, email, display_name, role, status, created_at, last_login_at
          FROM users ORDER BY created_at DESC LIMIT 100`
-    ).all()
-    return json({ items: rows.results })
+    ).all<{
+      id: string
+      public_uid: number
+      email: string
+      display_name: string
+      role: string
+      status: string
+      created_at: number
+      last_login_at: number | null
+    }>()
+    const items = rows.results.map((u) => ({
+      ...u,
+      email: actorIsSuper ? u.email : maskEmail(u.email),
+    }))
+    return json({ items })
   }
 
   const userPatch = /^\/api\/users\/([a-zA-Z0-9-]+)$/.exec(subPath)
@@ -419,8 +437,11 @@ export async function handleConsoleApi(
     return json({ ok: true, id: userId, role, status })
   }
 
-  // 10b. Push all approved /g/<id> URLs to IndexNow (superadmin/admin)
+  // 10b. Push all approved /g/<id> URLs to IndexNow (superadmin only)
   if (subPath === '/api/indexnow-sync' && request.method === 'POST') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可触发全量 IndexNow 推送。', 'SUPERADMIN_REQUIRED')
+    }
     const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
     const rows = await env.DB.prepare(
       `SELECT id FROM ambers WHERE status = 'approved' ORDER BY approved_at DESC LIMIT 100`
@@ -437,12 +458,63 @@ export async function handleConsoleApi(
     return json({ ok: true, count: urls.length, submitted })
   }
 
+  // 10c. Superadmin persistent system & client error logs (GET /api/logs, DELETE /api/logs)
+  if (subPath === '/api/logs' && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可查看系统异常日志。', 'SUPERADMIN_REQUIRED')
+    }
+    const url = new URL(request.url)
+    const sourceParam = url.searchParams.get('source') || ''
+    const validSources = new Set(['api', 'client', 'slice', 'encode'])
+    const source = validSources.has(sourceParam) ? sourceParam : ''
+    const rows = source
+      ? await env.DB.prepare(
+          `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
+                  l.message, l.stack, l.context_json, l.created_at,
+                  u.display_name AS user_name, u.public_uid AS user_uid
+             FROM error_logs l
+             LEFT JOIN users u ON u.id = l.user_id
+            WHERE l.source = ?1
+            ORDER BY l.created_at DESC
+            LIMIT 100`
+        )
+          .bind(source)
+          .all()
+      : await env.DB.prepare(
+          `SELECT l.id, l.source, l.level, l.code, l.route, l.method, l.status_code,
+                  l.message, l.stack, l.context_json, l.created_at,
+                  u.display_name AS user_name, u.public_uid AS user_uid
+             FROM error_logs l
+             LEFT JOIN users u ON u.id = l.user_id
+            ORDER BY l.created_at DESC
+            LIMIT 100`
+        ).all()
+    return json({ items: rows.results })
+  }
+
+  if (subPath === '/api/logs' && request.method === 'DELETE') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可清理异常日志。', 'SUPERADMIN_REQUIRED')
+    }
+    const url = new URL(request.url)
+    const clearAll = url.searchParams.get('all') === '1'
+    if (clearAll) {
+      await env.DB.prepare('DELETE FROM error_logs').run()
+    } else {
+      await env.DB.prepare('DELETE FROM error_logs WHERE created_at <= ?1')
+        .bind(nowSeconds() - 30 * 86400)
+        .run()
+    }
+    await recordAudit(env, admin.id, 'logs.prune', 'system', null, { clearAll })
+    return json({ ok: true })
+  }
+
   // 11. Safe metadata backup export (superadmin only; strictly excludes password_hash, sessions, email_codes, secrets)
   if (subPath === '/api/backup' && request.method === 'GET') {
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可导出数据库备份。', 'SUPERADMIN_REQUIRED')
     }
-    const [users, ambers, comments, reports, bugs, audit] = await Promise.all([
+    const [users, ambers, comments, reports, bugs, errorLogs, audit] = await Promise.all([
       env.DB.prepare(
         'SELECT id, public_uid, email, display_name, role, status, created_at, updated_at FROM users ORDER BY created_at ASC'
       ).all(),
@@ -450,6 +522,7 @@ export async function handleConsoleApi(
       env.DB.prepare('SELECT * FROM amber_comments ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM amber_reports ORDER BY created_at ASC').all(),
       env.DB.prepare('SELECT * FROM bug_reports ORDER BY created_at ASC').all(),
+      env.DB.prepare('SELECT * FROM error_logs ORDER BY created_at DESC LIMIT 500').all(),
       env.DB.prepare('SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 500').all(),
     ])
     await recordAudit(env, admin.id, 'backup.export', 'system', null)
@@ -463,6 +536,7 @@ export async function handleConsoleApi(
       comments: comments.results,
       reports: reports.results,
       bugReports: bugs.results,
+      errorLogs: errorLogs.results,
       audit: audit.results,
     })
   }

@@ -14,7 +14,16 @@ let mineFilter = 'all'
 let mineQuery = ''
 let amberFilter = 'all'
 let amberQuery = ''
+let bugFilter = 'all'
+let logSourceFilter = 'all'
 const amberCache = new Map()
+
+function fmtDateTime(unixSec) {
+  if (!unixSec) return ''
+  const d = new Date(Number(unixSec) * 1000)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
 
 const CATEGORIES = [
   ['anime', '番剧', 'Anime', 'アニメ'],
@@ -129,6 +138,7 @@ const CONSOLE_I18N = {
     navReports: '版权举报',
     navBugs: 'Bug 反馈',
     navUsers: '用户权限',
+    navLogs: '异常日志',
     navOverview: '概览与备份',
     roles: { superadmin: '超级管理员', admin: '管理员', trusted: '普通用户', user: '普通用户' },
     status: { pending: '审核中', approved: '已陈列', rejected: '已驳回', hidden: '已隐藏', removed: '已下架' },
@@ -141,6 +151,7 @@ const CONSOLE_I18N = {
       reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
       bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
       users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
+      logs: ['异常日志', '持久化记录的后端 5xx、前端报错与切片/编码失败（仅超管，自动保留 30 天）'],
       overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
     },
     all: '全部',
@@ -187,6 +198,7 @@ const CONSOLE_I18N = {
     navReports: 'Reports',
     navBugs: 'Bug Feedback',
     navUsers: 'Users & Roles',
+    navLogs: 'Error Logs',
     navOverview: 'Overview & Backup',
     roles: { superadmin: 'Super Admin', admin: 'Admin', trusted: 'Member', user: 'Member' },
     status: { pending: 'Pending', approved: 'Live', rejected: 'Rejected', hidden: 'Hidden', removed: 'Removed' },
@@ -199,6 +211,7 @@ const CONSOLE_I18N = {
       reports: ['Reports', 'Handle copyright and content takedown reports'],
       bugs: ['Bug Feedback', 'Reports and ideas submitted from the floating island'],
       users: ['Users & Roles', 'Manage accounts; Super Admin can appoint or revoke Admins'],
+      logs: ['Error Logs', 'Persisted backend 5xx, client runtime errors, and slice/encode failures (Super Admin only)'],
       overview: ['Overview & Backup', 'Live metrics, audit log, and sanitized metadata backup'],
     },
     all: 'All',
@@ -245,6 +258,7 @@ const CONSOLE_I18N = {
     navReports: '著作権・報告',
     navBugs: '不具合報告',
     navUsers: 'ユーザー権限',
+    navLogs: 'エラーログ',
     navOverview: '概要・バックアップ',
     roles: { superadmin: '特権管理者', admin: '管理者', trusted: '一般ユーザー', user: '一般ユーザー' },
     status: { pending: '審査中', approved: '公開中', rejected: '却下', hidden: '非公開', removed: '削除済' },
@@ -257,6 +271,7 @@ const CONSOLE_I18N = {
       reports: ['著作権・報告', '著作権や違反報告への対応'],
       bugs: ['不具合報告', 'フローティング島から届いた報告と提案'],
       users: ['ユーザー権限', 'アカウント管理（特権管理者は管理者の任免が可能）'],
+      logs: ['エラーログ', 'バックエンド5xx・フロントエンド例外・変換エラーの永続ログ（特権管理者のみ）'],
       overview: ['概要・バックアップ', '統計・監査ログ・安全なメタデータバックアップ'],
     },
     all: 'すべて',
@@ -671,38 +686,169 @@ async function renderReports() {
 
 async function renderBugs() {
   const { items } = await req(`${API}/feedback`)
-  if (!items.length) {
-    tabBody.innerHTML = '<div class="card"><p class="muted">暂无 Bug 或体验反馈。</p></div>'
-    return
-  }
+  const filtered = items.filter((b) => bugFilter === 'all' || b.status === bugFilter)
   const catNames = { bug: '功能异常', slice: '切片失败', suggestion: '体验建议', other: '其他' }
-  tabBody.innerHTML = items
-    .map(
-      (b) => `<article class="card">
-      <strong>[${esc(catNames[b.category] || b.category)}] ${esc(b.page_path || '/')} — ${esc(b.status)}</strong>
-      <p style="white-space:pre-wrap;margin:0">${esc(b.detail)}</p>
-      <div class="meta">
-        <span>提交者：${b.reporter_name ? `${esc(b.reporter_name)} #${esc(b.reporter_uid)}` : '访客'}</span>
-        <span>联系：${esc(b.contact || '未留')}</span>
-        <span>环境：${esc(b.diagnostics_json)}</span>
+  const stNames = { open: '待处理', resolved: '已处理', dismissed: '已忽略' }
+
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg-group">
+          ${[
+            ['all', `全部 ${items.length}`],
+            ['open', `待处理 ${items.filter((x) => x.status === 'open').length}`],
+            ['resolved', '已处理'],
+            ['dismissed', '已忽略'],
+          ]
+            .map(
+              ([k, label]) =>
+                `<button type="button" class="seg-btn ${bugFilter === k ? 'active' : ''}" data-bug-filter="${k}">${esc(label)}</button>`
+            )
+            .join('')}
+        </div>
       </div>
       ${
-        b.status === 'open'
-          ? `<div class="actions">
-              <button type="button" class="btn ok" data-act="resolve-bug" data-id="${esc(b.id)}">标记已处理</button>
-              <button type="button" class="btn" data-act="dismiss-bug" data-id="${esc(b.id)}">忽略</button>
-            </div>`
-          : ''
+        !filtered.length
+          ? '<p class="muted">暂无符合条件的 Bug 反馈记录（所有记录均永久保留在 D1）。</p>'
+          : filtered
+              .map((b) => {
+                let diag = {}
+                try {
+                  diag = JSON.parse(b.diagnostics_json || '{}')
+                } catch {}
+                const chips = [
+                  diag.bridge ? `桥接: ${diag.bridge}` : '',
+                  typeof diag.crossOriginIsolated === 'boolean'
+                    ? `COI: ${diag.crossOriginIsolated ? 'on' : 'off'}`
+                    : '',
+                  typeof diag.sharedArrayBuffer === 'boolean'
+                    ? `SAB: ${diag.sharedArrayBuffer ? 'on' : 'off'}`
+                    : '',
+                  diag.viewport ? `视口: ${diag.viewport}` : '',
+                  diag.cores ? `核心: ${diag.cores}` : '',
+                  diag.memoryGB ? `内存: ${diag.memoryGB}GB` : '',
+                  diag.lang ? `语言: ${diag.lang}` : '',
+                ].filter(Boolean)
+                const recentErrs = Array.isArray(diag.recentErrors) ? diag.recentErrors : []
+                return `<article style="padding:14px 0;border-top:1px solid var(--rule);display:grid;gap:8px">
+                  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                    <strong>[${esc(catNames[b.category] || b.category)}] ${esc(b.page_path || '/')} · ${esc(stNames[b.status] || b.status)}</strong>
+                    <span class="muted">${esc(fmtDateTime(b.created_at))}</span>
+                  </div>
+                  <p style="white-space:pre-wrap;margin:0">${esc(b.detail)}</p>
+                  <div class="meta">
+                    <span>提交者：${b.reporter_name ? `${esc(b.reporter_name)} #${esc(b.reporter_uid)}` : '访客'}</span>
+                    <span>联系：${esc(b.contact || '未留')}</span>
+                    ${chips.map((c) => `<span>${esc(c)}</span>`).join('')}
+                  </div>
+                  ${
+                    diag.ua || recentErrs.length
+                      ? `<details style="font-size:12px;color:var(--muted)">
+                          <summary style="cursor:pointer">诊断详情${recentErrs.length ? `（附 ${recentErrs.length} 条近期错误）` : ''}</summary>
+                          ${diag.ua ? `<div style="margin-top:6px;word-break:break-all">UA: ${esc(diag.ua)}</div>` : ''}
+                          ${recentErrs.length ? `<pre style="margin:6px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,transparent);overflow-x:auto;font-size:11.5px">${esc(recentErrs.join('\n'))}</pre>` : ''}
+                        </details>`
+                      : ''
+                  }
+                  ${
+                    b.status === 'open'
+                      ? `<div class="actions">
+                          <button type="button" class="btn ok" data-act="resolve-bug" data-id="${esc(b.id)}">标记已处理</button>
+                          <button type="button" class="btn" data-act="dismiss-bug" data-id="${esc(b.id)}">忽略</button>
+                        </div>`
+                      : ''
+                  }
+                </article>`
+              })
+              .join('')
       }
-    </article>`
-    )
-    .join('')
+    </div>`
+
+  tabBody.querySelectorAll('[data-bug-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      bugFilter = btn.dataset.bugFilter
+      renderBugs()
+    })
+  })
+}
+
+async function renderLogs() {
+  const qs = logSourceFilter !== 'all' ? `?source=${encodeURIComponent(logSourceFilter)}` : ''
+  const { items } = await req(`${API}/logs${qs}`)
+  const srcNames = { api: '后端 API', client: '前端运行时', slice: '切片失败', encode: 'GIF 编码' }
+
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="toolbar">
+        <div class="seg-group">
+          ${[
+            ['all', '全部'],
+            ['api', '后端 API'],
+            ['client', '前端运行时'],
+            ['slice', '切片失败'],
+            ['encode', 'GIF 编码'],
+          ]
+            .map(
+              ([k, label]) =>
+                `<button type="button" class="seg-btn ${logSourceFilter === k ? 'active' : ''}" data-log-source="${k}">${esc(label)}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="actions">
+          <button type="button" class="btn" data-act="prune-logs">清理 30 天前</button>
+        </div>
+      </div>
+      ${
+        !items.length
+          ? '<p class="muted">暂无异常日志，系统运行健康。</p>'
+          : items
+              .map(
+                (l) => `<article style="padding:12px 0;border-top:1px solid var(--rule);display:grid;gap:6px">
+                  <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                    <div>
+                      <strong style="color:var(--danger)">[${esc(srcNames[l.source] || l.source)}]</strong>
+                      <span style="margin-left:6px;font-family:ui-monospace,monospace;font-size:12px">${esc(l.method || '')} ${esc(l.route || '')}${l.status_code ? ` (${l.status_code})` : ''}${l.code ? ` · ${esc(l.code)}` : ''}</span>
+                    </div>
+                    <span class="muted">${esc(fmtDateTime(l.created_at))}</span>
+                  </div>
+                  <p style="margin:0;white-space:pre-wrap;word-break:break-word">${esc(l.message)}</p>
+                  <div class="meta">
+                    ${l.user_name ? `<span>用户：${esc(l.user_name)} #${esc(l.user_uid)}</span>` : '<span>访客 / 系统</span>'}
+                  </div>
+                  ${
+                    l.stack || (l.context_json && l.context_json !== '{}')
+                      ? `<details style="font-size:12px;color:var(--muted)">
+                          <summary style="cursor:pointer">堆栈与上下文</summary>
+                          ${l.stack ? `<pre style="margin:6px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,transparent);overflow-x:auto;font-size:11.5px;white-space:pre-wrap">${esc(l.stack)}</pre>` : ''}
+                          ${l.context_json && l.context_json !== '{}' ? `<pre style="margin:6px 0 0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--ink) 5%,transparent);overflow-x:auto;font-size:11.5px;white-space:pre-wrap">${esc(l.context_json)}</pre>` : ''}
+                        </details>`
+                      : ''
+                  }
+                </article>`
+              )
+              .join('')
+      }
+    </div>`
+
+  tabBody.querySelectorAll('[data-log-source]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      logSourceFilter = btn.dataset.logSource
+      renderLogs()
+    })
+  })
 }
 
 async function renderUsers() {
   const { items } = await req(`${API}/users`)
   const isSuper = currentUser?.role === 'superadmin'
-  tabBody.innerHTML = `<div class="card"><table>
+  tabBody.innerHTML = `
+    <div class="card">
+      <div class="meta" style="padding-bottom:8px;border-bottom:1px solid var(--rule)">
+        <span><strong>普通用户</strong>：投稿（审后陈列）、评论、标签点赞、管理自己作品</span>
+        <span><strong>管理员</strong>：审核队列、琥珀精选/隐藏/下架、删评、举报与 Bug 处理、停用普通用户</span>
+        <span><strong>超级管理员</strong>：完整邮箱、任免管理员、系统异常日志、概览审计、脱敏备份与 IndexNow</span>
+      </div>
+      <table>
     <thead><tr><th>用户</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${items
       .map(
@@ -739,6 +885,7 @@ async function renderOverview() {
       <div class="stat"><span class="muted">已公开琥珀</span><b>${counts.approved}</b></div>
       <div class="stat"><span class="muted">版权举报</span><b>${counts.openReports}</b></div>
       <div class="stat"><span class="muted">Bug 反馈</span><b>${counts.openBugs ?? 0}</b></div>
+      <div class="stat"><span class="muted">7日异常日志</span><b>${counts.recentErrors7d ?? 0}</b></div>
       <div class="stat"><span class="muted">活跃用户</span><b>${counts.activeUsers}</b></div>
     </div>
     <div class="card">
@@ -774,6 +921,7 @@ async function renderCurrentTab() {
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
+    else if (currentTab === 'logs') await renderLogs()
     else if (currentTab === 'profile') await renderProfile()
     else if (currentTab === 'overview') await renderOverview()
     else await renderMine()
@@ -843,6 +991,8 @@ tabBody.addEventListener('click', async (e) => {
     } else if (act === 'indexnow-sync') {
       const res = await req(`${API}/indexnow-sync`, { method: 'POST' })
       alert(`IndexNow 已推送 ${res.count} 条 URL（状态：${res.submitted ? '已受理' : '待重试'}）`)
+    } else if (act === 'prune-logs') {
+      await req(`${API}/logs`, { method: 'DELETE' })
     } else if (act === 'delete-mine') {
       if (!confirm('确认永久删除该赛博琥珀？')) { btn.disabled = false; return }
       await req(`/api/amber/${id}`, { method: 'DELETE' })
@@ -942,8 +1092,9 @@ async function boot(keepTab = false) {
   if (!keepTab) {
     const requested = new URLSearchParams(location.search).get('tab')
     const staffTabs = new Set(['pending', 'ambers', 'comments', 'reports', 'bugs', 'users'])
-    if (requested === 'overview' && isSuper) currentTab = 'overview'
-    else if (requested && (isStaff || !staffTabs.has(requested)) && requested !== 'overview') {
+    const superTabs = new Set(['overview', 'logs'])
+    if (requested && superTabs.has(requested) && isSuper) currentTab = requested
+    else if (requested && (isStaff || !staffTabs.has(requested)) && !superTabs.has(requested)) {
       currentTab = requested
     } else {
       currentTab = isStaff ? 'pending' : 'mine'
