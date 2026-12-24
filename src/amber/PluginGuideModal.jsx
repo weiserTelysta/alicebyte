@@ -27,6 +27,8 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
     }
   }
 
+  const storeChannels = copy.installStoreChannels || []
+
   return (
     <dialog
       ref={dialogRef}
@@ -49,29 +51,81 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
 
         <p className="dialog-lead">{copy.installLead}</p>
 
-        <div className="install-grid">
-          {copy.installChannels.map((ch) => (
-            <a
-              key={ch.id}
-              href={BRIDGE_LINKS[ch.id]}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={ch.id === 'chromium' ? 'install-card install-card-primary' : 'install-card'}
-            >
-              <span className="install-card-meta">
-                <span className="install-badge">{ch.badge}</span>
-                <span className="install-version">v{BRIDGE_VERSION}</span>
-              </span>
-              <strong>{ch.name}</strong>
-              <p>{ch.desc}</p>
-              <span className="install-cta">
-                {ch.cta}
-                <svg className="icon" aria-hidden="true">
-                  <use href="#diagonal" />
-                </svg>
-              </span>
-            </a>
-          ))}
+        {storeChannels.length > 0 && (
+          <div className="install-group">
+            <span className="install-group-label">{copy.installStoreHeading}</span>
+            <div className="install-store-grid">
+              {storeChannels.map((ch) => {
+                const href = BRIDGE_LINKS[ch.id]
+                const isPrimary = ch.id === 'edgeStore' && Boolean(href)
+                if (!href) {
+                  return (
+                    <div key={ch.id} className="install-card install-card-soon" aria-disabled="true">
+                      <span className="install-card-meta">
+                        <span className="install-badge">{ch.badge}</span>
+                      </span>
+                      <strong>{ch.name}</strong>
+                      <p>{ch.desc}</p>
+                      <span className="install-cta-muted">{ch.cta}</span>
+                    </div>
+                  )
+                }
+                return (
+                  <a
+                    key={ch.id}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={
+                      isPrimary
+                        ? 'install-card install-card-store install-card-primary'
+                        : 'install-card install-card-store'
+                    }
+                  >
+                    <span className="install-card-meta">
+                      <span className="install-badge">{ch.badge}</span>
+                    </span>
+                    <strong>{ch.name}</strong>
+                    <p>{ch.desc}</p>
+                    <span className="install-cta">
+                      {ch.cta}
+                      <svg className="icon" aria-hidden="true">
+                        <use href="#diagonal" />
+                      </svg>
+                    </span>
+                  </a>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="install-group">
+          <span className="install-group-label">{copy.installLocalHeading}</span>
+          <div className="install-grid">
+            {copy.installChannels.map((ch) => (
+              <a
+                key={ch.id}
+                href={BRIDGE_LINKS[ch.id]}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="install-card install-card-local"
+              >
+                <span className="install-card-meta">
+                  <span className="install-badge">{ch.badge}</span>
+                  <span className="install-version">v{BRIDGE_VERSION}</span>
+                </span>
+                <strong>{ch.name}</strong>
+                <p>{ch.desc}</p>
+                <span className="install-cta">
+                  {ch.cta}
+                  <svg className="icon" aria-hidden="true">
+                    <use href="#diagonal" />
+                  </svg>
+                </span>
+              </a>
+            ))}
+          </div>
         </div>
 
         <details className="offline-steps">
@@ -101,7 +155,7 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
           <p className="offline-firefox-note">{ui.offlineFirefox}</p>
         </details>
 
-        <div className="install-foot">
+        <div className="dialog-foot-row">
           <a
             className="install-source"
             href={BRIDGE_LINKS.github}
@@ -113,22 +167,21 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
               <use href="#diagonal" />
             </svg>
           </a>
-        </div>
-
-        <div className="dialog-actions">
-          <button type="button" className="button secondary" onClick={onClose}>
-            {copy.close}
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            onClick={async () => {
-              await onRecheck()
-              onClose()
-            }}
-          >
-            {copy.recheckBridge}
-          </button>
+          <div className="dialog-actions">
+            <button type="button" className="button secondary" onClick={onClose}>
+              {copy.close}
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              onClick={async () => {
+                await onRecheck()
+                onClose()
+              }}
+            >
+              {copy.recheckBridge}
+            </button>
+          </div>
         </div>
       </div>
     </dialog>

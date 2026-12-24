@@ -1292,6 +1292,24 @@
   line-height: 1.65;
 }
 
+.root :global(.install-group) {
+  display: grid;
+  gap: 8px;
+}
+
+.root :global(.install-group-label) {
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.root :global(.install-store-grid) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .root :global(.install-grid) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1299,14 +1317,37 @@
 }
 
 .root :global(.install-card) {
-  padding: 14px;
+  padding: 13px 14px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--rule) 80%, transparent);
-  background: color-mix(in srgb, var(--paper) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  background: color-mix(in srgb, var(--paper) 68%, transparent);
   display: grid;
-  gap: 5px;
+  gap: 4px;
   align-content: start;
   transition: border-color 0.2s ease;
+}
+
+.root :global(.install-card-soon) {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.root :global(.install-card-soon):hover {
+  border-color: color-mix(in srgb, var(--rule) 75%, transparent);
+}
+
+.root :global(.install-cta-muted) {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.root :global(.dialog-foot-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .root :global(.install-card):hover {
@@ -2612,6 +2653,7 @@
   .root :global(.dock-actions) :global(.button.primary) {
     grid-column: 1 / -1;
   }
+  .root :global(.install-store-grid),
   .root :global(.install-grid),
   .root :global(.refine-panel) {
     grid-template-columns: 1fr;

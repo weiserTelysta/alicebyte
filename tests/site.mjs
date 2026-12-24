@@ -351,10 +351,15 @@ try {
 
   await page.getByRole('button', { name: '安装插件' }).click()
   await page.waitForSelector('dialog[open]')
-  const installChannelLinks = page.locator('dialog[open] .install-card')
-  assert.equal(await installChannelLinks.count(), 3)
+  const installStoreLinks = page.locator('dialog[open] a.install-card-store')
   assert.deepEqual(
-    await installChannelLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+    await installStoreLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+    [BRIDGE_LINKS.edgeStore]
+  )
+  const installLocalLinks = page.locator('dialog[open] a.install-card-local')
+  assert.equal(await installLocalLinks.count(), 3)
+  assert.deepEqual(
+    await installLocalLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
     [BRIDGE_LINKS.chromium, BRIDGE_LINKS.firefox, BRIDGE_LINKS.userscript]
   )
   assert.equal(await page.locator('dialog[open] details').evaluate((details) => details.open), false)
