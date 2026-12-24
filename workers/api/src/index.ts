@@ -282,14 +282,16 @@ export default {
       } else if (
         (pathname.startsWith('/api/media/amber/') ||
           pathname.startsWith('/api/media/avatar/') ||
-          pathname.startsWith('/api/media/zone/')) &&
+          pathname.startsWith('/api/media/zone/') ||
+          pathname.startsWith('/api/media/fonts/')) &&
         SAFE_METHODS.has(request.method)
       ) {
         const key = pathname.slice('/api/media/'.length)
         const isValidMedia =
           /^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key) ||
           /^avatar\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key) ||
-          /^zone\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key)
+          /^zone\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key) ||
+          /^fonts\/noto-serif-sc\/[a-zA-Z0-9._-]+\.woff2$/.test(key)
         if (!isValidMedia) {
           response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
         } else {
@@ -307,13 +309,15 @@ export default {
             if (!obj) {
               response = json({ error: '资源不存在。', code: 'NOT_FOUND' }, 404)
             } else {
-              const contentType = key.endsWith('.gif')
-                ? 'image/gif'
-                : key.endsWith('.png')
-                  ? 'image/png'
-                  : key.endsWith('.jpg')
-                    ? 'image/jpeg'
-                    : 'image/webp'
+              const contentType = key.endsWith('.woff2')
+                ? 'font/woff2'
+                : key.endsWith('.gif')
+                  ? 'image/gif'
+                  : key.endsWith('.png')
+                    ? 'image/png'
+                    : key.endsWith('.jpg')
+                      ? 'image/jpeg'
+                      : 'image/webp'
               const headers = new Headers({
                 'Content-Type': contentType,
                 'Content-Length': String(obj.size),

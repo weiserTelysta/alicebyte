@@ -1,5 +1,6 @@
 'use client'
 
+import '../fonts/noto-serif-sc.css'
 import { cyberAmberCopy } from '../site/content'
 import { CommunityGallery } from './CommunityGallery'
 import styles from './amber.module.css'

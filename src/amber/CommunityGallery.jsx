@@ -18,20 +18,6 @@ const swrCache = {
   seenImpressions: new Set(),
 }
 
-function renderSerifMixed(text) {
-  const str = String(text || '')
-  if (!/[\u3000-\u9fff]/.test(str) || !/[A-Za-z0-9]/.test(str)) return str
-  return str.split(/([A-Za-z0-9]+)/).map((part, i) =>
-    /^[A-Za-z0-9]+$/.test(part) ? (
-      <span key={i} className="serif-lat">
-        {part}
-      </span>
-    ) : (
-      part
-    )
-  )
-}
-
 function HeartIcon({ filled }) {
   return (
     <svg
@@ -1463,7 +1449,7 @@ export function CommunityGallery({
           <div className="community-head zone-masthead-row">
             <div className="zone-title-stack">
               <h1 id="community-heading" className="zone-masthead-title">
-                {renderSerifMixed(localizedZoneName(activeZone))}
+                {localizedZoneName(activeZone)}
               </h1>
               {(activeZone.noticeZh || localizedZoneTagline(activeZone)) && (
                 <p className="zone-inline-note">
@@ -2087,7 +2073,7 @@ export function CommunityGallery({
                           </span>
                           <div className="zone-editorial-body">
                             <div className="zone-editorial-title-line">
-                              <strong className="zone-editorial-title">{renderSerifMixed(name)}</strong>
+                              <strong className="zone-editorial-title">{name}</strong>
                               {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
                               {cat && <span className="zone-editorial-cat">{cat}</span>}
                             </div>
@@ -2132,9 +2118,7 @@ export function CommunityGallery({
                               <span className={'zone-heat-rank' + (rank <= 3 ? ' top' : '')}>
                                 {String(rank).padStart(2, '0')}
                               </span>
-                              <span className="zone-heat-name">
-                                {renderSerifMixed(localizedZoneName(z))}
-                              </span>
+                              <span className="zone-heat-name">{localizedZoneName(z)}</span>
                               {z.isPinned && <span className="zone-pin-word">{ui.zonePinnedBadge}</span>}
                               <span className="zone-heat-val">
                                 {z.heatDisplay ?? Math.round(heatVal)}
