@@ -273,7 +273,7 @@ export function SiteHeader({ locale }) {
           <div className={'wrap navbar-immersive' + (showAmberSwitch ? ' navbar-immersive-split' : '')}>
             <Link
               className="brand"
-              href={localizedPath('home', locale)}
+              href={localizedPath(showAmberSwitch ? 'cyberAmber' : targetKey, locale)}
               aria-label="AliceByte"
               prefetch={false}
             >

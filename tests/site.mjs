@@ -341,7 +341,10 @@ try {
   assert.equal(await page.evaluate(() => document.body.dataset.page), 'cyber-amber')
   assert.equal(await page.evaluate(() => window.crossOriginIsolated), true)
   assert.equal(await page.locator('.masthead.immersive-head .brand').count(), 1)
-  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/')
+  assert.equal(
+    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    '/products/cyber-amber'
+  )
   assert.deepEqual(
     await page
       .locator('.immersive-switch a')
@@ -549,16 +552,22 @@ try {
   assert.equal(await page.locator('main a').getAttribute('href'), '/ja')
 
   // The 360px class of Android phones must not get a horizontal scrollbar on
-  // either Cyber Amber Studio or Gallery, and the logo must return to locale Home.
+  // either Cyber Amber Studio or Gallery, and the logo must return to Cyber Amber Studio.
   await page.setViewportSize({ width: 360, height: 844 })
   await page.goto('/en/products/cyber-amber')
   await page.waitForSelector('h1')
   await fits(page)
-  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/en')
+  assert.equal(
+    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    '/en/products/cyber-amber'
+  )
   await page.goto('/en/products/cyber-amber/gallery')
   await page.waitForSelector('h1')
   await fits(page)
-  assert.equal(await page.locator('.masthead.immersive-head .brand').getAttribute('href'), '/en')
+  assert.equal(
+    await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
+    '/en/products/cyber-amber'
+  )
   console.log('WebKit mobile navigation passed')
 } finally {
   await mobileBrowser.close()

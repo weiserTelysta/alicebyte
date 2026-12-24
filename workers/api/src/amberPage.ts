@@ -370,7 +370,7 @@ export async function handleAmberSharePage(
 </head>
 <body>
   <header>
-    <a class="brand" href="/">
+    <a class="brand" href="/products/cyber-amber">
       <img src="/brand/AliceByte_Emblem_Color.svg" width="26" height="24" alt="" />
       <span>ALICEBYTE</span>
     </a>
