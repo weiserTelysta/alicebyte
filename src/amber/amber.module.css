@@ -1866,6 +1866,13 @@
   padding-top: 4px;
 }
 
+.root :global(.install-recheck-hint) {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--accent);
+}
+
 .root :global(.install-source) {
   font-size: 13px;
   color: var(--muted);

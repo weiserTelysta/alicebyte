@@ -5,17 +5,23 @@ import { copyText } from '../shared/clipboard'
 import { amberUi } from './amberI18n'
 import { BRIDGE_LINKS, BRIDGE_VERSION } from './links'
 
-export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy }) {
+export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, onBeforeReload, copy }) {
   const ui = amberUi[locale] || amberUi.zh
   const dialogRef = useRef(null)
   const [tab, setTab] = useState('store')
   const [copiedUrl, setCopiedUrl] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [clickedInstall, setClickedInstall] = useState(false)
+  const [needsReload, setNeedsReload] = useState(false)
 
   useEffect(() => {
     const el = dialogRef.current
     if (!el) return
     if (open && !el.open) {
       setTab('store')
+      setChecking(false)
+      setClickedInstall(false)
+      setNeedsReload(false)
       el.showModal()
     } else if (!open && el.open) {
       el.close()
@@ -100,6 +106,7 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
                       target="_blank"
                       rel="noopener noreferrer"
                       className="install-action install-action-primary install-card-store"
+                      onClick={() => setClickedInstall(true)}
                     >
                       {ch.liveCta || ch.cta}
                     </a>
@@ -169,6 +176,12 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
           </div>
         )}
 
+        {needsReload && (
+          <p className="install-recheck-hint" role="status">
+            {copy.recheckReloadHint}
+          </p>
+        )}
+
         <div className="dialog-foot-row">
           <a
             className="install-source"
@@ -185,12 +198,36 @@ export function PluginGuideModal({ locale = 'zh', open, onClose, onRecheck, copy
             <button
               type="button"
               className="dialog-btn-primary"
+              disabled={checking}
               onClick={async () => {
-                await onRecheck()
-                onClose()
+                if (needsReload) {
+                  onBeforeReload?.()
+                  window.location.reload()
+                  return
+                }
+                setChecking(true)
+                try {
+                  const status = await onRecheck()
+                  if (status?.connected) {
+                    onClose()
+                    return
+                  }
+                  if (clickedInstall) {
+                    onBeforeReload?.()
+                    window.location.reload()
+                    return
+                  }
+                  setNeedsReload(true)
+                } finally {
+                  setChecking(false)
+                }
               }}
             >
-              {copy.recheckBridge}
+              {checking
+                ? copy.recheckChecking || '检测中…'
+                : needsReload
+                  ? copy.recheckReloadCta || '刷新页面激活'
+                  : copy.recheckBridge}
             </button>
           </div>
         </div>

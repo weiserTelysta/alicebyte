@@ -167,6 +167,26 @@ export function CyberAmberApp({ locale }) {
     const mobile = isMobileDeviceEnv()
     setIsMobileUi(mobile)
     setInAppBrowser(isInAppBrowserEnv())
+    try {
+      const saved = sessionStorage.getItem('amber_draft_v1')
+      if (saved) {
+        sessionStorage.removeItem('amber_draft_v1')
+        const d = JSON.parse(saved)
+        if (typeof d.urlInput === 'string' && d.urlInput) setUrlInput(d.urlInput)
+        if (Number.isFinite(d.startSec)) {
+          setStartSec(d.startSec)
+          userEditedTimeRef.current = true
+        }
+        if (Number.isFinite(d.endSec)) {
+          setEndSec(d.endSec)
+          userEditedTimeRef.current = true
+        }
+        if (typeof d.presetId === 'string' && d.presetId) {
+          setPresetId(d.presetId)
+          userPickedPresetRef.current = true
+        }
+      }
+    } catch {}
     if (mobile && !userPickedPresetRef.current) {
       setPresetId('meme')
     }
@@ -1426,6 +1446,14 @@ export function CyberAmberApp({ locale }) {
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         onRecheck={checkBridge}
+        onBeforeReload={() => {
+          try {
+            sessionStorage.setItem(
+              'amber_draft_v1',
+              JSON.stringify({ urlInput, startSec, endSec, presetId })
+            )
+          } catch {}
+        }}
         copy={copy}
       />
     </div>

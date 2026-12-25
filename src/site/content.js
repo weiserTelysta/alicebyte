@@ -430,6 +430,9 @@ export const cyberAmberCopy = {
     ],
     installSource: 'GitHub 源码',
     recheckBridge: '重新检测',
+    recheckChecking: '检测中…',
+    recheckReloadCta: '刷新页面激活',
+    recheckReloadHint: '浏览器不会向已打开的页面自动注入新插件，点击「刷新页面激活」即可生效。',
     close: '关闭',
     seoHeading: '关于 AliceByte 赛博琥珀（Cyber Amber）',
     seoIntro:
@@ -634,6 +637,10 @@ export const cyberAmberCopy = {
     ],
     installSource: 'GitHub source',
     recheckBridge: 'Recheck',
+    recheckChecking: 'Checking…',
+    recheckReloadCta: 'Reload to activate',
+    recheckReloadHint:
+      'Browsers do not inject newly installed extensions into already-open tabs. Reload to activate.',
     close: 'Close',
     seoHeading: 'About AliceByte Cyber Amber',
     seoIntro:
@@ -971,6 +978,10 @@ cyberAmberCopy.ja = {
   ],
   installSource: 'GitHub ソース',
   recheckBridge: '再確認',
+  recheckChecking: '確認中…',
+  recheckReloadCta: 'ページを更新して有効化',
+  recheckReloadHint:
+    'インストール済みの拡張機能を既存のタブに反映するには、ページの再読み込みが必要です。',
   close: '閉じる',
   seoHeading: 'AliceByte サイバーアンバーについて',
   seoIntro:
