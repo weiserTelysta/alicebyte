@@ -622,10 +622,35 @@ async function renderMine() {
     })
   })
   const searchEl = document.getElementById('mine-search')
-  searchEl?.addEventListener('input', () => {
-    mineQuery = searchEl.value
-    renderMine()
-  })
+  if (searchEl) {
+    let composing = false
+    let debounceTimer = null
+    const trigger = () => {
+      clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(async () => {
+        const pos = searchEl.selectionStart ?? searchEl.value.length
+        mineQuery = searchEl.value
+        await renderMine()
+        const nextEl = document.getElementById('mine-search')
+        if (nextEl) {
+          nextEl.focus()
+          try {
+            nextEl.setSelectionRange(pos, pos)
+          } catch {}
+        }
+      }, 260)
+    }
+    searchEl.addEventListener('compositionstart', () => {
+      composing = true
+    })
+    searchEl.addEventListener('compositionend', () => {
+      composing = false
+      trigger()
+    })
+    searchEl.addEventListener('input', () => {
+      if (!composing) trigger()
+    })
+  }
 }
 
 async function renderProfile() {
@@ -813,7 +838,7 @@ async function renderAmbers() {
                         : i.status === 'hidden'
                           ? `<button type="button" class="btn ok" data-act="toggle-hide" data-id="${esc(i.id)}" data-hidden="0">${esc(dict.restore)}</button>
                              <button type="button" class="btn danger" data-act="takedown" data-id="${esc(i.id)}">${esc(dict.takedown)}</button>`
-                          : i.deleted_at
+                          : i.deleted_at && currentUser?.role === 'superadmin'
                             ? `<button type="button" class="btn ok" data-act="restore-trash" data-id="${esc(i.id)}">从回收站还原</button>`
                             : ''
                     }
@@ -832,10 +857,35 @@ async function renderAmbers() {
     })
   })
   const searchEl = document.getElementById('amber-search')
-  searchEl?.addEventListener('input', () => {
-    amberQuery = searchEl.value
-    renderAmbers()
-  })
+  if (searchEl) {
+    let composing = false
+    let debounceTimer = null
+    const trigger = () => {
+      clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(async () => {
+        const pos = searchEl.selectionStart ?? searchEl.value.length
+        amberQuery = searchEl.value
+        await renderAmbers()
+        const nextEl = document.getElementById('amber-search')
+        if (nextEl) {
+          nextEl.focus()
+          try {
+            nextEl.setSelectionRange(pos, pos)
+          } catch {}
+        }
+      }, 260)
+    }
+    searchEl.addEventListener('compositionstart', () => {
+      composing = true
+    })
+    searchEl.addEventListener('compositionend', () => {
+      composing = false
+      trigger()
+    })
+    searchEl.addEventListener('input', () => {
+      if (!composing) trigger()
+    })
+  }
 }
 
 async function renderZones() {
@@ -1727,7 +1777,7 @@ tabBody.addEventListener('click', async (e) => {
       return
     } else if (act === 'run-cold-backup') {
       const res = await req(`${API}/security/cold-backup`, { method: 'POST' })
-      alert(`已写入私有 R2 冷备份：${res.key}（${fmtBytes(res.bytes)}）`)
+      alert(`已写入私有 R2 冷备份：${res.key}（共 ${res.rows ?? 0} 条记录）`)
     } else if (act === 'export-backup') {
       const data = await req(`${API}/backup`)
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -1811,10 +1861,22 @@ document.getElementById('logout-btn')?.addEventListener('click', async () => {
 let consoleTsToken = ''
 let consoleTsWidgetId = null
 
+function resetConsoleTurnstile() {
+  consoleTsToken = ''
+  if (window.turnstile && consoleTsWidgetId !== null) {
+    try {
+      window.turnstile.reset(consoleTsWidgetId)
+    } catch {}
+  }
+}
+
 function ensureConsoleTurnstile(siteKey) {
   const el = document.getElementById('login-turnstile')
   if (!el || !siteKey) return
-  if (consoleTsWidgetId !== null) return
+  if (consoleTsWidgetId !== null) {
+    resetConsoleTurnstile()
+    return
+  }
   const renderWidget = () => {
     if (!window.turnstile || consoleTsWidgetId !== null) return
     el.innerHTML = ''
@@ -1866,12 +1928,6 @@ loginForm.addEventListener('submit', async (e) => {
         ...(consoleTsToken ? { turnstileToken: consoleTsToken } : {}),
       }),
     })
-    consoleTsToken = ''
-    if (window.turnstile && consoleTsWidgetId !== null) {
-      try {
-        window.turnstile.reset(consoleTsWidgetId)
-      } catch {}
-    }
     if (res.mfaRequired && res.mfaTicket) {
       pendingMfaTicket = res.mfaTicket
       loginForm.hidden = true
@@ -1885,6 +1941,7 @@ loginForm.addEventListener('submit', async (e) => {
   } catch (err) {
     loginError.textContent = err.message
   } finally {
+    resetConsoleTurnstile()
     if (submitBtn) {
       submitBtn.disabled = false
       submitBtn.textContent = prevText
@@ -1933,9 +1990,6 @@ async function boot(keepTab = false) {
       turnstileSiteKey: '',
     })
   )
-  if (!user && turnstileEnabled && turnstileSiteKey) {
-    ensureConsoleTurnstile(turnstileSiteKey)
-  }
   if (!user && hasRefresh) {
     const ref = await req('/api/auth/refresh', { method: 'POST' }).catch(() => ({ user: null }))
     user = ref.user || null
@@ -1944,6 +1998,9 @@ async function boot(keepTab = false) {
   if (!user) {
     loginPanel.hidden = false
     workspace.hidden = true
+    if (turnstileEnabled && turnstileSiteKey) {
+      ensureConsoleTurnstile(turnstileSiteKey)
+    }
     return
   }
 
@@ -2104,16 +2161,20 @@ async function openZoneAmbersModal(zoneId) {
   if (zoneAmbersSearch) zoneAmbersSearch.value = ''
   zoneAmbersList.innerHTML = '<p class="muted">正在加载作品列表…</p>'
   if (!zoneAmbersDialog.open) zoneAmbersDialog.showModal()
-  const [ambersRes, feedRes] = await Promise.all([
-    req(`${API}/ambers?page=1&limit=80`),
-    req(`/api/amber/feed?zone=${encodeURIComponent(z.slug)}&limit=36`).catch(() => ({ items: [] })),
-  ])
-  curatingAmbers = ambersRes.items || []
-  curatingMediaBase = ambersRes.mediaBase || '/api/media'
-  curatingPinnedIds = new Set(
-    (feedRes.items || []).filter((x) => x.isPinnedInZone).map((x) => x.id)
-  )
-  renderZoneAmbersPicker()
+  try {
+    const [ambersRes, feedRes] = await Promise.all([
+      req(`${API}/ambers?page=1&limit=80`),
+      req(`/api/amber/feed?zone=${encodeURIComponent(z.slug)}&limit=36`).catch(() => ({ items: [] })),
+    ])
+    curatingAmbers = ambersRes.items || []
+    curatingMediaBase = ambersRes.mediaBase || '/api/media'
+    curatingPinnedIds = new Set(
+      (feedRes.items || []).filter((x) => x.isPinnedInZone).map((x) => x.id)
+    )
+    renderZoneAmbersPicker()
+  } catch (err) {
+    zoneAmbersList.innerHTML = `<p class="err">加载失败：${esc(err?.message || '请重试')}</p>`
+  }
 }
 
 document.getElementById('zone-ambers-close')?.addEventListener('click', () => zoneAmbersDialog?.close())

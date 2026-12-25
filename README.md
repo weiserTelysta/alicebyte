@@ -6,15 +6,17 @@
 
 ## 页面
 
-| 页面     | 中文                    | 英文                       | 日文                       | 维护位置                      |
-| -------- | ----------------------- | -------------------------- | -------------------------- | ----------------------------- |
-| 首页     | `/`                     | `/en`                      | `/ja`                      | `src/home/`、`src/sculpture/` |
-| 产品     | `/products`             | `/en/products`             | `/ja/products`             | `src/products/`               |
-| 赛博琥珀 | `/products/cyber-amber` | `/en/products/cyber-amber` | `/ja/products/cyber-amber` | `src/amber/`                  |
-| 色板     | `/color`                | `/en/color`                | `/ja/color`                | `src/palette/`                |
-| 关于     | `/about`                | `/en/about`                | `/ja/about`                | `app/*/about/page.jsx`        |
+| 页面         | 中文                            | 英文                               | 日文                               | 维护位置                      |
+| ------------ | ------------------------------- | ---------------------------------- | ---------------------------------- | ----------------------------- |
+| 首页         | `/`                             | `/en`                              | `/ja`                              | `src/home/`、`src/sculpture/` |
+| 产品         | `/products`                     | `/en/products`                     | `/ja/products`                     | `src/products/`               |
+| 赛博琥珀工坊 | `/products/cyber-amber`         | `/en/products/cyber-amber`         | `/ja/products/cyber-amber`         | `src/amber/`                  |
+| 琥珀陈列     | `/products/cyber-amber/gallery` | `/en/products/cyber-amber/gallery` | `/ja/products/cyber-amber/gallery` | `src/amber/`                  |
+| 专题与热度榜 | `/products/cyber-amber/zones`   | `/en/products/cyber-amber/zones`   | `/ja/products/cyber-amber/zones`   | `src/amber/`                  |
+| 色板         | `/color`                        | `/en/color`                        | `/ja/color`                        | `src/palette/`                |
+| 关于         | `/about`                        | `/en/about`                        | `/ja/about`                        | `app/*/about/page.jsx`        |
 
-每个页面都有自己的 title、description、canonical、Open Graph 图片和互指的 `hreflang`。中英文各有一个 Root Layout，切换语言会整页加载一次；同一语言内导航不会刷新文档。主题和色板 hash 的行为见[维护手册](docs/maintenance.md)。
+每个页面都有独立的 title、description、canonical、Open Graph 图片和互指的 `hreflang`。中/英/日三语各有一个 Root Layout，切换语言会整页加载一次；同一语言内导航不刷新文档。社区接口、`/alicebyte-console/` 管理台以及 `/g/:id`、`/z/:slug` 边缘 SSR 位于 `workers/api/`（Cloudflare Workers + D1 + R2）。主题和色板 hash 的行为见[维护手册](docs/maintenance.md)。
 
 ## 开发
 
@@ -41,7 +43,7 @@ npm run preview
 | `npm run test:live`                | 对正式域名执行浏览器回归                                           |
 | `npm run illustrations`            | 从 `design/characters/` 生成 QQ 图的响应式 AVIF、WebP、PNG         |
 | `npm run fonts`                    | 重新下载并生成本地自托管字体、字集 CSS 与授权文件                  |
-| `npm run social`                   | 从品牌矢量稿生成四张 1200×630 分享图                               |
+| `npm run social`                   | 从品牌矢量稿生成 1200×630 分享图（含赛博琥珀）                     |
 | `npm run posters`                  | 从真实 WebGL 渲染器重新生成四张紫菀静帧                            |
 | `npm run icons`                    | 从 Aster 与 Alice 原稿生成标签页、收藏夹和主屏幕图标               |
 | `npm run brand`                    | 校验运行时品牌矢量稿以及品牌包、QQ 源素材的校验和                  |

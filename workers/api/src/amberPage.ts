@@ -1,3 +1,4 @@
+import { getSystemGen } from './mfa'
 import type { ApiEnv } from './types'
 import { buildZoneFilterClause, getActiveZoneBySlug, parseStringArray } from './zones'
 
@@ -85,7 +86,8 @@ export async function handleAmberRssFeed(
 
   const cache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
-  const cacheKey = new Request(`${siteOrigin}/feed.xml`, { method: 'GET' })
+  const feedGen = await getSystemGen(env, 'feed_gen')
+  const cacheKey = new Request(`${siteOrigin}/feed.xml?v=${feedGen}`, { method: 'GET' })
   const cached = cache ? await cache.match(cacheKey) : undefined
   if (cached) {
     return request.method === 'HEAD' ? new Response(null, cached) : cached
@@ -197,7 +199,8 @@ export async function handleAmberSharePage(
 
   const cache =
     typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
-  const cacheKey = new Request(`${siteOrigin}/g/${amberId}`, { method: 'GET' })
+  const feedGen = await getSystemGen(env, 'feed_gen')
+  const cacheKey = new Request(`${siteOrigin}/g/${amberId}?v=${feedGen}`, { method: 'GET' })
   const cached = cache ? await cache.match(cacheKey) : undefined
   if (cached) {
     return request.method === 'HEAD' ? new Response(null, cached) : cached
@@ -209,7 +212,7 @@ export async function handleAmberSharePage(
             a.like_count, a.comment_count, a.approved_at, a.updated_at,
             u.display_name AS author_name, u.public_uid AS author_uid
        FROM ambers a JOIN users u ON u.id = a.author_id
-      WHERE a.id = ?1 AND a.status = 'approved' AND a.public_gif_key IS NOT NULL`
+      WHERE a.id = ?1 AND a.status = 'approved' AND a.public_gif_key IS NOT NULL AND a.public_poster_key IS NOT NULL`
   )
     .bind(amberId)
     .first<{

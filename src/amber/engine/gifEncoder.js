@@ -38,6 +38,7 @@ export function canUseMultiThread() {
 }
 
 export function terminateEncoder() {
+  loadingPromise = null
   if (activeInstance) {
     try {
       activeInstance.terminate()
@@ -46,6 +47,25 @@ export function terminateEncoder() {
     activeMode = null
     runsOnInstance = 0
   }
+}
+
+function awaitWithAbort(promise, signal) {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(val)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    )
+  })
 }
 
 async function ensureLoaded(onProgress, signal) {
@@ -57,62 +77,56 @@ async function ensureLoaded(onProgress, signal) {
     terminateEncoder()
   }
   if (activeInstance?.loaded) return { ffmpeg: activeInstance, multiThread: wantMt }
-  if (loadingPromise) return loadingPromise
 
-  loadingPromise = (async () => {
-    const ffmpeg = new FFmpeg()
-    const origin = window.location.origin
-    const wasmBase = resolveWasmBase()
+  // Never tie shared loadingPromise to a single caller's abort signal, so aborting Caller A never poisons Caller B.
+  if (!loadingPromise) {
+    loadingPromise = (async () => {
+      const ffmpeg = new FFmpeg()
+      const origin = window.location.origin
+      const wasmBase = resolveWasmBase()
 
-    onProgress?.({ stage: 'wasm', ratio: 0.08 })
-    try {
-      await ffmpeg.load(
-        {
+      onProgress?.({ stage: 'wasm', ratio: 0.08 })
+      try {
+        await ffmpeg.load({
           classWorkerURL: `${origin}/vendor/ffmpeg/worker.js`,
           coreURL: `${origin}/vendor/ffmpeg/${mode}/ffmpeg-core.js`,
           wasmURL: `${wasmBase}/${mode}/ffmpeg-core.wasm`,
-        },
-        { signal }
-      )
-      activeInstance = ffmpeg
-      activeMode = mode
-      runsOnInstance = 0
-      return { ffmpeg, multiThread: wantMt }
-    } catch (err) {
-      try {
-        ffmpeg.terminate()
-      } catch {}
-      if (wantMt && err?.name !== 'AbortError') {
-        const fallback = new FFmpeg()
+        })
+        activeInstance = ffmpeg
+        activeMode = mode
+        runsOnInstance = 0
+        return { ffmpeg, multiThread: wantMt }
+      } catch (err) {
         try {
-          await fallback.load(
-            {
+          ffmpeg.terminate()
+        } catch {}
+        if (wantMt) {
+          const fallback = new FFmpeg()
+          try {
+            await fallback.load({
               classWorkerURL: `${origin}/vendor/ffmpeg/worker.js`,
               coreURL: `${origin}/vendor/ffmpeg/st/ffmpeg-core.js`,
               wasmURL: `${wasmBase}/st/ffmpeg-core.wasm`,
-            },
-            { signal }
-          )
-          activeInstance = fallback
-          activeMode = 'st'
-          runsOnInstance = 0
-          return { ffmpeg: fallback, multiThread: false }
-        } catch (fallbackErr) {
-          try {
-            fallback.terminate()
-          } catch {}
-          throw fallbackErr
+            })
+            activeInstance = fallback
+            activeMode = 'st'
+            runsOnInstance = 0
+            return { ffmpeg: fallback, multiThread: false }
+          } catch (fallbackErr) {
+            try {
+              fallback.terminate()
+            } catch {}
+            throw fallbackErr
+          }
         }
+        throw err
       }
-      throw err
-    }
-  })()
-
-  try {
-    return await loadingPromise
-  } finally {
-    loadingPromise = null
+    })().finally(() => {
+      loadingPromise = null
+    })
   }
+
+  return awaitWithAbort(loadingPromise, signal)
 }
 
 function sanitizeExt(ext = 'mp4') {
@@ -289,11 +303,17 @@ async function extractFirstFrameWebp(gifBlob) {
     let posterBlob = await new Promise((resolve) =>
       canvas.toBlob((blob) => resolve(blob), 'image/webp', 0.84)
     )
-    // Safari / iOS WebKit lacks WebP canvas encoding and silently returns image/png; fall back to compact JPEG
+    // Safari / iOS WebKit lacks WebP canvas encoding and silently returns image/png; fall back to compact JPEG <= 300 KB
     if (!posterBlob || posterBlob.type !== 'image/webp') {
-      const jpegBlob = await new Promise((resolve) =>
-        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.86)
+      let jpegBlob = await new Promise((resolve) =>
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.84)
       )
+      if (jpegBlob && jpegBlob.size > 280 * 1024) {
+        const smaller = await new Promise((resolve) =>
+          canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.7)
+        )
+        if (smaller) jpegBlob = smaller
+      }
       if (jpegBlob) posterBlob = jpegBlob
     }
     return { posterBlob, width, height }

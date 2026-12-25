@@ -50,8 +50,20 @@ function useTurnstile(containerRef, active, action) {
   const [token, setToken] = useState('')
   const widgetIdRef = useRef(null)
 
+  const reset = useCallback(() => {
+    setToken('')
+    if (widgetIdRef.current && typeof window !== 'undefined' && window.turnstile) {
+      try {
+        window.turnstile.reset(widgetIdRef.current)
+      } catch {}
+    }
+  }, [])
+
   useEffect(() => {
-    if (!active || !TURNSTILE_SITE_KEY || !containerRef.current) return
+    if (!active || !TURNSTILE_SITE_KEY || !containerRef.current) {
+      setToken('')
+      return
+    }
     let cancelled = false
 
     const renderWidget = () => {
@@ -93,7 +105,7 @@ function useTurnstile(containerRef, active, action) {
     }
   }, [active, action, containerRef])
 
-  return [token, setToken]
+  return [token, setToken, reset]
 }
 
 export function CommunityGallery({
@@ -217,8 +229,8 @@ export function CommunityGallery({
   const authTsRef = useRef(null)
   const uploadTsRef = useRef(null)
   const initializedUploadRef = useRef(null)
-  const [authTsToken] = useTurnstile(authTsRef, authOpen && !mfaTicket, 'auth')
-  const [uploadTsToken] = useTurnstile(uploadTsRef, uploadOpen, 'upload')
+  const [authTsToken, , resetAuthTs] = useTurnstile(authTsRef, authOpen && !mfaTicket, 'auth')
+  const [uploadTsToken, , resetUploadTs] = useTurnstile(uploadTsRef, uploadOpen, 'upload')
 
   // Batched impression queue (deduped across Studio <-> Gallery transitions)
   const seenRef = useRef(swrCache.seenImpressions)
@@ -773,6 +785,10 @@ export function CommunityGallery({
     if (!detailItem) return
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        if (authOpen) {
+          setAuthOpen(false)
+          return
+        }
         if (editingItem) {
           setEditingItem(null)
           return
@@ -783,7 +799,7 @@ export function CommunityGallery({
         }
         closeDetail()
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-        if (editingItem || reportTarget) return
+        if (authOpen || editingItem || reportTarget) return
         const target = e.target
         if (
           target instanceof HTMLElement &&
@@ -803,7 +819,7 @@ export function CommunityGallery({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detailItem, items, editingItem, reportTarget])
+  }, [detailItem, items, authOpen, editingItem, reportTarget])
 
   useEffect(() => {
     if (!menuOpen && !notifOpen && !periodMenuOpen && !moreCatOpen) return
@@ -1010,6 +1026,9 @@ export function CommunityGallery({
     } catch (err) {
       setCodeCooldown(0)
       setAuthMsg(err.message)
+    } finally {
+      // Turnstile tokens are single-use: reset immediately so subsequent register/reset submit gets a fresh token
+      resetAuthTs()
     }
   }
 
@@ -1026,7 +1045,7 @@ export function CommunityGallery({
             : '/api/auth/reset'
       const payload =
         authTab === 'login'
-          ? { email, password, remember: true }
+          ? { email, password, remember: true, turnstileToken: authTsToken }
           : authTab === 'register'
             ? { email, password, displayName, code: emailCode, turnstileToken: authTsToken }
             : { email, password, code: emailCode, turnstileToken: authTsToken }
@@ -1059,6 +1078,7 @@ export function CommunityGallery({
     } catch (err) {
       setAuthMsg(err.message)
     } finally {
+      resetAuthTs()
       setAuthBusy(false)
     }
   }
@@ -1086,6 +1106,7 @@ export function CommunityGallery({
     } catch (err) {
       setAuthMsg(err.message)
     } finally {
+      resetAuthTs()
       setAuthBusy(false)
     }
   }
@@ -1209,6 +1230,7 @@ export function CommunityGallery({
     } catch (err) {
       setUploadMsg(err.message)
     } finally {
+      resetUploadTs()
       setUploadBusy(false)
     }
   }

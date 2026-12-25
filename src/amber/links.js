@@ -2,7 +2,7 @@
 // Official Microsoft Edge Add-ons Store and Chrome Web Store are both live.
 // Self-hosted packages mirror the latest signed GitHub release with ?v= cache-busting.
 export const BRIDGE_REPO = 'https://github.com/weiserTelysta/cyber-amber-bridge'
-export const BRIDGE_VERSION = '1.0.4'
+export const BRIDGE_VERSION = '1.0.5'
 export const EDGE_STORE_URL =
   'https://microsoftedge.microsoft.com/addons/detail/fahjoggkgpceialpjihglkglmfpakcnd'
 export const CHROME_STORE_ID = 'adhhjdhhbpdkflmldnlheaeiilggilfg'

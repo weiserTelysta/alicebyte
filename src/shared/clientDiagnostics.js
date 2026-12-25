@@ -19,7 +19,7 @@ export function setBridgeDiag(status) {
     bridgeSummary = 'none'
     return
   }
-  const mode = status.mode || 'extension'
+  const mode = status.kind || status.mode || 'extension'
   const ver = status.version ? ` v${status.version}` : ''
   bridgeSummary = `${mode}${ver}`
 }

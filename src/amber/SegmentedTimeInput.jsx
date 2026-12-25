@@ -5,13 +5,13 @@ import { parseTimeInput } from './engine/timeFormat'
 
 function splitSeconds(totalSec) {
   const safe = Math.max(0, Number(totalSec) || 0)
-  const mins = Math.floor(safe / 60)
-  const rem = safe - mins * 60
-  const remRounded = Math.round(rem * 10) / 10
+  // Round to nearest tenth FIRST so 59.96s rolls cleanly to 01:00 instead of 00:60
+  const totalTenths = Math.round(safe * 10)
+  const mins = Math.floor(totalTenths / 600)
+  const remTenths = totalTenths - mins * 600
+  const rem = remTenths / 10
   const secStr =
-    Math.abs(remRounded - Math.floor(remRounded)) > 0.01
-      ? remRounded.toFixed(1).padStart(4, '0')
-      : String(Math.floor(remRounded)).padStart(2, '0')
+    remTenths % 10 !== 0 ? rem.toFixed(1).padStart(4, '0') : String(Math.floor(rem)).padStart(2, '0')
   return {
     minStr: String(mins).padStart(2, '0'),
     secStr,

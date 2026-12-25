@@ -2479,7 +2479,7 @@
   color: var(--ink);
 }
 
-.root :global(.comment-action-bar) button.danger:hover {
+.root :global(.comment-action-bar) button:global(.danger):hover {
   color: var(--danger, #c43d4b);
 }
 
@@ -2944,7 +2944,7 @@
   color: var(--ink);
 }
 
-.root :global(.comment-ops) button.danger:hover {
+.root :global(.comment-ops) button:global(.danger):hover {
   color: var(--danger, #c43d4b);
 }
 

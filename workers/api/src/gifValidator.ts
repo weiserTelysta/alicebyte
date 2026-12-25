@@ -1,7 +1,7 @@
 import { HttpError } from './http'
 
 export const MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB
-export const MAX_POSTER_BYTES = 512 * 1024 // 512 KiB (accommodates Safari JPEG/PNG fallback posters)
+export const MAX_POSTER_BYTES = 300 * 1024 // 300 KiB (aligned with D1 CHECK poster_bytes <= 307200)
 export const MAX_DIMENSION = 1280
 export const MAX_CANVAS_PIXELS = 1280 * 720 // 921,600 px
 export const MAX_FRAMES = 600
@@ -171,7 +171,7 @@ export function validatePosterBinary(input: Uint8Array): ValidatedPoster {
     throw new HttpError(400, '无效的封面文件。', 'POSTER_INVALID')
   }
   if (input.byteLength > MAX_POSTER_BYTES) {
-    throw new HttpError(413, '封面体积过大（上限 512 KB）。', 'POSTER_TOO_LARGE')
+    throw new HttpError(413, '封面体积过大（上限 300 KB）。', 'POSTER_TOO_LARGE')
   }
   const riff = String.fromCharCode(input[0], input[1], input[2], input[3])
   const webp = String.fromCharCode(input[8], input[9], input[10], input[11])

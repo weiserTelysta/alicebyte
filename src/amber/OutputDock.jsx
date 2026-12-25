@@ -29,26 +29,32 @@ export function OutputDock({
 
   const hasClipSource = Boolean(clipBuffer?.bytes || clipBuffer?.file)
 
+  const clipFile = clipBuffer?.file || null
+  const clipBytes = clipBuffer?.bytes || null
+  const clipPreviewKind = clipBuffer?.previewKind || 'video'
+
+  // Key media object URL + initial trim/crop reset strictly on the underlying clip source identity
+  // so persisting crop/trim back into clipBuffer after Re-encode never wipes sliders or reloads <video>.
   useEffect(() => {
-    setVideoFallback(clipBuffer?.previewKind === 'gif')
+    setVideoFallback(clipPreviewKind === 'gif')
     setDetectedDur(0)
-    if (!clipBuffer?.bytes && !clipBuffer?.file) {
+    if (!clipBytes && !clipFile) {
       setVideoUrl(null)
       return
     }
-    const sourceBlob = clipBuffer.file
-      ? clipBuffer.file
-      : new Blob([clipBuffer.bytes], { type: clipBuffer.mimeType || 'video/mp4' })
+    const sourceBlob = clipFile
+      ? clipFile
+      : new Blob([clipBytes], { type: clipBuffer?.mimeType || 'video/mp4' })
     const url = URL.createObjectURL(sourceBlob)
     setVideoUrl(url)
-    setTrimStart(Number((clipBuffer.trimOffsetSec || 0).toFixed(1)))
-    setTrimEnd(Number(((clipBuffer.trimOffsetSec || 0) + (clipBuffer.clipDurationSec || 5)).toFixed(1)))
+    setTrimStart(Number((clipBuffer?.trimOffsetSec || 0).toFixed(1)))
+    setTrimEnd(Number(((clipBuffer?.trimOffsetSec || 0) + (clipBuffer?.clipDurationSec || 5)).toFixed(1)))
     setCropX(0)
     setCropY(0)
     setCropW(100)
     setCropH(100)
     return () => URL.revokeObjectURL(url)
-  }, [clipBuffer])
+  }, [clipFile, clipBytes, clipPreviewKind])
 
   const overUploadLimit = Boolean(result && result.bytes > COMMUNITY_MAX_GIF_BYTES)
   const overCompactLimit = Boolean(

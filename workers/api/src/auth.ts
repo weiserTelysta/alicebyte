@@ -13,7 +13,8 @@ import {
   verifyHmacHex,
 } from './http'
 import { sendSecurityAlert, sendVerificationCode, type MailPurpose } from './mail'
-import { getUserMfa, verifyUserMfaInput } from './mfa'
+import { purgeCdnUrls } from './consoleAdmin'
+import { bumpSystemGen, getUserMfa, verifyUserMfaInput } from './mfa'
 import { hashPassword, validatePassword, verifyPassword } from './passwords'
 import { verifyTurnstile } from './turnstile'
 import type { ApiEnv, UserRecord } from './types'
@@ -259,7 +260,8 @@ async function issueSessionResponse(
   ])
 
   const secure = isSecureRequest(request, env)
-  const res = json({ user: publicUserView(user, env.MEDIA_PUBLIC_BASE) })
+  const todayUploads = await getTodayUploadCount(env, user.id, now)
+  const res = json({ user: publicUserView(user, env.MEDIA_PUBLIC_BASE, todayUploads) })
   res.headers.append(
     'Set-Cookie',
     buildCookie(
@@ -791,15 +793,28 @@ export async function handleAuthRoutes(
     const nextHash = await hashPassword(newPassword, env.AUTH_PEPPER)
     const now = nowSeconds()
 
-    await env.DB.batch([
+    const [consumed] = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE email_codes SET used_at = ?1, consumed_by = ?2 WHERE email = ?3 AND challenge_id = ?4`
+        `UPDATE email_codes
+            SET used_at = ?1, consumed_by = ?2
+          WHERE email = ?3 AND challenge_id = ?4 AND used_at IS NULL AND expires_at > ?1
+         RETURNING challenge_id`
       ).bind(now, user.id, email, challengeId),
       env.DB.prepare(
-        `UPDATE users SET password_hash = ?1, credential_version = credential_version + 1, updated_at = ?2 WHERE id = ?3`
-      ).bind(nextHash, now, user.id),
-      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(user.id),
+        `UPDATE users
+            SET password_hash = ?1, credential_version = credential_version + 1, updated_at = ?2
+          WHERE id = ?3
+            AND EXISTS(SELECT 1 FROM email_codes WHERE email = ?4 AND challenge_id = ?5 AND consumed_by = ?3)`
+      ).bind(nextHash, now, user.id, email, challengeId),
+      env.DB.prepare(
+        `DELETE FROM sessions
+          WHERE user_id = ?1
+            AND EXISTS(SELECT 1 FROM email_codes WHERE email = ?2 AND challenge_id = ?3 AND consumed_by = ?1)`
+      ).bind(user.id, email, challengeId),
     ])
+    if (!consumed.results.length) {
+      throw new HttpError(401, '验证码已被使用或过期，请重新获取。', 'CODE_EXPIRED')
+    }
     await recordAudit(env, user.id, 'user.password_reset', 'user', user.id)
     return clearAuthCookies(request, env, json({ ok: true }))
   }
@@ -823,6 +838,7 @@ export async function handleAuthRoutes(
 
   // Data protection right-to-erasure: delete own account, revoke sessions, purge personal R2 uploads
   if (pathname === '/api/auth/account' && request.method === 'DELETE') {
+    await checkRateLimit(request, env, 'auth')
     const session = await getAuthenticatedSession(request, env)
     if (!session) throw new HttpError(401, '请先登录。', 'SESSION_REQUIRED')
     if (session.user.role === 'superadmin') {
@@ -830,14 +846,16 @@ export async function handleAuthRoutes(
     }
     const body = await readJson(request)
     const pw = validatePassword(body.password, false)
-    const row = await env.DB.prepare('SELECT password_hash FROM users WHERE id = ?1')
+    const row = await env.DB.prepare('SELECT password_hash, avatar_key FROM users WHERE id = ?1')
       .bind(session.user.id)
-      .first<{ password_hash: string }>()
+      .first<{ password_hash: string; avatar_key: string | null }>()
     const ok = await verifyPassword(pw, row?.password_hash ?? null, env.AUTH_PEPPER)
     if (!ok) throw new HttpError(401, '当前密码校验失败。', 'INVALID_CREDENTIALS')
 
     const uploads = await env.DB.prepare(
-      'SELECT id, staging_gif_key, staging_poster_key, public_gif_key, public_poster_key FROM ambers WHERE author_id = ?1'
+      `SELECT id, staging_gif_key, staging_poster_key, public_gif_key, public_poster_key,
+              trash_gif_key, trash_poster_key
+         FROM ambers WHERE author_id = ?1`
     )
       .bind(session.user.id)
       .all<{
@@ -846,28 +864,51 @@ export async function handleAuthRoutes(
         staging_poster_key: string | null
         public_gif_key: string | null
         public_poster_key: string | null
+        trash_gif_key: string | null
+        trash_poster_key: string | null
       }>()
 
+    const publicKeysToPurge: Array<string | null> = []
+    if (row?.avatar_key) {
+      await env.PUBLIC_BUCKET.delete(row.avatar_key).catch(() => {})
+      publicKeysToPurge.push(row.avatar_key)
+    }
     for (const u of uploads.results) {
       if (u.staging_gif_key) await env.STAGING_BUCKET.delete(u.staging_gif_key).catch(() => {})
       if (u.staging_poster_key) await env.STAGING_BUCKET.delete(u.staging_poster_key).catch(() => {})
-      if (u.public_gif_key) await env.PUBLIC_BUCKET.delete(u.public_gif_key).catch(() => {})
-      if (u.public_poster_key) await env.PUBLIC_BUCKET.delete(u.public_poster_key).catch(() => {})
+      if (u.trash_gif_key) await env.STAGING_BUCKET.delete(u.trash_gif_key).catch(() => {})
+      if (u.trash_poster_key) await env.STAGING_BUCKET.delete(u.trash_poster_key).catch(() => {})
+      if (u.public_gif_key) {
+        await env.PUBLIC_BUCKET.delete(u.public_gif_key).catch(() => {})
+        publicKeysToPurge.push(u.public_gif_key)
+      }
+      if (u.public_poster_key) {
+        await env.PUBLIC_BUCKET.delete(u.public_poster_key).catch(() => {})
+        publicKeysToPurge.push(u.public_poster_key)
+      }
     }
 
     const now = nowSeconds()
     const anonEmail = `deleted-${session.user.id}@deleted.invalid`
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(session.user.id),
+      env.DB.prepare('DELETE FROM user_mfa WHERE user_id = ?1').bind(session.user.id),
+      env.DB.prepare('DELETE FROM mfa_challenges WHERE user_id = ?1').bind(session.user.id),
       env.DB.prepare(
         `UPDATE ambers SET status = 'removed', staging_gif_key = NULL, staging_poster_key = NULL,
-            public_gif_key = NULL, public_poster_key = NULL, updated_at = ?1 WHERE author_id = ?2`
+            public_gif_key = NULL, public_poster_key = NULL, trash_gif_key = NULL, trash_poster_key = NULL,
+            deleted_at = NULL, hot_score = 0, updated_at = ?1 WHERE author_id = ?2`
       ).bind(now, session.user.id),
       env.DB.prepare(
-        `UPDATE users SET status = 'deleted', email = ?1, display_name = '已注销用户',
+        `UPDATE users SET status = 'deleted', email = ?1, display_name = '已注销用户', avatar_key = NULL,
             password_hash = 'deleted', credential_version = credential_version + 1, updated_at = ?2
           WHERE id = ?3`
       ).bind(anonEmail, now, session.user.id),
+    ])
+    await Promise.all([
+      purgeCdnUrls(env, publicKeysToPurge),
+      bumpSystemGen(env, 'feed_gen'),
+      bumpSystemGen(env, 'zones_gen'),
     ])
     await recordAudit(env, session.user.id, 'user.delete_account', 'user', session.user.id)
     return clearAuthCookies(request, env, json({ ok: true }))

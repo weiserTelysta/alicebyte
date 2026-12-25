@@ -385,7 +385,7 @@ export function CyberAmberApp({ locale }) {
         })
       }
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) setBusy(false)
     }
   }
 
@@ -418,14 +418,14 @@ export function CyberAmberApp({ locale }) {
         aspectRatio = info.aspectRatio
       }
       if (probeController.signal.aborted) {
-        setBusy(false)
+        if (abortRef.current === probeController) setBusy(false)
         return
       }
       if (!durationSec) {
         durationSec = await probeMediaDuration(file, inspected.ext, probeController.signal)
       }
       if (probeController.signal.aborted) {
-        setBusy(false)
+        if (abortRef.current === probeController) setBusy(false)
         return
       }
 
@@ -446,7 +446,7 @@ export function CyberAmberApp({ locale }) {
 
       await executeLocalFlow(nextSource, activePreset, false)
     } catch (err) {
-      setBusy(false)
+      if (abortRef.current?.signal?.aborted !== true) setBusy(false)
       const classified = classifyEncodeError(err, err?.stderrLines)
       if (classified.code !== 'ABORTED') {
         setErrorText(formatMediaError(classified.code, locale))
@@ -749,18 +749,20 @@ export function CyberAmberApp({ locale }) {
     try {
       let cur = result
       for (let attempt = 0; attempt < 2; attempt++) {
+        // gifEncoder scales by long edge; pass max(width, height) so 9:16 portrait videos aren't over-crushed
+        const curLongEdge = Math.max(cur.width || 0, cur.height || 0) || 480
         const nextPreset =
           limitBytes === COMMUNITY_MAX_GIF_BYTES
             ? pickSaferUploadPreset({
                 currentPresetId: cur.preset,
-                currentWidth: cur.width,
+                currentWidth: curLongEdge,
                 currentFps: cur.fps,
                 currentMaxColors: cur.maxColors || 256,
                 currentBayerScale: cur.bayerScale || 3,
                 currentBytes: cur.bytes,
               })
             : pickCompactSharePreset({
-                currentWidth: cur.width,
+                currentWidth: curLongEdge,
                 currentFps: cur.fps,
                 currentMaxColors: cur.maxColors || 256,
                 currentBayerScale: cur.bayerScale || 3,
@@ -943,20 +945,29 @@ export function CyberAmberApp({ locale }) {
             {isMobileUi && !mobileBiliMode ? (
               <div className={styles.mobilePickBar}>
                 {!localSource ? (
-                  <button
-                    type="button"
-                    className={styles.mobilePickTrigger}
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={busy}
-                  >
-                    <span className={styles.mobilePickCopy}>
-                      <strong>{copy.mobilePickTitle || '选择手机视频或录屏'}</strong>
-                      <small>{copy.mobilePickDesc}</small>
-                    </span>
-                    <span className={styles.mobilePickBadge}>
-                      {busy ? copy.ctaWorking : copy.mobilePickCta || '选择视频'}
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={styles.mobilePickTrigger}
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={busy}
+                    >
+                      <span className={styles.mobilePickCopy}>
+                        <strong>{copy.mobilePickTitle || '选择手机视频或录屏'}</strong>
+                        <small>{copy.mobilePickDesc}</small>
+                      </span>
+                      <span className={styles.mobilePickBadge}>
+                        {busy ? copy.ctaWorking : copy.mobilePickCta || '选择视频'}
+                      </span>
+                    </button>
+                    {busy && (
+                      <div className={styles.mobileReadyBar}>
+                        <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
+                          {copy.ctaCancel}
+                        </button>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className={styles.mobileReadyBar}>
                     <div className={styles.mobileSelectedInfo}>

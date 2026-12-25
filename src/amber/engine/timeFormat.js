@@ -22,9 +22,10 @@ export function parseTimeInput(raw) {
 
 export function formatSeconds(sec, withTenths = false) {
   const safe = Math.max(0, Number(sec) || 0)
-  const hours = Math.floor(safe / 3600)
-  const mins = Math.floor((safe % 3600) / 60)
-  const rem = safe % 60
+  const scaled = withTenths ? Math.round(safe * 10) / 10 : Math.floor(safe)
+  const hours = Math.floor(scaled / 3600)
+  const mins = Math.floor((scaled % 3600) / 60)
+  const rem = scaled - hours * 3600 - mins * 60
   const secStr = withTenths ? rem.toFixed(1).padStart(4, '0') : String(Math.floor(rem)).padStart(2, '0')
   if (hours > 0) {
     return `${hours}:${String(mins).padStart(2, '0')}:${secStr}`
@@ -44,7 +45,7 @@ export function extractBilibiliInput(raw) {
     let page = 1
     let startSec = null
     try {
-      const urlMatch = text.match(/https?:\/\/[^\s]+/i)
+      const urlMatch = text.match(/https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/i)
       if (urlMatch) {
         const parsed = new URL(urlMatch[0])
         const p = Number(parsed.searchParams.get('p'))

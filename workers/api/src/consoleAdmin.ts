@@ -191,6 +191,14 @@ export async function handleConsoleApi(
 
   if (subPath === '/api/security/mfa/setup' && request.method === 'POST') {
     await requireSuperSudo()
+    const existingMfa = await getUserMfa(env, admin.id)
+    if (existingMfa?.enabled === 1) {
+      throw new HttpError(
+        409,
+        '双因素验证已开启，如需更换密钥请先关闭现有 2FA。',
+        'MFA_ALREADY_ENABLED'
+      )
+    }
     const secret = generateTotpSecret()
     const enc = await encryptTotpSecret(env, secret)
     const now = nowSeconds()
@@ -293,8 +301,13 @@ export async function handleConsoleApi(
     }
 
     const nextRev = (row.storage_rev || 1) + 1
+    const posterExtMatch = /\.(webp|png|jpg)$/.exec(row.trash_poster_key)
+    const posterExt = (posterExtMatch?.[1] || 'webp') as 'webp' | 'png' | 'jpg'
+    const posterContentType =
+      posterObj.httpMetadata?.contentType ||
+      (posterExt === 'png' ? 'image/png' : posterExt === 'jpg' ? 'image/jpeg' : 'image/webp')
     const pubGifKey = `amber/${amberId}-${nextRev}.gif`
-    const pubPosterKey = `amber/${amberId}-${nextRev}.webp`
+    const pubPosterKey = `amber/${amberId}-${nextRev}.${posterExt}`
     await Promise.all([
       env.PUBLIC_BUCKET.put(pubGifKey, await gifObj.arrayBuffer(), {
         httpMetadata: {
@@ -304,7 +317,7 @@ export async function handleConsoleApi(
       }),
       env.PUBLIC_BUCKET.put(pubPosterKey, await posterObj.arrayBuffer(), {
         httpMetadata: {
-          contentType: 'image/webp',
+          contentType: posterContentType,
           cacheControl: 'public, max-age=31536000, immutable',
         },
       }),
@@ -535,16 +548,19 @@ export async function handleConsoleApi(
     if (!row || row.status !== 'pending') {
       throw new HttpError(404, '待审作品不存在。', 'NOT_FOUND')
     }
-    if (row.staging_gif_key) await env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {})
-    if (row.staging_poster_key) await env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {})
-    await env.DB.prepare(
+    const rejectRes = await env.DB.prepare(
       `UPDATE ambers
           SET status = 'rejected', reject_reason = ?1, reviewed_by = ?2,
               staging_gif_key = NULL, staging_poster_key = NULL, updated_at = ?3
-        WHERE id = ?4`
+        WHERE id = ?4 AND status = 'pending'`
     )
       .bind(reason, admin.id, nowSeconds(), amberId)
       .run()
+    if ((rejectRes.meta?.changes ?? 0) !== 1) {
+      throw new HttpError(409, '该投稿已被其他管理员处理。', 'ALREADY_REVIEWED')
+    }
+    if (row.staging_gif_key) await env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {})
+    if (row.staging_poster_key) await env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {})
     await recordAudit(env, admin.id, 'amber.reject', 'amber', amberId, { reason })
     await pushNotification(env, {
       userId: row.author_id,
@@ -609,15 +625,19 @@ export async function handleConsoleApi(
     const body = await readJson(request)
     const reason = String(body.reason || '版权或合规下架').trim().slice(0, 200)
     const row = await env.DB.prepare(
-      'SELECT storage_rev, public_gif_key, public_poster_key FROM ambers WHERE id = ?1'
+      'SELECT status, storage_rev, public_gif_key, public_poster_key FROM ambers WHERE id = ?1'
     )
       .bind(amberId)
       .first<{
+        status: string
         storage_rev: number
         public_gif_key: string | null
         public_poster_key: string | null
       }>()
     if (!row) throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
+    if (row.status === 'removed') {
+      throw new HttpError(409, '该作品已处于下架回收站中。', 'ALREADY_REMOVED')
+    }
 
     const now = nowSeconds()
     let trashGifKey: string | null = null
@@ -636,9 +656,14 @@ export async function handleConsoleApi(
     if (row.public_poster_key) {
       const obj = await env.PUBLIC_BUCKET.get(row.public_poster_key).catch(() => null)
       if (obj) {
-        trashPosterKey = `trash/amber/${amberId}-${row.storage_rev}-${now}.webp`
+        const posterExtMatch = /\.(webp|png|jpg)$/.exec(row.public_poster_key)
+        const posterExt = (posterExtMatch?.[1] || 'webp') as 'webp' | 'png' | 'jpg'
+        const posterContentType =
+          obj.httpMetadata?.contentType ||
+          (posterExt === 'png' ? 'image/png' : posterExt === 'jpg' ? 'image/jpeg' : 'image/webp')
+        trashPosterKey = `trash/amber/${amberId}-${row.storage_rev}-${now}.${posterExt}`
         await env.STAGING_BUCKET.put(trashPosterKey, await obj.arrayBuffer(), {
-          httpMetadata: { contentType: 'image/webp' },
+          httpMetadata: { contentType: posterContentType },
         })
       }
       await env.PUBLIC_BUCKET.delete(row.public_poster_key).catch(() => {})
@@ -819,6 +844,9 @@ export async function handleConsoleApi(
         daily_upload_limit: number
       }>()
     if (!target) throw new HttpError(404, '用户不存在。', 'NOT_FOUND')
+    if (target.status === 'deleted') {
+      throw new HttpError(409, '已注销的匿名账号不可重新启用或修改。', 'ACCOUNT_DELETED')
+    }
     if (
       target.role === 'superadmin' ||
       target.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
@@ -841,7 +869,16 @@ export async function handleConsoleApi(
       body.status === 'suspended' || body.status === 'active' ? body.status : target.status
     let dailyUploadLimit = Number(target.daily_upload_limit ?? 10)
     if (body.dailyUploadLimit !== undefined) {
-      const parsed = Math.floor(Number(body.dailyUploadLimit))
+      const rawLimit = body.dailyUploadLimit
+      if (
+        rawLimit === null ||
+        rawLimit === '' ||
+        (typeof rawLimit !== 'number' && typeof rawLimit !== 'string') ||
+        (typeof rawLimit === 'string' && !/^\d+$/.test(rawLimit.trim()))
+      ) {
+        throw new HttpError(400, '每日投稿额度需为 0–500 之间的整数。', 'QUOTA_INVALID')
+      }
+      const parsed = Math.floor(Number(rawLimit))
       if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
         throw new HttpError(400, '每日投稿额度需为 0–500 之间的整数。', 'QUOTA_INVALID')
       }
