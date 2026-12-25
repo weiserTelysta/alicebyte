@@ -17,6 +17,8 @@ export function OutputDock({
 }) {
   const [refineOpen, setRefineOpen] = useState(false)
   const [videoUrl, setVideoUrl] = useState(null)
+  const [videoFallback, setVideoFallback] = useState(false)
+  const [detectedDur, setDetectedDur] = useState(0)
   const [trimStart, setTrimStart] = useState(0)
   const [trimEnd, setTrimEnd] = useState(5)
   const [cropX, setCropX] = useState(0)
@@ -24,13 +26,19 @@ export function OutputDock({
   const [cropW, setCropW] = useState(100)
   const [cropH, setCropH] = useState(100)
 
+  const hasClipSource = Boolean(clipBuffer?.bytes || clipBuffer?.file)
+
   useEffect(() => {
-    if (!clipBuffer?.bytes) {
+    setVideoFallback(clipBuffer?.previewKind === 'gif')
+    setDetectedDur(0)
+    if (!clipBuffer?.bytes && !clipBuffer?.file) {
       setVideoUrl(null)
       return
     }
-    const blob = new Blob([clipBuffer.bytes], { type: 'video/mp4' })
-    const url = URL.createObjectURL(blob)
+    const sourceBlob = clipBuffer.file
+      ? clipBuffer.file
+      : new Blob([clipBuffer.bytes], { type: clipBuffer.mimeType || 'video/mp4' })
+    const url = URL.createObjectURL(sourceBlob)
     setVideoUrl(url)
     setTrimStart(Number((clipBuffer.trimOffsetSec || 0).toFixed(1)))
     setTrimEnd(Number(((clipBuffer.trimOffsetSec || 0) + (clipBuffer.clipDurationSec || 5)).toFixed(1)))
@@ -43,10 +51,11 @@ export function OutputDock({
 
   const overUploadLimit = Boolean(result && result.bytes > COMMUNITY_MAX_GIF_BYTES)
   const overCompactLimit = Boolean(
-    result && clipBuffer?.bytes && result.bytes > COMPACT_SHARE_GIF_BYTES && !overUploadLimit
+    result && hasClipSource && result.bytes > COMPACT_SHARE_GIF_BYTES && !overUploadLimit
   )
-  const canUpload = Boolean(result && result.sourceMeta?.bvid)
-  const maxVideoDur = Math.max(0.5, clipBuffer?.segmentDurationSec || trimEnd + 1)
+  // Both Bilibili clips AND local clips can request community upload (local clips prompt for a linked BV in the modal)
+  const canUpload = Boolean(result && result.gifBlob)
+  const maxVideoDur = Math.max(0.5, detectedDur || clipBuffer?.segmentDurationSec || trimEnd + 1)
 
   function handleApplyRefine() {
     const safeStart = Math.max(0, Math.min(trimStart, trimEnd - 0.2))
@@ -98,7 +107,7 @@ export function OutputDock({
               <button type="button" className="button primary" onClick={onDownload} disabled={busy}>
                 {copy.dockDownload}
               </button>
-              {clipBuffer?.bytes && (
+              {hasClipSource && (
                 <button
                   type="button"
                   className="button secondary"
@@ -143,10 +152,29 @@ export function OutputDock({
 
           {canUpload && overUploadLimit && <p className="dock-notice">{copy.dockOverLimit}</p>}
 
-          {refineOpen && videoUrl && (
+          {refineOpen && (videoUrl || result?.gifUrl) && (
             <div className="refine-panel">
               <div className="refine-video-box">
-                <video src={videoUrl} controls muted playsInline className="refine-video" />
+                {!videoFallback && videoUrl ? (
+                  <video
+                    src={videoUrl}
+                    controls
+                    muted
+                    playsInline
+                    className="refine-video"
+                    onLoadedMetadata={(e) => {
+                      const d = Number(e.currentTarget.duration)
+                      if (Number.isFinite(d) && d > 0) setDetectedDur(d)
+                    }}
+                    onError={() => setVideoFallback(true)}
+                  />
+                ) : (
+                  <img
+                    src={result.gifUrl}
+                    alt={result.sourceMeta?.title || copy.title}
+                    className="refine-video"
+                  />
+                )}
                 <div
                   className="crop-overlay"
                   style={{
@@ -157,6 +185,12 @@ export function OutputDock({
                   }}
                 />
               </div>
+              {videoFallback && (
+                <p className="refine-fallback-note">
+                  {copy.refineFallbackNote ||
+                    '当前格式暂不支持浏览器视频直播，已用生成动图预览裁切范围，可继续调整时间与裁切后重新生成。'}
+                </p>
+              )}
               <div className="refine-controls">
                 <div className="refine-row">
                   <label>

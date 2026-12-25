@@ -1,4 +1,4 @@
-import { getAuthenticatedSession, recordAudit } from './auth'
+import { getAuthenticatedSession, getTodayUploadCount, recordAudit } from './auth'
 import { validateGifBinary, validateWebpBinary } from './gifValidator'
 import {
   HttpError,
@@ -613,6 +613,20 @@ export async function handleAmberRoutes(
     if (env.UPLOAD_LIMITER) {
       const rl = await env.UPLOAD_LIMITER.limit({ key: `upload:${session.user.id}` })
       if (!rl.success) throw new HttpError(429, '上传过于频繁，请稍后再试。', 'RATE_LIMITED')
+    }
+    const isSuper = session.user.role === 'superadmin'
+    const dailyLimit = isSuper
+      ? null
+      : Math.max(0, Math.min(500, Number(session.user.daily_upload_limit ?? 10)))
+    const usedToday = await getTodayUploadCount(env, session.user.id)
+    if (dailyLimit !== null && usedToday >= dailyLimit) {
+      throw new HttpError(
+        429,
+        dailyLimit === 0
+          ? '你的账号当前投稿额度为 0，如需调整请联系管理员。'
+          : `今日投稿额度已用完（${usedToday}/${dailyLimit}），次日 00:00 自动重置。`,
+        'UPLOAD_QUOTA_EXCEEDED'
+      )
     }
     const cl = Number(request.headers.get('content-length'))
     if (Number.isFinite(cl) && cl > 10 * 1024 * 1024) {

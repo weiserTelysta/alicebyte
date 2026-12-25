@@ -89,9 +89,36 @@ function cookieName(base: string, secure: boolean): string {
   return secure ? base : base.replace(/^__Host-/, '')
 }
 
-export function publicUserView(user: UserRecord | null, mediaBase = '') {
+export function shanghaiDayStartSeconds(now = nowSeconds()): number {
+  const TZ_OFFSET = 8 * 3600
+  return Math.floor((now + TZ_OFFSET) / 86400) * 86400 - TZ_OFFSET
+}
+
+export async function getTodayUploadCount(
+  env: ApiEnv,
+  userId: string,
+  now = nowSeconds()
+): Promise<number> {
+  const since = shanghaiDayStartSeconds(now)
+  const row = await env.DB.prepare(
+    `SELECT count(*) AS n FROM ambers WHERE author_id = ?1 AND created_at >= ?2`
+  )
+    .bind(userId, since)
+    .first<{ n: number }>()
+  return Number(row?.n ?? 0)
+}
+
+export function publicUserView(
+  user: UserRecord | null,
+  mediaBase = '',
+  todayUploadCount?: number
+) {
   if (!user) return null
   const base = mediaBase.replace(/\/+$/, '')
+  const limit =
+    user.role === 'superadmin'
+      ? null
+      : Math.max(0, Math.min(500, Number(user.daily_upload_limit ?? 10)))
   return {
     id: user.id,
     publicUid: user.public_uid,
@@ -99,6 +126,8 @@ export function publicUserView(user: UserRecord | null, mediaBase = '') {
     displayName: user.display_name,
     avatarUrl: user.avatar_key && base ? `${base}/${user.avatar_key}` : null,
     role: user.role,
+    dailyUploadLimit: limit,
+    ...(todayUploadCount !== undefined ? { todayUploadCount } : {}),
   }
 }
 
@@ -125,7 +154,8 @@ export async function getAuthenticatedSession(request: Request, env: ApiEnv) {
   const tokenHash = await sha256Hex(access)
   const now = nowSeconds()
   const row = await env.DB.prepare(
-    `SELECT u.id, u.public_uid, u.email, u.display_name, u.avatar_key, u.role, u.status, u.credential_version,
+    `SELECT u.id, u.public_uid, u.email, u.display_name, u.avatar_key, u.role, u.status,
+            u.daily_upload_limit, u.credential_version,
             u.email_verified_at, u.created_at, u.updated_at, u.last_login_at,
             s.id AS session_id, s.expires_at, s.absolute_expires_at, s.persistent, s.sudo_until
        FROM sessions s
@@ -315,7 +345,11 @@ export async function handleAuthRoutes(
     const secure = isSecureRequest(request, env)
     const cookies = parseCookies(request.headers.get('Cookie'))
     const hasRefresh = Boolean(!session && cookies[cookieName(REFRESH_COOKIE, secure)])
-    return json({ user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE), hasRefresh })
+    const todayUploads = session ? await getTodayUploadCount(env, session.user.id) : undefined
+    return json({
+      user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE, todayUploads),
+      hasRefresh,
+    })
   }
 
   if (pathname === '/api/auth/profile' && request.method === 'PATCH') {

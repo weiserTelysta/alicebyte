@@ -37,6 +37,7 @@ export interface UserRecord {
   avatar_key?: string | null
   role: 'user' | 'trusted' | 'admin' | 'superadmin'
   status: 'active' | 'suspended' | 'deleted'
+  daily_upload_limit?: number
   password_hash?: string
   credential_version: number
   email_verified_at: number

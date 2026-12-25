@@ -1274,18 +1274,23 @@ async function renderUsers() {
   tabBody.innerHTML = `
     <div class="card">
       <div class="meta" style="padding-bottom:8px;border-bottom:1px solid var(--rule)">
-        <span><strong>普通用户</strong>：投稿（审后陈列）、评论、标签点赞、管理自己作品</span>
-        <span><strong>管理员</strong>：审核队列、琥珀精选/隐藏/移入回收站、删评、举报与 Bug 处理、停用普通用户</span>
-        <span><strong>超级管理员</strong>：专题分区与回滚、安全与回收站、任免管理员、系统日志、冷备份与 IndexNow</span>
+        <span><strong>普通用户</strong>：每日默认 10 次投稿（审后陈列）、评论、标签点赞、管理自己作品</span>
+        <span><strong>管理员</strong>：内容审核、琥珀精选/隐藏/移入回收站、专题作品编排、举报/Bug 处理、停用普通用户与基础额度调整（0–50/天）</span>
+        <span><strong>超级管理员</strong>：底层安全（2FA/Sudo/全设备吊销/冷备份/30天回收站清理）、专题创建与版本回滚、任免管理员、高额配额（最高 500/天）、系统日志与 IndexNow</span>
       </div>
       <table>
-    <thead><tr><th>用户</th><th>邮箱</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+    <thead><tr><th>用户</th><th>邮箱</th><th>角色</th><th>今日投稿 / 日额</th><th>状态</th><th>操作</th></tr></thead>
     <tbody>${items
       .map(
         (u) => `<tr>
         <td><strong>${esc(u.display_name)}</strong> <span class="muted">#${esc(u.public_uid)}</span></td>
         <td class="muted">${esc(u.email)}</td>
         <td>${esc(ROLE_LABELS[u.role] || '普通用户')}</td>
+        <td class="muted">${
+          u.role === 'superadmin'
+            ? `${Number(u.today_upload_count || 0)} / 不限`
+            : `${Number(u.today_upload_count || 0)} / ${Number(u.daily_upload_limit ?? 10)}`
+        }</td>
         <td>${esc(u.status)}</td>
         <td><div class="actions">
           ${
@@ -1293,7 +1298,8 @@ async function renderUsers() {
               ? '<span class="muted">受保护</span>'
               : u.role === 'admin' && !isSuper
                 ? '<span class="muted">管理员</span>'
-                : `${
+                : `<button type="button" class="btn" data-act="edit-quota" data-id="${esc(u.id)}" data-quota="${esc(u.daily_upload_limit ?? 10)}" data-name="${esc(u.display_name)}">调额度</button>
+                  ${
                     isSuper
                       ? `<button type="button" class="btn primary" data-act="toggle-admin" data-id="${esc(u.id)}" data-role="${esc(u.role)}">${u.role === 'admin' ? '撤销管理员' : '设为管理员'}</button>`
                       : ''
@@ -1744,6 +1750,27 @@ tabBody.addEventListener('click', async (e) => {
         return
       }
       await req(`/api/amber/${id}`, { method: 'DELETE' })
+    } else if (act === 'edit-quota') {
+      const maxCap = currentUser?.role === 'superadmin' ? 500 : 50
+      const raw = prompt(
+        `调整「${btn.dataset.name || '该用户'}」每日投稿额度（0–${maxCap}，0 为禁止投稿，默认 10）：`,
+        String(btn.dataset.quota ?? 10)
+      )
+      if (raw === null) {
+        btn.disabled = false
+        return
+      }
+      const nextQuota = Math.floor(Number(raw))
+      if (!Number.isFinite(nextQuota) || nextQuota < 0 || nextQuota > maxCap) {
+        alert(`请输入 0–${maxCap} 之间的整数。`)
+        btn.disabled = false
+        return
+      }
+      await req(`${API}/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dailyUploadLimit: nextQuota }),
+      })
     } else if (act === 'toggle-admin') {
       await req(`${API}/users/${id}`, {
         method: 'PATCH',

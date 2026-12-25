@@ -370,7 +370,7 @@ try {
   const installStoreLinks = page.locator('dialog[open] a.install-card-store')
   assert.deepEqual(
     await installStoreLinks.evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-    [BRIDGE_LINKS.edgeStore]
+    [BRIDGE_LINKS.edgeStore, BRIDGE_LINKS.chromeStore]
   )
   const storeBox = await page.locator('dialog[open]').boundingBox()
   assert.ok(storeBox.height <= 768 && storeBox.width <= 560)
@@ -531,6 +531,24 @@ try {
 
   // Studio page must NOT show themed zones (only tool + compact gallery preview)
   assert.equal(await gallery.locator('.zones-below-section').count(), 0)
+
+  // Verify segmented MM:SS time input (impossible to delete colon), custom width/FPS popover, and multi-format local video magic-byte gate
+  assert.equal(await gallery.locator('#amber-start').inputValue(), '00')
+  assert.equal(await gallery.locator('#amber-start-sec').inputValue(), '10')
+  assert.equal(await gallery.locator('#amber-end').inputValue(), '00')
+  assert.equal(await gallery.locator('#amber-end-sec').inputValue(), '15')
+  const acceptAttr = await gallery.locator('input[type="file"]').getAttribute('accept')
+  assert.ok(acceptAttr.includes('.mkv') && acceptAttr.includes('.flv') && acceptAttr.includes('.gif'))
+  await gallery.locator('input[type="file"]').setInputFiles({
+    name: 'not-a-video.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('plain text masquerading as mp4 file'),
+  })
+  await gallery.locator('p[role="alert"]').waitFor()
+  assert.ok((await gallery.locator('p[role="alert"]').textContent()).includes('MP4'))
+  await gallery.getByRole('radio', { name: '自定义' }).click()
+  await gallery.getByRole('button', { name: '15 fps' }).click()
+  assert.match(await gallery.getByRole('radio', { checked: true }).textContent(), /640p·15/)
 
   // Dedicated gallery page: wide full showcase with filters, language switcher in top-right, pure-typography split zones + heatboard BELOW gallery, and COOP/COEP.
   await gallery.locator('.gallery-more-link').click()

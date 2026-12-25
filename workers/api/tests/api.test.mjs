@@ -137,6 +137,7 @@ before(async () => {
   const sql9 = await readFile('migrations/0009_error_logs.sql', 'utf8')
   const sql10 = await readFile('migrations/0010_zones_security_revisions.sql', 'utf8')
   const sql11 = await readFile('migrations/0011_zone_heat.sql', 'utf8')
+  const sql12 = await readFile('migrations/0012_user_upload_quota.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -148,6 +149,7 @@ before(async () => {
   await db.exec(stripComments(sql9))
   await db.exec(stripComments(sql10))
   await db.exec(stripComments(sql11))
+  await db.exec(stripComments(sql12))
 })
 
 after(async () => {
@@ -1178,6 +1180,67 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
     headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
   })
   assert.equal(disableMfa.status, 200)
+
+  // Per-user daily upload quota (default 10/day, admin-adjustable without dropping active session)
+  const quotaUser = await registerUser('quota@example.com', '额度测试', 'QuotaPass_2026!')
+  const sessBefore = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/auth/session', { headers: { Cookie: quotaUser.cookie } })
+  ).json()
+  assert.equal(sessBefore.user.dailyUploadLimit, 10)
+  assert.equal(sessBefore.user.todayUploadCount, 0)
+
+  const setQuota1 = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/users/${sessBefore.user.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dailyUploadLimit: 1 }),
+    }
+  )
+  assert.equal(setQuota1.status, 200)
+  assert.equal((await setQuota1.json()).dailyUploadLimit, 1)
+
+  const postQuotaUpload = async (title) => {
+    const fd = new FormData()
+    fd.append('title', title)
+    fd.append('bvid', 'BV1xx411c7mD')
+    fd.append('biliPage', '1')
+    fd.append('startSec', '1')
+    fd.append('endSec', '4')
+    fd.append('preset', 'amber')
+    fd.append('category', 'game')
+    fd.append('gif', new File([VALID_GIF], 'q.gif', { type: 'image/gif' }))
+    fd.append('poster', new File([VALID_WEBP], 'q.webp', { type: 'image/webp' }))
+    const enc = new Response(fd)
+    return mf.dispatchFetch('http://127.0.0.1/api/amber/upload', {
+      method: 'POST',
+      headers: {
+        Cookie: quotaUser.cookie,
+        Origin: 'http://127.0.0.1',
+        'Content-Type': enc.headers.get('content-type'),
+      },
+      body: await enc.arrayBuffer(),
+    })
+  }
+  const qUp1 = await postQuotaUpload('额度第 1 枚')
+  assert.equal(qUp1.status, 201)
+
+  const qUp2 = await postQuotaUpload('额度第 2 枚应被拦')
+  assert.equal(qUp2.status, 429)
+  assert.equal((await qUp2.json()).code, 'UPLOAD_QUOTA_EXCEEDED')
+
+  // Raising quota to 3 immediately unblocks without forcing re-login
+  const setQuota3 = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/users/${sessBefore.user.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dailyUploadLimit: 3 }),
+    }
+  )
+  assert.equal(setQuota3.status, 200)
+  const qUp3 = await postQuotaUpload('提额后第 2 枚')
+  assert.equal(qUp3.status, 201)
 
   // 7-day rolling zone heat ranking + superadmin 2-zone pin cap
   const pinZ1 = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {

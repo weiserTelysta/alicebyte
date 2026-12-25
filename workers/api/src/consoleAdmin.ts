@@ -1,5 +1,5 @@
 import { pingIndexNow } from './amberPage'
-import { getAuthenticatedSession, recordAudit } from './auth'
+import { getAuthenticatedSession, recordAudit, shanghaiDayStartSeconds } from './auth'
 import { HttpError, json, nowSeconds, readJson } from './http'
 import { sendSecurityAlert } from './mail'
 import {
@@ -733,13 +733,16 @@ export async function handleConsoleApi(
     const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1)))
     const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit')) || 50)))
     const offset = (page - 1) * limit
+    const dayStart = shanghaiDayStartSeconds()
     const [cntRow, rows] = await Promise.all([
       env.DB.prepare('SELECT count(*) AS n FROM users').first<{ n: number }>(),
       env.DB.prepare(
-        `SELECT id, public_uid, email, display_name, role, status, created_at, last_login_at
-           FROM users ORDER BY created_at DESC LIMIT ?1 OFFSET ?2`
+        `SELECT u.id, u.public_uid, u.email, u.display_name, u.role, u.status,
+                u.daily_upload_limit, u.created_at, u.last_login_at,
+                (SELECT count(*) FROM ambers a WHERE a.author_id = u.id AND a.created_at >= ?3) AS today_upload_count
+           FROM users u ORDER BY u.created_at DESC LIMIT ?1 OFFSET ?2`
       )
-        .bind(limit, offset)
+        .bind(limit, offset, dayStart)
         .all<{
           id: string
           public_uid: number
@@ -747,6 +750,8 @@ export async function handleConsoleApi(
           display_name: string
           role: string
           status: string
+          daily_upload_limit: number
+          today_upload_count: number
           created_at: number
           last_login_at: number | null
         }>(),
@@ -763,9 +768,17 @@ export async function handleConsoleApi(
   if (userPatch && request.method === 'PATCH') {
     const userId = userPatch[1]
     const body = await readJson(request)
-    const target = await env.DB.prepare('SELECT id, email, role, status FROM users WHERE id = ?1')
+    const target = await env.DB.prepare(
+      'SELECT id, email, role, status, daily_upload_limit FROM users WHERE id = ?1'
+    )
       .bind(userId)
-      .first<{ id: string; email: string; role: string; status: string }>()
+      .first<{
+        id: string
+        email: string
+        role: string
+        status: string
+        daily_upload_limit: number
+      }>()
     if (!target) throw new HttpError(404, '用户不存在。', 'NOT_FOUND')
     if (
       target.role === 'superadmin' ||
@@ -779,7 +792,7 @@ export async function handleConsoleApi(
     if (body.role === 'admin' && !actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可任命管理员。', 'SUPERADMIN_REQUIRED')
     }
-    if ((body.role === 'admin' || target.role === 'admin') && actorIsSuper) {
+    if ((body.role === 'admin' || target.role === 'admin') && actorIsSuper && body.role !== undefined) {
       await requireSuperSudo()
     }
     const allowedRoles = actorIsSuper ? ['user', 'admin'] : ['user']
@@ -787,15 +800,50 @@ export async function handleConsoleApi(
       typeof body.role === 'string' && allowedRoles.includes(body.role) ? body.role : target.role
     const status =
       body.status === 'suspended' || body.status === 'active' ? body.status : target.status
+    let dailyUploadLimit = Number(target.daily_upload_limit ?? 10)
+    if (body.dailyUploadLimit !== undefined) {
+      const parsed = Math.floor(Number(body.dailyUploadLimit))
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+        throw new HttpError(400, '每日投稿额度需为 0–500 之间的整数。', 'QUOTA_INVALID')
+      }
+      if (!actorIsSuper && parsed > 50) {
+        throw new HttpError(
+          403,
+          '管理员仅可将普通用户每日投稿额度调整至 0–50，更高额度需由超级管理员授权。',
+          'SUPERADMIN_REQUIRED'
+        )
+      }
+      dailyUploadLimit = parsed
+    }
+
+    const accessChanged = role !== target.role || status !== target.status
     const now = nowSeconds()
-    await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE users SET role = ?1, status = ?2, credential_version = credential_version + 1, updated_at = ?3 WHERE id = ?4`
-      ).bind(role, status, now, userId),
-      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(userId),
-    ])
-    await recordAudit(env, admin.id, 'user.update_access', 'user', userId, { role, status })
-    return json({ ok: true, id: userId, role, status })
+    if (accessChanged) {
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE users
+              SET role = ?1, status = ?2, daily_upload_limit = ?3,
+                  credential_version = credential_version + 1, updated_at = ?4
+            WHERE id = ?5`
+        ).bind(role, status, dailyUploadLimit, now, userId),
+        env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(userId),
+      ])
+    } else {
+      await env.DB.prepare(
+        `UPDATE users SET daily_upload_limit = ?1, updated_at = ?2 WHERE id = ?3`
+      )
+        .bind(dailyUploadLimit, now, userId)
+        .run()
+    }
+    await recordAudit(
+      env,
+      admin.id,
+      accessChanged ? 'user.update_access' : 'user.update_quota',
+      'user',
+      userId,
+      { role, status, dailyUploadLimit }
+    )
+    return json({ ok: true, id: userId, role, status, dailyUploadLimit })
   }
 
   // 10b. Push all approved /g/<id> and active /z/<slug> URLs to IndexNow (superadmin only)

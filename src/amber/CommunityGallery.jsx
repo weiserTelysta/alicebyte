@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
 import { mapBiliCategory } from './engine/biliCategoryMap'
-import { formatBytes, formatSeconds } from './engine/timeFormat'
+import { extractBilibiliInput, formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
 const SWR_TTL_MS = 30_000
@@ -188,6 +188,7 @@ export function CommunityGallery({
 
   // Upload form state
   const [uploadTitle, setUploadTitle] = useState('')
+  const [uploadBvidInput, setUploadBvidInput] = useState('')
   const [uploadCategory, setUploadCategory] = useState('other')
   const [uploadZoneSlugs, setUploadZoneSlugs] = useState([])
   const [autoDetectedTname, setAutoDetectedTname] = useState('')
@@ -846,6 +847,7 @@ export function CommunityGallery({
         (mapped !== 'other' ? mapped : firstMatchedZone?.baseCategory || 'other')
       const validIds = new Set(copy.tags.map((x) => x.id))
       setUploadTitle(meta.title?.slice(0, 56) || '')
+      setUploadBvidInput(meta.bvid || '')
       setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
       setAutoDetectedTname(
         !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
@@ -1117,6 +1119,13 @@ export function CommunityGallery({
     setUploadBusy(true)
     setUploadMsg('')
     try {
+      const linkedBvid =
+        uploadTriggerResult.sourceMeta?.bvid || extractBilibiliInput(uploadBvidInput)?.bvid || ''
+      if (!/^BV[0-9A-Za-z]{10}$/.test(linkedBvid)) {
+        throw new Error(ui.linkedBvidRequired)
+      }
+      const linkedPage =
+        uploadTriggerResult.sourceMeta?.page || extractBilibiliInput(uploadBvidInput)?.page || 1
       const pendingTag = uploadTagInput.replace(/^#+/, '').trim().slice(0, 16)
       const finalTags =
         pendingTag && !uploadTags.includes(pendingTag) && uploadTags.length < 3
@@ -1130,13 +1139,13 @@ export function CommunityGallery({
       }
       if (uploadCaption.trim()) form.append('caption', uploadCaption.trim())
       form.append('tags', JSON.stringify(finalTags))
-      form.append('bvid', uploadTriggerResult.sourceMeta.bvid)
-      form.append('biliPage', String(uploadTriggerResult.sourceMeta.page || 1))
-      form.append('startSec', String(uploadTriggerResult.sourceMeta.startSec || 0))
-      form.append('endSec', String(uploadTriggerResult.sourceMeta.endSec || 5))
+      form.append('bvid', linkedBvid)
+      form.append('biliPage', String(linkedPage))
+      form.append('startSec', String(uploadTriggerResult.sourceMeta?.startSec || 0))
+      form.append('endSec', String(uploadTriggerResult.sourceMeta?.endSec || 5))
       form.append('preset', uploadTriggerResult.preset || 'amber')
       if (uploadTsToken) form.append('turnstileToken', uploadTsToken)
-      form.append('gif', uploadTriggerResult.gifBlob, `${uploadTriggerResult.sourceMeta.bvid}.gif`)
+      form.append('gif', uploadTriggerResult.gifBlob, `${linkedBvid}.gif`)
       if (uploadTriggerResult.posterBlob) {
         form.append('poster', uploadTriggerResult.posterBlob, 'poster.webp')
       }
@@ -1147,6 +1156,14 @@ export function CommunityGallery({
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || '上传失败')
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              todayUploadCount: (Number(prev.todayUploadCount) || 0) + 1,
+            }
+          : prev
+      )
       setUploadMsg(data.status === 'approved' ? ui.uploadApprovedMsg : ui.uploadPendingMsg)
       swrCache.feeds.clear()
       setTimeout(() => {
@@ -2331,15 +2348,49 @@ export function CommunityGallery({
                 )}
                 <div className="upload-source-info">
                   <div>
-                    {uploadTriggerResult.sourceMeta?.bvid} · P{uploadTriggerResult.sourceMeta?.page || 1}
+                    {uploadTriggerResult.sourceMeta?.bvid
+                      ? `${uploadTriggerResult.sourceMeta.bvid} · P${uploadTriggerResult.sourceMeta?.page || 1}`
+                      : ui.localUploadTag}
                   </div>
                   <div>
                     {formatSeconds(uploadTriggerResult.sourceMeta?.startSec || 0)} –{' '}
                     {formatSeconds(uploadTriggerResult.sourceMeta?.endSec || 5)} ·{' '}
                     {formatBytes(uploadTriggerResult.bytes)}
+                    {user && user.dailyUploadLimit !== null && user.dailyUploadLimit !== undefined && (
+                      <> · {ui.uploadQuotaLabel(user.todayUploadCount || 0, user.dailyUploadLimit)}</>
+                    )}
                   </div>
                 </div>
               </div>
+              {!uploadTriggerResult.sourceMeta?.bvid && (
+                <label>
+                  {ui.fieldLinkedBvid}
+                  <input
+                    type="text"
+                    required
+                    value={uploadBvidInput}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setUploadBvidInput(val)
+                      const extracted = extractBilibiliInput(val)
+                      if (extracted?.bvid) {
+                        fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(extracted.bvid)}`)
+                          .then((r) => (r.ok ? r.json() : null))
+                          .then((bm) => {
+                            if (!bm) return
+                            const mapped = mapBiliCategory(bm.tid, bm.tname)
+                            if (mapped !== 'other') {
+                              setUploadCategory(mapped)
+                              if (bm.tname) setAutoDetectedTname(bm.tname)
+                            }
+                          })
+                          .catch(() => {})
+                      }
+                    }}
+                    placeholder={ui.linkedBvidPlaceholder}
+                  />
+                </label>
+              )}
               <label>
                 {ui.fieldTitle}
                 <input

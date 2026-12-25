@@ -2,11 +2,15 @@
 // - Same-origin worker & JS loader (/vendor/ffmpeg/...) to avoid cross-origin Worker SecurityError
 // - Cross-origin .wasm binary hosting (media.alicebyte.com/vendor/ffmpeg/...) with local dev fallback
 // - Automatic multi-thread (SharedArrayBuffer) vs single-thread core selection
+// - WORKERFS zero-copy streaming mount for local File handles (handles 500MB-2GB MKV/MOV without OOM)
+// - Bounded stderr log capture for human-readable error classification
 // - Explicit worker termination & object URL cleanup to prevent 32-bit WASM OOM leaks
 
 import { FFmpeg } from '@ffmpeg/ffmpeg'
+import { MEMFS_FALLBACK_MAX_BYTES } from './mediaInspector'
 
 const DEFAULT_WASM_CDN = '/api/vendor/ffmpeg'
+const WORK_MOUNT_DIR = '/work'
 
 let activeInstance = null
 let activeMode = null
@@ -75,7 +79,6 @@ async function ensureLoaded(onProgress, signal) {
     try {
       ffmpeg.terminate()
     } catch {}
-    // Fallback from multi-thread to single-thread automatically if mt fails
     if (wantMt && err?.name !== 'AbortError') {
       const fallback = new FFmpeg()
       await fallback.load(
@@ -92,6 +95,132 @@ async function ensureLoaded(onProgress, signal) {
       return { ffmpeg: fallback, multiThread: false }
     }
     throw err
+  }
+}
+
+function sanitizeExt(ext = 'mp4') {
+  const clean = String(ext || 'mp4')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+  return clean || 'mp4'
+}
+
+/**
+ * Mount a local browser File via zero-copy WORKERFS (no full-file RAM copy!).
+ * Falls back to MEMFS writeFile for files <= 150 MiB if WORKERFS is unavailable.
+ */
+async function attachInputSource(ffmpeg, { mediaFile, mediaBytes, inputExt = 'mp4', signal }) {
+  const ext = sanitizeExt(inputExt)
+  const safeName = `input.${ext}`
+
+  if (mediaFile) {
+    // Wrap File with a safe ASCII filename (zero-copy Blob reference per File spec)
+    const safeFile = new File([mediaFile], safeName, {
+      type: mediaFile.type || '',
+      lastModified: mediaFile.lastModified || 0,
+    })
+    let mounted = false
+    try {
+      await ffmpeg.createDir(WORK_MOUNT_DIR).catch(() => {})
+      mounted = Boolean(await ffmpeg.mount('WORKERFS', { files: [safeFile] }, WORK_MOUNT_DIR))
+    } catch {
+      mounted = false
+    }
+    if (mounted) {
+      return {
+        inputPath: `${WORK_MOUNT_DIR}/${safeName}`,
+        cleanup: async () => {
+          try {
+            await ffmpeg.unmount(WORK_MOUNT_DIR)
+          } catch {}
+        },
+      }
+    }
+    // WORKERFS unavailable on this environment -> safe MEMFS fallback if within budget
+    if (mediaFile.size > MEMFS_FALLBACK_MAX_BYTES) {
+      const err = new Error('File exceeds MEMFS fallback cap when WORKERFS is unavailable')
+      err.code = 'WORKERFS_TOO_LARGE'
+      throw err
+    }
+    const bytes = new Uint8Array(await mediaFile.arrayBuffer())
+    await ffmpeg.writeFile(safeName, bytes, { signal, transfer: false })
+    return {
+      inputPath: safeName,
+      cleanup: async () => {
+        try {
+          await ffmpeg.deleteFile(safeName)
+        } catch {}
+      },
+    }
+  }
+
+  // In-memory Bilibili DASH slice (always compact few MBs)
+  await ffmpeg.writeFile(safeName, mediaBytes, { signal, transfer: false })
+  return {
+    inputPath: safeName,
+    cleanup: async () => {
+      try {
+        await ffmpeg.deleteFile(safeName)
+      } catch {}
+    },
+  }
+}
+
+/**
+ * Fast duration probe via mounted WORKERFS + ffprobe for formats the browser <video> tag cannot inspect
+ * natively (e.g., MKV, FLV, AVI, TS, WMV, GIF).
+ */
+export async function probeMediaDuration(mediaFile, inputExt = 'mkv', signal) {
+  if (!mediaFile) return null
+  const { ffmpeg } = await ensureLoaded(null, signal)
+  const logLines = []
+  const logHandler = ({ message }) => {
+    if (message) logLines.push(String(message))
+  }
+  ffmpeg.on('log', logHandler)
+  let attached = null
+  try {
+    attached = await attachInputSource(ffmpeg, { mediaFile, inputExt, signal })
+    const outPath = 'probe.txt'
+    try {
+      const code = await ffmpeg.ffprobe(
+        [
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration',
+          '-of',
+          'default=noprint_wrappers=1:nokey=1',
+          attached.inputPath,
+          '-o',
+          outPath,
+        ],
+        8000,
+        { signal }
+      )
+      if (code === 0) {
+        const raw = await ffmpeg.readFile(outPath, 'utf8', { signal }).catch(() => '')
+        const parsed = Number(String(raw || '').trim())
+        await ffmpeg.deleteFile(outPath).catch(() => {})
+        if (Number.isFinite(parsed) && parsed > 0) return parsed
+      }
+    } catch {}
+
+    // Fallback: parse `Duration: HH:MM:SS.xx` from `ffmpeg -i` log output
+    logLines.length = 0
+    await ffmpeg.exec(['-i', attached.inputPath], 6000, { signal }).catch(() => {})
+    const joined = logLines.join('\n')
+    const dm = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(joined)
+    if (dm) {
+      const secs = Number(dm[1]) * 3600 + Number(dm[2]) * 60 + Number(dm[3])
+      if (Number.isFinite(secs) && secs > 0) return secs
+    }
+    return null
+  } catch {
+    return null
+  } finally {
+    ffmpeg.off('log', logHandler)
+    if (attached) await attached.cleanup()
   }
 }
 
@@ -125,10 +254,12 @@ async function extractFirstFrameWebp(gifBlob) {
 }
 
 /**
- * Encode an in-memory MP4/M4S clip into a 2-pass palette GIF + first-frame WebP poster.
+ * Encode an in-memory MP4/M4S clip OR a zero-copy WORKERFS local File into a 2-pass palette GIF + WebP poster.
  */
 export async function encodeClipToGif({
-  mediaBytes,
+  mediaBytes = null,
+  mediaFile = null,
+  inputExt = 'mp4',
   trimOffsetSec = 0,
   durationSec = 5,
   width = 640,
@@ -140,7 +271,7 @@ export async function encodeClipToGif({
   onProgress,
 }) {
   const { ffmpeg, multiThread } = await ensureLoaded(onProgress, signal)
-  const inputName = 'clip.mp4'
+  const ext = sanitizeExt(inputExt)
   const paletteName = 'palette.png'
   const outputName = 'output.gif'
 
@@ -161,12 +292,20 @@ export async function encodeClipToGif({
   filters.push(`scale=${width}:-1:flags=lanczos`)
   const baseFilter = filters.join(',')
 
-  const ssArgs = [
-    '-ss',
-    Math.max(0, trimOffsetSec).toFixed(3),
-    '-t',
-    Math.max(0.1, durationSec).toFixed(3),
-  ]
+  const safeOffset = Math.max(0, Number(trimOffsetSec) || 0)
+  const safeDur = Math.max(0.1, Number(durationSec) || 5)
+  // GIF has no keyframe index; place -ss after -i for accurate frame seeking when re-encoding a GIF
+  const buildInputArgs = (inputPath) =>
+    ext === 'gif'
+      ? ['-i', inputPath, '-ss', safeOffset.toFixed(3), '-t', safeDur.toFixed(3)]
+      : ['-ss', safeOffset.toFixed(3), '-t', safeDur.toFixed(3), '-i', inputPath]
+
+  const stderrLines = []
+  const logHandler = ({ message }) => {
+    if (!message) return
+    stderrLines.push(String(message))
+    if (stderrLines.length > 40) stderrLines.shift()
+  }
 
   let currentPass = 1
   const progressHandler = ({ progress }) => {
@@ -177,20 +316,20 @@ export async function encodeClipToGif({
       onProgress?.({ stage: 'encode', ratio: 0.5 + clamped * 0.45 })
     }
   }
+  ffmpeg.on('log', logHandler)
   ffmpeg.on('progress', progressHandler)
 
+  let attached = null
   try {
-    // Pass transfer: false so caller retains the in-memory MP4 slice for instant re-trim/re-crop!
-    await ffmpeg.writeFile(inputName, mediaBytes, { signal, transfer: false })
+    attached = await attachInputSource(ffmpeg, { mediaFile, mediaBytes, inputExt: ext, signal })
+    const inArgs = buildInputArgs(attached.inputPath)
 
-    // Pass 1: Extract bespoke 256-color palette weighted toward motion (stats_mode=diff)
+    // Pass 1: Extract bespoke palette weighted toward motion (stats_mode=diff)
     currentPass = 1
     onProgress?.({ stage: 'palette', ratio: 0.15 })
     const p1Code = await ffmpeg.exec(
       [
-        ...ssArgs,
-        '-i',
-        inputName,
+        ...inArgs,
         '-an',
         '-vf',
         `${baseFilter},palettegen=max_colors=${Math.max(32, Math.min(256, Number(maxColors) || 256))}:stats_mode=diff`,
@@ -200,7 +339,11 @@ export async function encodeClipToGif({
       -1,
       { signal }
     )
-    if (p1Code !== 0) throw new Error(`Palette generation failed (code ${p1Code})`)
+    if (p1Code !== 0) {
+      const err = new Error(`Palette generation failed (code ${p1Code})`)
+      err.stderrLines = [...stderrLines]
+      throw err
+    }
 
     // Pass 2: Apply palette (switches to dither=none at extreme compression bayerScale >= 6 to cut LZW noise)
     currentPass = 2
@@ -211,9 +354,7 @@ export async function encodeClipToGif({
         : `paletteuse=dither=bayer:bayer_scale=${bayerScale}`
     const p2Code = await ffmpeg.exec(
       [
-        ...ssArgs,
-        '-i',
-        inputName,
+        ...inArgs,
         '-i',
         paletteName,
         '-an',
@@ -225,10 +366,20 @@ export async function encodeClipToGif({
       -1,
       { signal }
     )
-    if (p2Code !== 0) throw new Error(`GIF encoding failed (code ${p2Code})`)
+    if (p2Code !== 0) {
+      const err = new Error(`GIF encoding failed (code ${p2Code})`)
+      err.stderrLines = [...stderrLines]
+      throw err
+    }
 
     const gifData = await ffmpeg.readFile(outputName, 'binary', { signal })
     const gifBytes = gifData instanceof Uint8Array ? gifData : new Uint8Array(gifData)
+    if (gifBytes.byteLength < 32) {
+      const err = new Error('Output file is empty')
+      err.code = 'START_OUT_OF_RANGE'
+      err.stderrLines = [...stderrLines]
+      throw err
+    }
     const gifBlob = new Blob([gifBytes], { type: 'image/gif' })
     const posterInfo = await extractFirstFrameWebp(gifBlob)
 
@@ -244,15 +395,19 @@ export async function encodeClipToGif({
       multiThread,
     }
   } catch (err) {
-    // Always terminate WASM worker on abort or runtime error to immediately reclaim memory.
+    if (err && !err.stderrLines && stderrLines.length) {
+      err.stderrLines = [...stderrLines]
+    }
     terminateEncoder()
     throw err
   } finally {
+    ffmpeg.off('log', logHandler)
     ffmpeg.off('progress', progressHandler)
-    if (activeInstance?.loaded) {
-      for (const f of [inputName, paletteName, outputName]) {
+    if (activeInstance === ffmpeg) {
+      if (attached) await attached.cleanup()
+      for (const f of [paletteName, outputName]) {
         try {
-          await activeInstance.deleteFile(f)
+          await ffmpeg.deleteFile(f)
         } catch {}
       }
     }
