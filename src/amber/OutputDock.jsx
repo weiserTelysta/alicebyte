@@ -9,6 +9,7 @@ export function OutputDock({
   result,
   clipBuffer,
   busy,
+  isMobileUi = false,
   onDownload,
   onReencode,
   onRequestUpload,
@@ -149,6 +150,8 @@ export function OutputDock({
               )}
             </div>
           </div>
+
+          {isMobileUi && copy.mobileSaveHint && <p className="dock-mobile-hint">{copy.mobileSaveHint}</p>}
 
           {canUpload && overUploadLimit && <p className="dock-notice">{copy.dockOverLimit}</p>}
 

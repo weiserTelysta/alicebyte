@@ -8,13 +8,28 @@ export const COMMUNITY_MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB hard community u
 export const COMPACT_SHARE_GIF_BYTES = 2 * 1024 * 1024 // 2 MiB chat / comment friendly size
 export const LONG_CLIP_HINT_SECONDS = 10
 
-export function isMobileOrSafariEnv() {
+export function isMobileDeviceEnv() {
   if (typeof navigator === 'undefined') return false
   const ua = navigator.userAgent || ''
   const isIPadOS = navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isIPadOS
+  if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua) || isIPadOS) return true
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(max-width: 720px) and (pointer: coarse)').matches
+  }
+  return false
+}
+
+export function isInAppBrowserEnv() {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  return /MicroMessenger|QQ\/|MQQBrowser.*TBS|Weibo|BiliApp|BytedanceWebview|Douyin/i.test(ua)
+}
+
+export function isMobileOrSafariEnv() {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
   const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua)
-  return isMobile || isSafari
+  return isMobileDeviceEnv() || isSafari
 }
 
 /**

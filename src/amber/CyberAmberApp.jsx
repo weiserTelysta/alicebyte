@@ -23,6 +23,8 @@ import {
   LONG_CLIP_HINT_SECONDS,
   PRESETS,
   estimateEncodeLoad,
+  isInAppBrowserEnv,
+  isMobileDeviceEnv,
   isMobileOrSafariEnv,
   pickCompactSharePreset,
   pickSaferUploadPreset,
@@ -98,10 +100,15 @@ export function CyberAmberApp({ locale }) {
   const [endSec, setEndSec] = useState(15)
   const userEditedTimeRef = useRef(false)
   const [presetId, setPresetId] = useState('amber')
+  const userPickedPresetRef = useRef(false)
   const [customWidth, setCustomWidth] = useState(640)
   const [customFps, setCustomFps] = useState(15)
   const [customOpen, setCustomOpen] = useState(false)
   const customWrapRef = useRef(null)
+
+  const [isMobileUi, setIsMobileUi] = useState(false)
+  const [inAppBrowser, setInAppBrowser] = useState(false)
+  const [mobileBiliMode, setMobileBiliMode] = useState(false)
 
   const [localSource, setLocalSource] = useState(null)
   const [dragActive, setDragActive] = useState(false)
@@ -146,6 +153,12 @@ export function CyberAmberApp({ locale }) {
   }, [])
 
   useEffect(() => {
+    const mobile = isMobileDeviceEnv()
+    setIsMobileUi(mobile)
+    setInAppBrowser(isInAppBrowserEnv())
+    if (mobile && !userPickedPresetRef.current) {
+      setPresetId('meme')
+    }
     checkBridge()
     const params = new URLSearchParams(window.location.search)
     const zSlug = (params.get('zone') || '').trim().toLowerCase()
@@ -754,31 +767,69 @@ export function CyberAmberApp({ locale }) {
           <div className={styles.titleBlock}>
             <h1>{copy.title}</h1>
             <div className={styles.metaStrip}>
-              <button
-                type="button"
-                className={`${styles.bridgeText} ${bridge.connected ? styles.bridgeOk : styles.bridgeWarn}`}
-                onClick={() => (bridge.connected ? checkBridge() : setInstallOpen(true))}
-              >
-                <i aria-hidden="true" />
-                <span>
-                  {bridge.connected
-                    ? bridge.kind === 'userscript'
-                      ? copy.bridgeUserscript
-                      : copy.bridgeConnected
-                    : copy.bridgeAction}
-                </span>
-              </button>
-              <span className={styles.sep} aria-hidden="true">
-                /
-              </span>
-              <button
-                type="button"
-                className={styles.localLink}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={busy}
-              >
-                {copy.localFileToggle}
-              </button>
+              {isMobileUi ? (
+                <>
+                  {mobileBiliMode && (
+                    <>
+                      <button
+                        type="button"
+                        className={`${styles.bridgeText} ${bridge.connected ? styles.bridgeOk : styles.bridgeWarn}`}
+                        onClick={() => (bridge.connected ? checkBridge() : setInstallOpen(true))}
+                      >
+                        <i aria-hidden="true" />
+                        <span>
+                          {bridge.connected
+                            ? bridge.kind === 'userscript'
+                              ? copy.bridgeUserscript
+                              : copy.bridgeConnected
+                            : copy.bridgeAction}
+                        </span>
+                      </button>
+                      <span className={styles.sep} aria-hidden="true">
+                        /
+                      </span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.localLink}
+                    onClick={() => setMobileBiliMode((v) => !v)}
+                    disabled={busy}
+                  >
+                    {mobileBiliMode
+                      ? copy.mobileLocalBack || '相册制作'
+                      : copy.mobileBiliToggle || 'BV 链接'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className={`${styles.bridgeText} ${bridge.connected ? styles.bridgeOk : styles.bridgeWarn}`}
+                    onClick={() => (bridge.connected ? checkBridge() : setInstallOpen(true))}
+                  >
+                    <i aria-hidden="true" />
+                    <span>
+                      {bridge.connected
+                        ? bridge.kind === 'userscript'
+                          ? copy.bridgeUserscript
+                          : copy.bridgeConnected
+                        : copy.bridgeAction}
+                    </span>
+                  </button>
+                  <span className={styles.sep} aria-hidden="true">
+                    /
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.localLink}
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={busy}
+                  >
+                    {copy.localFileToggle}
+                  </button>
+                </>
+              )}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -813,38 +864,90 @@ export function CyberAmberApp({ locale }) {
               }
             }}
           >
-            <div className={styles.commandRow}>
-              <input
-                id="amber-url"
-                type="text"
-                aria-label={copy.urlLabel}
-                value={urlInput}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setUrlInput(val)
-                  if (val.trim() && localSource) setLocalSource(null)
-                  const info = extractBilibiliInput(val)
-                  if (info?.startSec !== null && info?.startSec !== undefined) {
-                    setStartSec(Math.floor(info.startSec))
-                    setEndSec(Math.floor(info.startSec + 5))
-                    userEditedTimeRef.current = true
-                  }
-                }}
-                placeholder={copy.urlPlaceholder}
-                autoComplete="off"
-                spellCheck="false"
-              />
-              <button type="submit" className={styles.forgeButton} disabled={busy}>
-                <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
-              </button>
-              {busy && (
-                <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
-                  {copy.ctaCancel}
+            {isMobileUi && !mobileBiliMode ? (
+              <div className={styles.mobilePickBar}>
+                {!localSource ? (
+                  <button
+                    type="button"
+                    className={styles.mobilePickTrigger}
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={busy}
+                  >
+                    <span className={styles.mobilePickCopy}>
+                      <strong>{copy.mobilePickTitle || '选择手机视频或录屏'}</strong>
+                      <small>{copy.mobilePickDesc}</small>
+                    </span>
+                    <span className={styles.mobilePickBadge}>
+                      {busy ? copy.ctaWorking : copy.mobilePickCta || '选择视频'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className={styles.mobileReadyBar}>
+                    <div className={styles.mobileSelectedInfo}>
+                      <span className={styles.mobileSelectedName} title={localSource.name}>
+                        {localSource.name}
+                      </span>
+                      <span className={styles.localSourceMeta}>
+                        {localSource.ext.toUpperCase()}
+                        {localSource.durationSec ? ` · ${formatSeconds(localSource.durationSec)}` : ''}
+                        {` · ${formatBytes(localSource.size)}`}
+                      </span>
+                    </div>
+                    <div className={styles.mobileReadyActions}>
+                      <button
+                        type="button"
+                        className={styles.mobileSecondaryBtn}
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={busy}
+                      >
+                        {copy.mobileChangeCta || '换一个'}
+                      </button>
+                      <button type="submit" className={styles.forgeButton} disabled={busy}>
+                        <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
+                      </button>
+                      {busy && (
+                        <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
+                          {copy.ctaCancel}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className={styles.commandRow}>
+                <input
+                  id="amber-url"
+                  type="text"
+                  aria-label={copy.urlLabel}
+                  value={urlInput}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setUrlInput(val)
+                    if (val.trim() && localSource) setLocalSource(null)
+                    const info = extractBilibiliInput(val)
+                    if (info?.startSec !== null && info?.startSec !== undefined) {
+                      setStartSec(Math.floor(info.startSec))
+                      setEndSec(Math.floor(info.startSec + 5))
+                      userEditedTimeRef.current = true
+                    }
+                  }}
+                  placeholder={copy.urlPlaceholder}
+                  autoComplete="off"
+                  spellCheck="false"
+                />
+                <button type="submit" className={styles.forgeButton} disabled={busy}>
+                  <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
                 </button>
-              )}
-            </div>
+                {busy && (
+                  <button type="button" className={styles.cancelBtn} onClick={handleAbort}>
+                    {copy.ctaCancel}
+                  </button>
+                )}
+              </div>
+            )}
 
-            {localSource && (
+            {localSource && (!isMobileUi || mobileBiliMode) && (
               <div className={styles.localSourceChip}>
                 <span className={styles.localSourceName} title={localSource.name}>
                   {localSource.name}
@@ -927,6 +1030,7 @@ export function CyberAmberApp({ locale }) {
                       aria-checked={presetId === p.id}
                       className={presetId === p.id ? styles.presetActive : ''}
                       onClick={() => {
+                        userPickedPresetRef.current = true
                         setPresetId(p.id)
                         setCustomOpen(false)
                       }}
@@ -942,6 +1046,7 @@ export function CyberAmberApp({ locale }) {
                     aria-expanded={customOpen}
                     className={presetId === 'custom' ? styles.presetActive : ''}
                     onClick={() => {
+                      userPickedPresetRef.current = true
                       setPresetId('custom')
                       setCustomOpen((v) => !v)
                     }}
@@ -1000,6 +1105,7 @@ export function CyberAmberApp({ locale }) {
               </div>
             </div>
 
+            {inAppBrowser && <p className={styles.inAppHint}>{copy.mobileInAppHint}</p>}
             {softNotice && <p className={styles.softHint}>{softNotice}</p>}
             {clipDuration > LONG_CLIP_HINT_SECONDS && (
               <p className={styles.softHint}>{copy.longClipNotice}</p>
@@ -1067,6 +1173,7 @@ export function CyberAmberApp({ locale }) {
           result={result}
           clipBuffer={clipBuffer}
           busy={busy}
+          isMobileUi={isMobileUi}
           onDownload={handleDownload}
           onReencode={(opts) => handleReencodeInPlace(opts)}
           onRequestUpload={() => result && setUploadTriggerResult(result)}

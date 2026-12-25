@@ -4,7 +4,7 @@
 import { formatSeconds } from './timeFormat.js'
 
 export const LOCAL_VIDEO_ACCEPT =
-  'video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-flv,video/x-msvideo,video/ogg,video/mp2t,image/gif,.mp4,.m4v,.webm,.mov,.mkv,.flv,.avi,.ts,.m2ts,.ogv,.wmv,.gif'
+  'video/*,image/gif,video/mp4,video/webm,video/quicktime,video/x-matroska,video/x-flv,video/x-msvideo,video/ogg,video/mp2t,.mp4,.m4v,.webm,.mov,.mkv,.flv,.avi,.ts,.m2ts,.ogv,.wmv,.gif'
 
 export const MEMFS_FALLBACK_MAX_BYTES = 150 * 1024 * 1024
 export const LARGE_FILE_HINT_BYTES = 300 * 1024 * 1024

@@ -702,6 +702,29 @@ try {
     await page.locator('.masthead.immersive-head .brand').getAttribute('href'),
     '/en/products/cyber-amber'
   )
+
+  // Dedicated mobile phone UA: verify album-first Studio UI, 480p safe default, BV link toggle, and custom popover fit at 360px
+  const phone = await mobileBrowser.newPage({
+    baseURL,
+    viewport: { width: 360, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    reducedMotion: 'reduce',
+  })
+  await phone.goto('/products/cyber-amber')
+  await phone.getByRole('button', { name: /选择手机视频或录屏/ }).waitFor()
+  assert.equal(await phone.locator('#amber-url').count(), 0)
+  assert.equal(await phone.getByRole('radio', { name: '480p' }).getAttribute('aria-checked'), 'true')
+  await phone.getByRole('radio', { name: '自定义' }).click()
+  await fits(phone)
+  await phone.getByRole('button', { name: 'BV 链接' }).click()
+  await phone.locator('#amber-url').waitFor()
+  await fits(phone)
+  await phone.getByRole('button', { name: '相册制作' }).click()
+  assert.equal(await phone.locator('#amber-url').count(), 0)
+  await phone.close()
   console.log('WebKit mobile navigation passed')
 } finally {
   await mobileBrowser.close()
