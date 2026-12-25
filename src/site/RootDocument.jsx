@@ -1,5 +1,5 @@
 import { ImmersiveBackdrop } from '../amber/ImmersiveBackdrop'
-import { BRIDGE_REPO, EDGE_STORE_URL } from '../amber/links'
+import { BRIDGE_REPO, CHROME_STORE_URL, EDGE_STORE_URL } from '../amber/links'
 import { bodyBootScript, themeBootScript } from './bootScripts'
 import { BrowserBridge } from './BrowserBridge'
 import { SiteFooter } from './SiteFooter'
@@ -19,7 +19,7 @@ export function RootDocument({ locale, children }) {
         alternateName: '绮境数语',
         url: SITE_URL + '/',
         logo: SITE_URL + '/brand/AliceByte_Emblem_Color.svg',
-        sameAs: [BRIDGE_REPO, EDGE_STORE_URL],
+        sameAs: [BRIDGE_REPO, EDGE_STORE_URL, CHROME_STORE_URL],
       },
       {
         '@type': 'WebSite',
