@@ -8,7 +8,12 @@ import { OutputDock } from './OutputDock'
 import { PluginGuideModal } from './PluginGuideModal'
 import { SegmentedTimeInput } from './SegmentedTimeInput'
 import { fetchMediaRange, getPlayInfo, getVideoMeta, pingBridge, resolveB23 } from './engine/bridgeClient'
-import { encodeClipToGif, probeMediaDuration, terminateEncoder } from './engine/gifEncoder'
+import {
+  encodeClipToGif,
+  exportOriginalMp4Clip,
+  probeMediaDuration,
+  terminateEncoder,
+} from './engine/gifEncoder'
 import {
   LARGE_FILE_HINT_BYTES,
   LOCAL_VIDEO_ACCEPT,
@@ -123,6 +128,7 @@ export function CyberAmberApp({ locale }) {
   const [selectedCid, setSelectedCid] = useState(null)
 
   const [busy, setBusy] = useState(false)
+  const [mp4Busy, setMp4Busy] = useState(false)
   const [stageText, setStageText] = useState('')
   const [progress, setProgress] = useState(0)
   const [softNotice, setSoftNotice] = useState('')
@@ -211,6 +217,7 @@ export function CyberAmberApp({ locale }) {
     abortRef.current?.abort()
     terminateEncoder()
     setBusy(false)
+    setMp4Busy(false)
     setStageText('')
     setProgress(0)
   }
@@ -796,9 +803,55 @@ export function CyberAmberApp({ locale }) {
     if (!result?.gifUrl) return
     const a = document.createElement('a')
     a.href = result.gifUrl
-    const name = result.sourceMeta?.bvid || result.sourceMeta?.title || 'cyber-amber'
-    a.download = `${name}.gif`
+    const rawName = result.sourceMeta?.bvid || result.sourceMeta?.title || 'cyber-amber'
+    const safeName =
+      String(rawName)
+        .replace(/[\\/:*?"<>|]/g, '_')
+        .slice(0, 80) || 'cyber-amber'
+    a.download = `${safeName}.gif`
+    document.body.appendChild(a)
     a.click()
+    a.remove()
+  }
+
+  async function handleExportOriginalMp4() {
+    if ((!clipBuffer?.bytes && !clipBuffer?.file) || busy || mp4Busy) return
+    setErrorText('')
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setMp4Busy(true)
+    try {
+      const exported = await exportOriginalMp4Clip({
+        mediaBytes: clipBuffer.bytes,
+        mediaFile: clipBuffer.file,
+        inputExt: clipBuffer.inputExt || 'mp4',
+        trimOffsetSec: clipBuffer.trimOffsetSec,
+        durationSec: clipBuffer.clipDurationSec,
+        crop: clipBuffer.crop || null,
+        signal: controller.signal,
+      })
+      const mp4Url = URL.createObjectURL(exported.mp4Blob)
+      const a = document.createElement('a')
+      a.href = mp4Url
+      const rawName = clipBuffer.sourceMeta?.bvid || clipBuffer.sourceMeta?.title || 'cyber-amber'
+      const safeName =
+        String(rawName)
+          .replace(/[\\/:*?"<>|]/g, '_')
+          .slice(0, 72) || 'cyber-amber'
+      a.download = `${safeName}-source.mp4`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(mp4Url), 15000)
+    } catch (err) {
+      const classified = classifyEncodeError(err, err?.stderrLines)
+      if (classified.code !== 'ABORTED') {
+        setErrorText(formatMediaError(classified.code, locale))
+      }
+    } finally {
+      if (abortRef.current === controller) setMp4Busy(false)
+    }
   }
 
   function handleDragEnter(e) {
@@ -1260,8 +1313,10 @@ export function CyberAmberApp({ locale }) {
           result={result}
           clipBuffer={clipBuffer}
           busy={busy}
+          mp4Busy={mp4Busy}
           isMobileUi={isMobileUi}
           onDownload={handleDownload}
+          onExportMp4={handleExportOriginalMp4}
           onReencode={(opts) => handleReencodeInPlace(opts)}
           onRequestUpload={() => result && setUploadTriggerResult(result)}
           onCompressForUpload={() => handleAdaptiveCompress(COMMUNITY_MAX_GIF_BYTES)}

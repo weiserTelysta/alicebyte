@@ -9,8 +9,10 @@ export function OutputDock({
   result,
   clipBuffer,
   busy,
+  mp4Busy = false,
   isMobileUi = false,
   onDownload,
+  onExportMp4,
   onReencode,
   onRequestUpload,
   onCompressForUpload,
@@ -111,15 +113,30 @@ export function OutputDock({
             </div>
 
             <div className="dock-actions">
-              <button type="button" className="button primary" onClick={onDownload} disabled={busy}>
+              <button
+                type="button"
+                className="button primary"
+                onClick={onDownload}
+                disabled={busy || mp4Busy}
+              >
                 {copy.dockDownload}
               </button>
+              {hasClipSource && onExportMp4 && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={onExportMp4}
+                  disabled={busy || mp4Busy}
+                >
+                  {mp4Busy ? copy.dockExportingMp4 || '导出中…' : copy.dockExportMp4 || '原画 MP4'}
+                </button>
+              )}
               {hasClipSource && (
                 <button
                   type="button"
                   className="button secondary"
                   onClick={() => setRefineOpen((v) => !v)}
-                  disabled={busy}
+                  disabled={busy || mp4Busy}
                 >
                   {refineOpen ? copy.dockCloseRefine : copy.dockRefine}
                 </button>

@@ -496,3 +496,239 @@ export async function encodeClipToGif({
     }
   }
 }
+
+const STREAM_COPY_MP4_EXTS = new Set(['mp4', 'm4v', 'mov', 'mkv', 'flv', 'ts', 'm4s'])
+
+/**
+ * Export the exact clip at 100% original video resolution as an MP4 file.
+ * - Uses zero-reencode stream copy (`-c copy -movflags +faststart`) whenever no crop is active
+ *   and the container codec is MP4-compatible (~0.2s, zero quality loss, near-zero memory).
+ * - Automatically falls back to visually lossless original-resolution `libx264` (`-crf 18`)
+ *   when the user applied a crop or the source is WebM / OGV / AVI / WMV / GIF.
+ */
+export async function exportOriginalMp4Clip({
+  mediaBytes = null,
+  mediaFile = null,
+  inputExt = 'mp4',
+  trimOffsetSec = 0,
+  durationSec = 5,
+  crop = null,
+  signal,
+  onProgress,
+}) {
+  const { ffmpeg } = await ensureLoaded(onProgress, signal)
+  const ext = sanitizeExt(inputExt)
+  const outName = 'source_clip.mp4'
+  const safeOffset = Math.max(0, Number(trimOffsetSec) || 0)
+  const safeDur = Math.max(0.1, Number(durationSec) || 5)
+  const hasCrop = Boolean(
+    crop &&
+    crop.w > 0.05 &&
+    crop.h > 0.05 &&
+    (crop.x > 0.005 || crop.y > 0.005 || crop.w < 0.995 || crop.h < 0.995)
+  )
+
+  const stderrLines = []
+  const logHandler = ({ message }) => {
+    if (!message) return
+    stderrLines.push(String(message))
+    if (stderrLines.length > 40) stderrLines.shift()
+  }
+  const progressHandler = ({ progress }) => {
+    const clamped = Math.max(0, Math.min(1, Number(progress) || 0))
+    onProgress?.({ stage: 'mp4', ratio: 0.15 + clamped * 0.8 })
+  }
+  ffmpeg.on('log', logHandler)
+  ffmpeg.on('progress', progressHandler)
+
+  let attached = null
+  try {
+    attached = await attachInputSource(ffmpeg, { mediaFile, mediaBytes, inputExt: ext, signal })
+    const inPath = attached.inputPath
+    let done = false
+
+    const readValidOutput = async () => {
+      const data = await ffmpeg.readFile(outName, 'binary', { signal }).catch(() => null)
+      if (!data) return null
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+      return bytes.byteLength >= 512 ? bytes : null
+    }
+
+    onProgress?.({ stage: 'mp4', ratio: 0.2 })
+
+    // Tier 1 & 2: Zero-reencode lossless stream copy (keeps 100% original resolution, FPS, and color)
+    if (!hasCrop && STREAM_COPY_MP4_EXTS.has(ext)) {
+      const attempts = mediaFile
+        ? [
+            // Preserve original video + audio track if MP4-compatible
+            [
+              '-ss',
+              safeOffset.toFixed(3),
+              '-i',
+              inPath,
+              '-t',
+              safeDur.toFixed(3),
+              '-c',
+              'copy',
+              '-movflags',
+              '+faststart',
+              '-avoid_negative_ts',
+              'make_zero',
+              '-y',
+              outName,
+            ],
+            // Lossless video copy + AAC audio transcode (e.g. MKV with Opus/FLAC audio)
+            [
+              '-ss',
+              safeOffset.toFixed(3),
+              '-i',
+              inPath,
+              '-t',
+              safeDur.toFixed(3),
+              '-c:v',
+              'copy',
+              '-c:a',
+              'aac',
+              '-b:a',
+              '128k',
+              '-movflags',
+              '+faststart',
+              '-avoid_negative_ts',
+              'make_zero',
+              '-y',
+              outName,
+            ],
+            // Lossless video-only copy fallback
+            [
+              '-ss',
+              safeOffset.toFixed(3),
+              '-i',
+              inPath,
+              '-t',
+              safeDur.toFixed(3),
+              '-c:v',
+              'copy',
+              '-an',
+              '-movflags',
+              '+faststart',
+              '-avoid_negative_ts',
+              'make_zero',
+              '-y',
+              outName,
+            ],
+          ]
+        : [
+            // Bilibili DASH slice is already video-only H.264/HEVC MP4 stream
+            [
+              '-ss',
+              safeOffset.toFixed(3),
+              '-i',
+              inPath,
+              '-t',
+              safeDur.toFixed(3),
+              '-c:v',
+              'copy',
+              '-an',
+              '-movflags',
+              '+faststart',
+              '-avoid_negative_ts',
+              'make_zero',
+              '-y',
+              outName,
+            ],
+          ]
+
+      for (const args of attempts) {
+        const code = await ffmpeg.exec(args, -1, { signal })
+        if (code === 0) {
+          const bytes = await readValidOutput()
+          if (bytes) {
+            done = true
+            runsOnInstance += 1
+            onProgress?.({ stage: 'done', ratio: 1 })
+            return {
+              mp4Blob: new Blob([bytes], { type: 'video/mp4' }),
+              bytes: bytes.byteLength,
+              losslessCopy: true,
+            }
+          }
+        }
+        await ffmpeg.deleteFile(outName).catch(() => {})
+      }
+    }
+
+    // Tier 3: Original-resolution visually lossless H.264 encode (for cropped clips or WebM/OGV/AVI/WMV/GIF)
+    if (!done) {
+      const filters = []
+      if (ext === 'gif') {
+        filters.push(
+          `trim=start=${safeOffset.toFixed(3)}:duration=${safeDur.toFixed(3)}`,
+          'setpts=PTS-STARTPTS'
+        )
+      }
+      if (hasCrop) {
+        const cw = Math.max(0.05, Math.min(1, crop.w)).toFixed(4)
+        const ch = Math.max(0.05, Math.min(1, crop.h)).toFixed(4)
+        const cx = Math.max(0, Math.min(1 - Number(cw), crop.x)).toFixed(4)
+        const cy = Math.max(0, Math.min(1 - Number(ch), crop.y)).toFixed(4)
+        filters.push(`crop=iw*${cw}:ih*${ch}:iw*${cx}:ih*${cy}`)
+      }
+      // H.264 yuv420p requires even dimensions without scaling down original resolution
+      filters.push('scale=trunc(iw/2)*2:trunc(ih/2)*2')
+
+      const args = [
+        ...(ext === 'gif'
+          ? ['-i', inPath]
+          : ['-ss', safeOffset.toFixed(3), '-i', inPath, '-t', safeDur.toFixed(3)]),
+        '-vf',
+        filters.join(','),
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '18',
+        '-pix_fmt',
+        'yuv420p',
+        ...(mediaFile && ext !== 'gif' ? ['-c:a', 'aac', '-b:a', '128k'] : ['-an']),
+        '-movflags',
+        '+faststart',
+        '-y',
+        outName,
+      ]
+      const code = await ffmpeg.exec(args, -1, { signal })
+      if (code !== 0) {
+        const err = new Error(`Original MP4 export failed (code ${code})`)
+        err.stderrLines = [...stderrLines]
+        throw err
+      }
+      const bytes = await readValidOutput()
+      if (!bytes) {
+        const err = new Error('Output MP4 is empty')
+        err.code = 'START_OUT_OF_RANGE'
+        err.stderrLines = [...stderrLines]
+        throw err
+      }
+      runsOnInstance += 1
+      onProgress?.({ stage: 'done', ratio: 1 })
+      return {
+        mp4Blob: new Blob([bytes], { type: 'video/mp4' }),
+        bytes: bytes.byteLength,
+        losslessCopy: false,
+      }
+    }
+  } catch (err) {
+    if (err && !err.stderrLines && stderrLines.length) {
+      err.stderrLines = [...stderrLines]
+    }
+    terminateEncoder()
+    throw err
+  } finally {
+    ffmpeg.off('log', logHandler)
+    ffmpeg.off('progress', progressHandler)
+    if (activeInstance === ffmpeg) {
+      if (attached) await attached.cleanup()
+      await ffmpeg.deleteFile(outName).catch(() => {})
+    }
+  }
+}
