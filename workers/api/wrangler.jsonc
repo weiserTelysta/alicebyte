@@ -60,7 +60,7 @@
   },
   "vars": {
     "SITE_ORIGIN": "https://alicebyte.com",
-    "MEDIA_PUBLIC_BASE": "https://alicebyte.com/api/media",
+    "MEDIA_PUBLIC_BASE": "https://media.alicebyte.com",
     "ADMIN_EMAIL": "weiser@telysta.com",
     "MAIL_PROVIDER": "smtp",
     "SMTP_HOST": "smtp.exmail.qq.com",

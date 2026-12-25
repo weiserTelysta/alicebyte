@@ -261,7 +261,7 @@ export async function handleAmberSharePage(
     : `${row.title} — ${catLabel}分区高压缩 B 站动图（${row.width}×${row.height}，${fmtBytes(row.gif_bytes)}），由 ${row.author_name} 制作于 AliceByte 赛博琥珀。`
   const biliUrl = `https://www.bilibili.com/video/${encodeURIComponent(row.bvid)}?p=${row.bili_page || 1}&t=${Math.floor(row.start_sec || 0)}`
   const studioUrl = `/products/cyber-amber/gallery?amber=${encodeURIComponent(row.id)}`
-  const dlUrl = `${gifUrl}?dl=1&name=${encodeURIComponent(`${row.bvid}-${row.id}.gif`)}`
+  const dlUrl = `${siteOrigin}/api/media/${row.public_gif_key}?dl=1&name=${encodeURIComponent(`${row.bvid}-${row.id}.gif`)}`
   const publishedIso = new Date((row.approved_at || row.updated_at || 0) * 1000).toISOString()
 
   const jsonLd = JSON.stringify({
@@ -279,6 +279,10 @@ export async function handleAmberSharePage(
         uploadDate: publishedIso,
         url: canonical,
         creator: { '@type': 'Person', name: row.author_name },
+        creditText: `${row.author_name} · AliceByte 赛博琥珀 (${row.bvid})`,
+        copyrightNotice: `原片版权归原视频创作者所有（${row.bvid}）；本动图由 ${row.author_name} 制作于 AliceByte 赛博琥珀，版权与下架请联系 weiser@alicebyte.com。`,
+        license: `${siteOrigin}/about`,
+        acquireLicensePage: `${siteOrigin}/about`,
         keywords: [catLabel, ...tags].join(', '),
         interactionStatistic: [
           {
