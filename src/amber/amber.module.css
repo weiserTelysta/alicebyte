@@ -1290,14 +1290,13 @@
 }
 
 .root :global(.offline-steps) {
-  padding: 14px 16px;
-  border-radius: 14px;
+  display: block;
+  padding: 11px 16px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--paper) 70%, transparent);
   border: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
   font-size: 13px;
   color: var(--muted);
-  display: grid;
-  gap: 8px;
 }
 
 .root :global(.offline-steps) strong {
@@ -1306,7 +1305,7 @@
 }
 
 .root :global(.offline-steps) ol {
-  margin: 0;
+  margin: 10px 0 0;
   padding-left: 18px;
   display: grid;
   gap: 6px;
@@ -1692,6 +1691,7 @@
 }
 
 .root :global(.offline-firefox-note) {
+  margin: 8px 0 0;
   font-size: 12.5px;
   line-height: 1.55;
   color: var(--muted);
