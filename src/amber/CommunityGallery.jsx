@@ -216,7 +216,8 @@ export function CommunityGallery({
 
   const authTsRef = useRef(null)
   const uploadTsRef = useRef(null)
-  const [authTsToken] = useTurnstile(authTsRef, authOpen && authTab !== 'login', 'auth')
+  const initializedUploadRef = useRef(null)
+  const [authTsToken] = useTurnstile(authTsRef, authOpen && !mfaTicket, 'auth')
   const [uploadTsToken] = useTurnstile(uploadTsRef, uploadOpen, 'upload')
 
   // Batched impression queue (deduped across Studio <-> Gallery transitions)
@@ -772,8 +773,27 @@ export function CommunityGallery({
     if (!detailItem) return
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        if (editingItem) {
+          setEditingItem(null)
+          return
+        }
+        if (reportTarget) {
+          setReportTarget(null)
+          return
+        }
         closeDetail()
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        if (editingItem || reportTarget) return
+        const target = e.target
+        if (
+          target instanceof HTMLElement &&
+          (target.isContentEditable ||
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT')
+        ) {
+          return
+        }
         const idx = items.findIndex((i) => i.id === detailItem.id)
         if (idx < 0 || items.length <= 1) return
         const nextIdx =
@@ -783,7 +803,7 @@ export function CommunityGallery({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detailItem, items])
+  }, [detailItem, items, editingItem, reportTarget])
 
   useEffect(() => {
     if (!menuOpen && !notifOpen && !periodMenuOpen && !moreCatOpen) return
@@ -821,46 +841,55 @@ export function CommunityGallery({
     return () => clearInterval(timer)
   }, [codeCooldown])
 
+  const hasSignedInUser = Boolean(user)
   useEffect(() => {
-    if (!uploadTriggerResult) return
-    if (!user) {
+    if (!uploadTriggerResult) {
+      initializedUploadRef.current = null
+      return
+    }
+    if (!hasSignedInUser) {
       setAuthTab('login')
       setAuthOpen(true)
-    } else {
-      const meta = uploadTriggerResult.sourceMeta || {}
-      const mapped = mapBiliCategory(meta.tid, meta.tname)
-      const ctxZoneSlug = defaultSubmissionContext?.zoneSlug || ''
-      const ctxZone = ctxZoneSlug ? zones.find((z) => z.slug === ctxZoneSlug) : null
-      const titleLower = String(meta.title || '').toLowerCase()
-      const autoMatchedZones = ctxZoneSlug
-        ? [ctxZoneSlug]
-        : zones
-            .filter((z) =>
-              (z.effectiveMatchTags || [z.nameZh, z.slug]).some(
-                (tok) => tok && tok.length >= 2 && titleLower.includes(String(tok).toLowerCase())
-              )
-            )
-            .map((z) => z.slug)
-      const firstMatchedZone = ctxZone || zones.find((z) => autoMatchedZones.includes(z.slug))
-      const presetCategory =
-        defaultSubmissionContext?.category ||
-        (mapped !== 'other' ? mapped : firstMatchedZone?.baseCategory || 'other')
-      const validIds = new Set(copy.tags.map((x) => x.id))
-      setUploadTitle(meta.title?.slice(0, 56) || '')
-      setUploadBvidInput(meta.bvid || '')
-      setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
-      setAutoDetectedTname(
-        !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
-      )
-      setUploadZoneSlugs(autoMatchedZones)
-      setUploadCaption('')
-      setUploadTagInput('')
-      const initTag = defaultSubmissionContext?.tag || (ctxZone ? ctxZone.nameZh.replace(/\s+/g, '') : '')
-      setUploadTags(initTag ? [initTag.slice(0, 16)] : [])
-      setUploadMsg('')
-      setUploadOpen(true)
+      return
     }
-  }, [uploadTriggerResult, user, defaultSubmissionContext, copy.tags, zones])
+    // Only initialize form fields once per trigger object so updating user.todayUploadCount
+    // after submit (or async zones arrival) never wipes out the confirmation message or user edits.
+    if (initializedUploadRef.current === uploadTriggerResult) return
+    initializedUploadRef.current = uploadTriggerResult
+
+    const meta = uploadTriggerResult.sourceMeta || {}
+    const mapped = mapBiliCategory(meta.tid, meta.tname)
+    const ctxZoneSlug = defaultSubmissionContext?.zoneSlug || ''
+    const ctxZone = ctxZoneSlug ? zones.find((z) => z.slug === ctxZoneSlug) : null
+    const titleLower = String(meta.title || '').toLowerCase()
+    const autoMatchedZones = ctxZoneSlug
+      ? [ctxZoneSlug]
+      : zones
+          .filter((z) =>
+            (z.effectiveMatchTags || [z.nameZh, z.slug]).some(
+              (tok) => tok && tok.length >= 2 && titleLower.includes(String(tok).toLowerCase())
+            )
+          )
+          .map((z) => z.slug)
+    const firstMatchedZone = ctxZone || zones.find((z) => autoMatchedZones.includes(z.slug))
+    const presetCategory =
+      defaultSubmissionContext?.category ||
+      (mapped !== 'other' ? mapped : firstMatchedZone?.baseCategory || 'other')
+    const validIds = new Set(copy.tags.map((x) => x.id))
+    setUploadTitle(meta.title?.slice(0, 56) || '')
+    setUploadBvidInput(meta.bvid || '')
+    setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
+    setAutoDetectedTname(
+      !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
+    )
+    setUploadZoneSlugs(autoMatchedZones)
+    setUploadCaption('')
+    setUploadTagInput('')
+    const initTag = defaultSubmissionContext?.tag || (ctxZone ? ctxZone.nameZh.replace(/\s+/g, '') : '')
+    setUploadTags(initTag ? [initTag.slice(0, 16)] : [])
+    setUploadMsg('')
+    setUploadOpen(true)
+  }, [uploadTriggerResult, hasSignedInUser, defaultSubmissionContext, copy.tags, zones])
 
   // IntersectionObserver for exposure-debiased impression batching
   const flushImpressions = useCallback(() => {
@@ -1147,7 +1176,13 @@ export function CommunityGallery({
       if (uploadTsToken) form.append('turnstileToken', uploadTsToken)
       form.append('gif', uploadTriggerResult.gifBlob, `${linkedBvid}.gif`)
       if (uploadTriggerResult.posterBlob) {
-        form.append('poster', uploadTriggerResult.posterBlob, 'poster.webp')
+        const posterExt =
+          uploadTriggerResult.posterBlob.type === 'image/jpeg'
+            ? 'jpg'
+            : uploadTriggerResult.posterBlob.type === 'image/png'
+              ? 'png'
+              : 'webp'
+        form.append('poster', uploadTriggerResult.posterBlob, `poster.${posterExt}`)
       }
       const res = await fetch('/api/amber/upload', {
         method: 'POST',
@@ -2295,7 +2330,7 @@ export function CommunityGallery({
                       onChange={(e) => setPassword(e.target.value)}
                     />
                   </label>
-                  {authTab !== 'login' && TURNSTILE_SITE_KEY && <div ref={authTsRef} />}
+                  {TURNSTILE_SITE_KEY && <div ref={authTsRef} />}
                   {authMsg && <p className="form-msg">{authMsg}</p>}
                   <button type="submit" className="button primary" disabled={authBusy}>
                     {authTab === 'login'

@@ -182,9 +182,14 @@ export async function verifyUserMfaInput(
   const secret = await decryptTotpSecret(env, mfa.totp_secret_enc)
   const totp = await verifyTotpCode(secret, clean, nowSec, mfa.last_used_step)
   if (totp.valid) {
-    await env.DB.prepare('UPDATE user_mfa SET last_used_step = ?1, updated_at = ?2 WHERE user_id = ?3')
+    const res = await env.DB.prepare(
+      'UPDATE user_mfa SET last_used_step = ?1, updated_at = ?2 WHERE user_id = ?3 AND last_used_step < ?1'
+    )
       .bind(totp.step, nowSec, mfa.user_id)
       .run()
+    if ((res.meta?.changes ?? 0) !== 1) {
+      return { ok: false, via: 'none' }
+    }
     return { ok: true, via: 'totp' }
   }
 
@@ -199,12 +204,16 @@ export async function verifyUserMfaInput(
     const digest = await sha256Hex(`mfa-rec:${env.AUTH_PEPPER}:${norm}`)
     const idx = hashes.indexOf(digest)
     if (idx >= 0) {
-      hashes.splice(idx, 1)
-      await env.DB.prepare(
-        'UPDATE user_mfa SET recovery_codes_json = ?1, updated_at = ?2 WHERE user_id = ?3'
+      const nextHashes = [...hashes]
+      nextHashes.splice(idx, 1)
+      const res = await env.DB.prepare(
+        'UPDATE user_mfa SET recovery_codes_json = ?1, updated_at = ?2 WHERE user_id = ?3 AND recovery_codes_json = ?4'
       )
-        .bind(JSON.stringify(hashes), nowSec, mfa.user_id)
+        .bind(JSON.stringify(nextHashes), nowSec, mfa.user_id, mfa.recovery_codes_json)
         .run()
+      if ((res.meta?.changes ?? 0) !== 1) {
+        return { ok: false, via: 'none' }
+      }
       return { ok: true, via: 'recovery' }
     }
   }

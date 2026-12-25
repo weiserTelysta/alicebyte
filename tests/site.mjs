@@ -550,6 +550,109 @@ try {
   await gallery.getByRole('button', { name: '15 fps' }).click()
   assert.match(await gallery.getByRole('radio', { checked: true }).textContent(), /640p·15/)
 
+  // P0-3 regression: Studio SEO guide, FAQ accordion & footer must be visible
+  assert.equal(await gallery.locator('#amber-guide-heading').isVisible(), true)
+  assert.equal(await gallery.locator('#cyber-amber-faq-0').count(), 1)
+
+  // P0-1 regression: Mock Cyber Amber Bridge protocol to verify GET_PLAYINFO (no play.mode, segmentBase.*)
+  // and FETCH_MEDIA_RANGE ({ url, start, end, mediaToken }) + parseSidxBox(idxBytes, idxRange.end) contract
+  await gallery.evaluate(() => {
+    window.__bridgeRangeCalls = []
+    // Build minimal valid 44-byte ISO BMFF sidx v0 box (1 segment: 0..20s, 128 bytes)
+    const sidx = new Uint8Array(44)
+    const dv = new DataView(sidx.buffer)
+    dv.setUint32(0, 44) // size
+    dv.setUint32(4, 0x73696478) // 'sidx'
+    dv.setUint32(8, 0) // v0 + flags
+    dv.setUint32(12, 1) // refId
+    dv.setUint32(16, 1000) // timescale
+    dv.setUint32(20, 0) // ept
+    dv.setUint32(24, 0) // firstOffset
+    dv.setUint16(28, 0) // reserved
+    dv.setUint16(30, 1) // 1 segment
+    dv.setUint32(32, 128) // referencedSize = 128 bytes
+    dv.setUint32(36, 20000) // duration = 20s
+    dv.setUint32(40, 0x80000000) // startsWithSap
+    const initStub = new Uint8Array([0x00, 0x00, 0x00, 0x08, 0x66, 0x74, 0x79, 0x70])
+    const combinedHead = new Uint8Array(initStub.length + sidx.length)
+    combinedHead.set(initStub, 0)
+    combinedHead.set(sidx, initStub.length)
+    window.addEventListener('message', (e) => {
+      const msg = e.data
+      if (!msg || msg.channel !== 'alicebyte:cyber-amber:v1' || msg.source !== 'alicebyte-page') return
+      const reply = (ok, data, errorMsg) =>
+        window.postMessage(
+          {
+            channel: 'alicebyte:cyber-amber:v1',
+            source: 'cyber-amber-bridge',
+            id: msg.id,
+            ok,
+            data,
+            ...(errorMsg ? { error: { code: errorMsg, message: errorMsg } } : {}),
+          },
+          window.location.origin
+        )
+      if (msg.action === 'PING') {
+        reply(true, { version: '1.0.4', kind: 'extension' })
+      } else if (msg.action === 'GET_VIDEO_META') {
+        reply(true, {
+          bvid: msg.payload.bvid,
+          cid: 123456,
+          title: 'Mock Bridge Test',
+          tid: 4,
+          tname: '游戏',
+          pages: [{ cid: 123456, page: 1, part: 'P1' }],
+        })
+      } else if (msg.action === 'GET_PLAYINFO') {
+        reply(true, {
+          format: 'dash',
+          mediaToken: 'tok_bridge_contract',
+          dash: {
+            video: [
+              {
+                codecid: 7,
+                width: 1280,
+                baseUrl: 'https://upos-sz-mirrorcos.bilivideo.com/mock.m4s',
+                segmentBase: { initialization: '0-7', indexRange: '8-51' },
+              },
+            ],
+          },
+        })
+      } else if (msg.action === 'FETCH_MEDIA_RANGE') {
+        window.__bridgeRangeCalls.push({
+          url: msg.payload?.url,
+          start: msg.payload?.start,
+          end: msg.payload?.end,
+          mediaToken: msg.payload?.mediaToken,
+        })
+        if (msg.payload?.start === 0 && msg.payload?.end === 51) {
+          reply(true, { buffer: combinedHead.buffer.slice(0) })
+        } else {
+          // Stop cleanly right after verifying the resolved segment byte range (52..179)
+          reply(false, null, 'MOCK_RANGE_VERIFIED')
+        }
+      }
+    })
+  })
+  await gallery.locator('#amber-url').fill('BV1xx411c7mD')
+  await gallery.locator('form button[type="submit"]').click()
+  await gallery.locator('p[role="alert"]').filter({ hasText: 'MOCK_RANGE_VERIFIED' }).waitFor()
+  const bridgeCalls = await gallery.evaluate(() => window.__bridgeRangeCalls)
+  assert.deepEqual(bridgeCalls, [
+    {
+      url: 'https://upos-sz-mirrorcos.bilivideo.com/mock.m4s',
+      start: 0,
+      end: 51,
+      mediaToken: 'tok_bridge_contract',
+    },
+    {
+      url: 'https://upos-sz-mirrorcos.bilivideo.com/mock.m4s',
+      start: 52,
+      end: 179,
+      mediaToken: 'tok_bridge_contract',
+    },
+  ])
+
   // Dedicated gallery page: wide full showcase with filters, language switcher in top-right, pure-typography split zones + heatboard BELOW gallery, and COOP/COEP.
   await gallery.locator('.gallery-more-link').click()
   await gallery.waitForURL('**/products/cyber-amber/gallery')

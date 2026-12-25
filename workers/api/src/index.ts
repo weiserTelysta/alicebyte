@@ -33,7 +33,7 @@ function applySecurityHeaders(response: Response, isConsole: boolean): Response 
     headers.set('X-Frame-Options', 'DENY')
     headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://media.alicebyte.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+      "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://media.alicebyte.com; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     )
   }
   return new Response(response.body, { status: response.status, headers })
@@ -288,7 +288,7 @@ export default {
       ) {
         const key = pathname.slice('/api/media/'.length)
         const isValidMedia =
-          /^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp)$/.test(key) ||
+          /^amber\/[a-zA-Z0-9_-]+\.(?:gif|webp|png|jpg)$/.test(key) ||
           /^avatar\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key) ||
           /^zone\/[a-zA-Z0-9_-]+\.(?:webp|png|jpg)$/.test(key) ||
           /^fonts\/noto-serif-sc\/[a-zA-Z0-9._-]+\.woff2$/.test(key)
@@ -296,9 +296,14 @@ export default {
           response = json({ error: '资源路径无效。', code: 'NOT_FOUND' }, 404)
         } else {
           const wantDownload = url.searchParams.get('dl') === '1'
-          const rawName = (url.searchParams.get('name') || key.split('/').pop() || 'cyber-amber.gif')
-            .replace(/[^a-zA-Z0-9._-]/g, '_')
-            .slice(0, 80)
+          const keyExtMatch = /\.([a-z0-9]+)$/i.exec(key)
+          const keyExt = keyExtMatch ? keyExtMatch[1].toLowerCase() : 'gif'
+          const rawBase = (url.searchParams.get('name') || key.split('/').pop() || `cyber-amber.${keyExt}`)
+            .replace(/^\.+/, '')
+            .replace(/\.[^.]+$/, '')
+            .replace(/[^a-zA-Z0-9_-]/g, '_')
+            .slice(0, 68)
+          const rawName = `${rawBase || 'cyber-amber'}.${keyExt}`
           const cache =
             typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
           const cacheKey = new Request(url.origin + pathname, { method: 'GET' })

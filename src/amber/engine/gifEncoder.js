@@ -15,6 +15,7 @@ const WORK_MOUNT_DIR = '/work'
 let activeInstance = null
 let activeMode = null
 let runsOnInstance = 0
+let loadingPromise = null
 
 function resolveWasmBase() {
   if (typeof window !== 'undefined') {
@@ -56,45 +57,61 @@ async function ensureLoaded(onProgress, signal) {
     terminateEncoder()
   }
   if (activeInstance?.loaded) return { ffmpeg: activeInstance, multiThread: wantMt }
+  if (loadingPromise) return loadingPromise
 
-  const ffmpeg = new FFmpeg()
-  const origin = window.location.origin
-  const wasmBase = resolveWasmBase()
+  loadingPromise = (async () => {
+    const ffmpeg = new FFmpeg()
+    const origin = window.location.origin
+    const wasmBase = resolveWasmBase()
 
-  onProgress?.({ stage: 'wasm', ratio: 0.08 })
-  try {
-    await ffmpeg.load(
-      {
-        classWorkerURL: `${origin}/vendor/ffmpeg/worker.js`,
-        coreURL: `${origin}/vendor/ffmpeg/${mode}/ffmpeg-core.js`,
-        wasmURL: `${wasmBase}/${mode}/ffmpeg-core.wasm`,
-      },
-      { signal }
-    )
-    activeInstance = ffmpeg
-    activeMode = mode
-    runsOnInstance = 0
-    return { ffmpeg, multiThread: wantMt }
-  } catch (err) {
+    onProgress?.({ stage: 'wasm', ratio: 0.08 })
     try {
-      ffmpeg.terminate()
-    } catch {}
-    if (wantMt && err?.name !== 'AbortError') {
-      const fallback = new FFmpeg()
-      await fallback.load(
+      await ffmpeg.load(
         {
           classWorkerURL: `${origin}/vendor/ffmpeg/worker.js`,
-          coreURL: `${origin}/vendor/ffmpeg/st/ffmpeg-core.js`,
-          wasmURL: `${wasmBase}/st/ffmpeg-core.wasm`,
+          coreURL: `${origin}/vendor/ffmpeg/${mode}/ffmpeg-core.js`,
+          wasmURL: `${wasmBase}/${mode}/ffmpeg-core.wasm`,
         },
         { signal }
       )
-      activeInstance = fallback
-      activeMode = 'st'
+      activeInstance = ffmpeg
+      activeMode = mode
       runsOnInstance = 0
-      return { ffmpeg: fallback, multiThread: false }
+      return { ffmpeg, multiThread: wantMt }
+    } catch (err) {
+      try {
+        ffmpeg.terminate()
+      } catch {}
+      if (wantMt && err?.name !== 'AbortError') {
+        const fallback = new FFmpeg()
+        try {
+          await fallback.load(
+            {
+              classWorkerURL: `${origin}/vendor/ffmpeg/worker.js`,
+              coreURL: `${origin}/vendor/ffmpeg/st/ffmpeg-core.js`,
+              wasmURL: `${wasmBase}/st/ffmpeg-core.wasm`,
+            },
+            { signal }
+          )
+          activeInstance = fallback
+          activeMode = 'st'
+          runsOnInstance = 0
+          return { ffmpeg: fallback, multiThread: false }
+        } catch (fallbackErr) {
+          try {
+            fallback.terminate()
+          } catch {}
+          throw fallbackErr
+        }
+      }
+      throw err
     }
-    throw err
+  })()
+
+  try {
+    return await loadingPromise
+  } finally {
+    loadingPromise = null
   }
 }
 
@@ -121,6 +138,7 @@ async function attachInputSource(ffmpeg, { mediaFile, mediaBytes, inputExt = 'mp
     })
     let mounted = false
     try {
+      await ffmpeg.unmount(WORK_MOUNT_DIR).catch(() => {})
       await ffmpeg.createDir(WORK_MOUNT_DIR).catch(() => {})
       mounted = Boolean(await ffmpeg.mount('WORKERFS', { files: [safeFile] }, WORK_MOUNT_DIR))
     } catch {
@@ -204,11 +222,31 @@ export async function probeMediaDuration(mediaFile, inputExt = 'mkv', signal) {
         await ffmpeg.deleteFile(outPath).catch(() => {})
         if (Number.isFinite(parsed) && parsed > 0) return parsed
       }
-    } catch {}
+    } catch (probeErr) {
+      if (signal?.aborted || probeErr?.name === 'AbortError') {
+        terminateEncoder()
+        throw probeErr
+      }
+      if (/timeout|timed out/i.test(String(probeErr?.message || ''))) {
+        terminateEncoder()
+        return null
+      }
+    }
 
     // Fallback: parse `Duration: HH:MM:SS.xx` from `ffmpeg -i` log output
     logLines.length = 0
-    await ffmpeg.exec(['-i', attached.inputPath], 6000, { signal }).catch(() => {})
+    try {
+      await ffmpeg.exec(['-i', attached.inputPath], 6000, { signal })
+    } catch (execErr) {
+      if (signal?.aborted || execErr?.name === 'AbortError') {
+        terminateEncoder()
+        throw execErr
+      }
+      if (/timeout|timed out/i.test(String(execErr?.message || ''))) {
+        terminateEncoder()
+        return null
+      }
+    }
     const joined = logLines.join('\n')
     const dm = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(joined)
     if (dm) {
@@ -216,11 +254,17 @@ export async function probeMediaDuration(mediaFile, inputExt = 'mkv', signal) {
       if (Number.isFinite(secs) && secs > 0) return secs
     }
     return null
-  } catch {
+  } catch (err) {
+    if (signal?.aborted || err?.name === 'AbortError') {
+      terminateEncoder()
+      throw err
+    }
     return null
   } finally {
     ffmpeg.off('log', logHandler)
-    if (attached) await attached.cleanup()
+    if (activeInstance === ffmpeg && attached) {
+      await attached.cleanup()
+    }
   }
 }
 
@@ -242,9 +286,16 @@ async function extractFirstFrameWebp(gifBlob) {
     canvas.height = height
     const ctx = canvas.getContext('2d')
     ctx.drawImage(img, 0, 0, width, height)
-    const posterBlob = await new Promise((resolve) =>
+    let posterBlob = await new Promise((resolve) =>
       canvas.toBlob((blob) => resolve(blob), 'image/webp', 0.84)
     )
+    // Safari / iOS WebKit lacks WebP canvas encoding and silently returns image/png; fall back to compact JPEG
+    if (!posterBlob || posterBlob.type !== 'image/webp') {
+      const jpegBlob = await new Promise((resolve) =>
+        canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.86)
+      )
+      if (jpegBlob) posterBlob = jpegBlob
+    }
     return { posterBlob, width, height }
   } catch {
     return null
@@ -275,7 +326,18 @@ export async function encodeClipToGif({
   const paletteName = 'palette.png'
   const outputName = 'output.gif'
 
+  const safeOffset = Math.max(0, Number(trimOffsetSec) || 0)
+  const safeDur = Math.max(0.1, Number(durationSec) || 5)
+  const isGifInput = ext === 'gif'
+
   const filters = []
+  // GIF has no keyframe index; trim inside the filtergraph so Pass 2 never applies -ss/-t to palette.png
+  if (isGifInput) {
+    filters.push(
+      `trim=start=${safeOffset.toFixed(3)}:duration=${safeDur.toFixed(3)}`,
+      'setpts=PTS-STARTPTS'
+    )
+  }
   if (
     crop &&
     crop.w > 0.05 &&
@@ -289,16 +351,15 @@ export async function encodeClipToGif({
     filters.push(`crop=iw*${cw}:ih*${ch}:iw*${cx}:ih*${cy}`)
   }
   filters.push(`fps=${fps}`)
-  filters.push(`scale=${width}:-1:flags=lanczos`)
+  // Long-edge cap prevents 9:16 portrait mobile recordings from exploding to 480x853 (3x pixels) and avoids upscaling
+  filters.push(
+    `scale='min(${width},iw)':'min(${width},ih)':force_original_aspect_ratio=decrease:flags=lanczos`
+  )
   const baseFilter = filters.join(',')
 
-  const safeOffset = Math.max(0, Number(trimOffsetSec) || 0)
-  const safeDur = Math.max(0.1, Number(durationSec) || 5)
-  // GIF has no keyframe index; place -ss after -i for accurate frame seeking when re-encoding a GIF
   const buildInputArgs = (inputPath) =>
-    ext === 'gif'
-      ? ['-i', inputPath, '-ss', safeOffset.toFixed(3), '-t', safeDur.toFixed(3)]
-      : ['-ss', safeOffset.toFixed(3), '-t', safeDur.toFixed(3), '-i', inputPath]
+    isGifInput ? ['-i', inputPath] : ['-ss', safeOffset.toFixed(3), '-i', inputPath]
+  const outDurArgs = isGifInput ? [] : ['-t', safeDur.toFixed(3)]
 
   const stderrLines = []
   const logHandler = ({ message }) => {
@@ -330,6 +391,7 @@ export async function encodeClipToGif({
     const p1Code = await ffmpeg.exec(
       [
         ...inArgs,
+        ...outDurArgs,
         '-an',
         '-vf',
         `${baseFilter},palettegen=max_colors=${Math.max(32, Math.min(256, Number(maxColors) || 256))}:stats_mode=diff`,
@@ -357,9 +419,10 @@ export async function encodeClipToGif({
         ...inArgs,
         '-i',
         paletteName,
+        ...outDurArgs,
         '-an',
         '-lavfi',
-        `${baseFilter}[x];[x][1:v]${paletteUseExpr}`,
+        `[0:v]${baseFilter}[x];[x][1:v]${paletteUseExpr}`,
         '-y',
         outputName,
       ],

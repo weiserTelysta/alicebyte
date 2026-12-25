@@ -191,7 +191,7 @@ export function OutputDock({
               {videoFallback && (
                 <p className="refine-fallback-note">
                   {copy.refineFallbackNote ||
-                    '当前格式暂不支持浏览器视频直播，已用生成动图预览裁切范围，可继续调整时间与裁切后重新生成。'}
+                    '当前格式暂不支持浏览器原生播放，已用生成动图预览裁切范围，可继续调整时间与裁切后重新生成。'}
                 </p>
               )}
               <div className="refine-controls">

@@ -1808,6 +1808,43 @@ document.getElementById('logout-btn')?.addEventListener('click', async () => {
   boot()
 })
 
+let consoleTsToken = ''
+let consoleTsWidgetId = null
+
+function ensureConsoleTurnstile(siteKey) {
+  const el = document.getElementById('login-turnstile')
+  if (!el || !siteKey) return
+  if (consoleTsWidgetId !== null) return
+  const renderWidget = () => {
+    if (!window.turnstile || consoleTsWidgetId !== null) return
+    el.innerHTML = ''
+    consoleTsWidgetId = window.turnstile.render(el, {
+      sitekey: siteKey,
+      action: 'auth',
+      callback: (tok) => {
+        consoleTsToken = tok || ''
+      },
+      'expired-callback': () => {
+        consoleTsToken = ''
+      },
+      'error-callback': () => {
+        consoleTsToken = ''
+      },
+    })
+  }
+  if (window.turnstile) {
+    renderWidget()
+  } else if (!document.querySelector('script[data-turnstile]')) {
+    const s = document.createElement('script')
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    s.async = true
+    s.defer = true
+    s.dataset.turnstile = '1'
+    s.onload = renderWidget
+    document.head.appendChild(s)
+  }
+}
+
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault()
   loginError.textContent = ''
@@ -1826,8 +1863,15 @@ loginForm.addEventListener('submit', async (e) => {
         email: String(fd.get('email') || '').trim(),
         password: String(fd.get('password') || ''),
         remember: true,
+        ...(consoleTsToken ? { turnstileToken: consoleTsToken } : {}),
       }),
     })
+    consoleTsToken = ''
+    if (window.turnstile && consoleTsWidgetId !== null) {
+      try {
+        window.turnstile.reset(consoleTsWidgetId)
+      } catch {}
+    }
     if (res.mfaRequired && res.mfaTicket) {
       pendingMfaTicket = res.mfaTicket
       loginForm.hidden = true
@@ -1881,10 +1925,17 @@ mfaForm?.addEventListener('submit', async (e) => {
 })
 
 async function boot(keepTab = false) {
-  let { user, hasRefresh } = await req('/api/auth/session').catch(() => ({
-    user: null,
-    hasRefresh: false,
-  }))
+  let { user, hasRefresh, turnstileEnabled, turnstileSiteKey } = await req('/api/auth/session').catch(
+    () => ({
+      user: null,
+      hasRefresh: false,
+      turnstileEnabled: false,
+      turnstileSiteKey: '',
+    })
+  )
+  if (!user && turnstileEnabled && turnstileSiteKey) {
+    ensureConsoleTurnstile(turnstileSiteKey)
+  }
   if (!user && hasRefresh) {
     const ref = await req('/api/auth/refresh', { method: 'POST' }).catch(() => ({ user: null }))
     user = ref.user || null

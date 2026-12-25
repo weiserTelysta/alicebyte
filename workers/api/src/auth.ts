@@ -290,7 +290,11 @@ function clearAuthCookies(request: Request, env: ApiEnv, res: Response): Respons
   return res
 }
 
-async function checkRateLimit(request: Request, env: ApiEnv, bucket: 'auth' | 'vote' | 'upload') {
+export async function checkRateLimit(
+  request: Request,
+  env: ApiEnv,
+  bucket: 'auth' | 'vote' | 'upload'
+) {
   const limiter =
     bucket === 'auth' ? env.AUTH_LIMITER : bucket === 'vote' ? env.VOTE_LIMITER : env.UPLOAD_LIMITER
   if (!limiter) return
@@ -346,9 +350,12 @@ export async function handleAuthRoutes(
     const cookies = parseCookies(request.headers.get('Cookie'))
     const hasRefresh = Boolean(!session && cookies[cookieName(REFRESH_COOKIE, secure)])
     const todayUploads = session ? await getTodayUploadCount(env, session.user.id) : undefined
+    const turnstileEnabled = env.TURNSTILE_ENABLED === 'true' && Boolean(env.TURNSTILE_SECRET)
     return json({
       user: publicUserView(session?.user ?? null, env.MEDIA_PUBLIC_BASE, todayUploads),
       hasRefresh,
+      turnstileEnabled,
+      turnstileSiteKey: turnstileEnabled ? env.TURNSTILE_SITE_KEY || '' : '',
     })
   }
 
@@ -626,21 +633,39 @@ export async function handleAuthRoutes(
     if (!ticket) throw new HttpError(400, '验证票据无效，请重新登录。', 'MFA_TICKET_INVALID')
     const now = nowSeconds()
     const ch = await env.DB.prepare(
-      'SELECT ticket, user_id, remember FROM mfa_challenges WHERE ticket = ?1 AND expires_at > ?2'
+      `UPDATE mfa_challenges
+          SET attempts = attempts + 1
+        WHERE ticket = ?1 AND expires_at > ?2 AND attempts < 5
+       RETURNING ticket, user_id, remember, attempts`
     )
       .bind(ticket, now)
-      .first<{ ticket: string; user_id: string; remember: number }>()
-    if (!ch) throw new HttpError(401, '二次验证已过期，请重新登录。', 'MFA_TICKET_EXPIRED')
+      .first<{ ticket: string; user_id: string; remember: number; attempts: number }>()
+    if (!ch) {
+      await env.DB.prepare('DELETE FROM mfa_challenges WHERE ticket = ?1').bind(ticket).run()
+      throw new HttpError(401, '二次验证已过期或尝试次数过多，请重新登录。', 'MFA_TICKET_EXPIRED')
+    }
 
     const mfa = await getUserMfa(env, ch.user_id)
     if (!mfa || mfa.enabled !== 1) {
+      await env.DB.prepare('DELETE FROM mfa_challenges WHERE ticket = ?1').bind(ticket).run()
       throw new HttpError(401, '二次验证状态异常，请重新登录。', 'MFA_INVALID')
     }
     const check = await verifyUserMfaInput(env, mfa, body.code, now)
     if (!check.ok) {
+      if (ch.attempts >= 5) {
+        await env.DB.prepare('DELETE FROM mfa_challenges WHERE ticket = ?1').bind(ticket).run()
+        throw new HttpError(429, '验证码错误次数过多，请重新登录。', 'MFA_TICKET_LOCKED')
+      }
       throw new HttpError(401, '动态验证码或恢复码无效。', 'MFA_CODE_INVALID')
     }
-    await env.DB.prepare('DELETE FROM mfa_challenges WHERE ticket = ?1').bind(ticket).run()
+    const consumedTicket = await env.DB.prepare(
+      'DELETE FROM mfa_challenges WHERE ticket = ?1 RETURNING ticket'
+    )
+      .bind(ticket)
+      .first<{ ticket: string }>()
+    if (!consumedTicket) {
+      throw new HttpError(401, '二次验证票据已失效，请重新登录。', 'MFA_TICKET_EXPIRED')
+    }
     const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?1 AND status = 'active'")
       .bind(ch.user_id)
       .first<UserRecord>()
@@ -686,11 +711,27 @@ export async function handleAuthRoutes(
       env.DB.prepare(
         `UPDATE sessions
             SET token_hash = ?1, refresh_hash = ?2, last_rotated_at = ?3,
-                expires_at = min(?4, absolute_expires_at), sudo_until = 0
+                expires_at = min(
+                  CASE
+                    WHEN EXISTS(SELECT 1 FROM users u WHERE u.id = sessions.user_id AND (u.role = 'superadmin' OR lower(u.email) = lower(?6)))
+                      THEN ?7
+                    ELSE ?4
+                  END,
+                  absolute_expires_at
+                ),
+                sudo_until = 0
           WHERE refresh_hash = ?5 AND absolute_expires_at > ?3
             AND EXISTS(SELECT 1 FROM users u WHERE u.id = sessions.user_id AND u.status = 'active' AND u.credential_version = sessions.credential_version)
          RETURNING id, user_id, persistent, expires_at, absolute_expires_at`
-      ).bind(nextAccessHash, nextRefreshHash, now, now + ACCESS_SECONDS, prevHash),
+      ).bind(
+        nextAccessHash,
+        nextRefreshHash,
+        now,
+        now + ACCESS_SECONDS,
+        prevHash,
+        env.ADMIN_EMAIL,
+        now + SUPER_ACCESS_SECONDS
+      ),
       env.DB.prepare(
         `INSERT OR IGNORE INTO used_session_refreshes(refresh_hash, session_id, used_at)
          SELECT ?1, id, ?2 FROM sessions WHERE refresh_hash = ?3`
@@ -720,7 +761,12 @@ export async function handleAuthRoutes(
       .first<UserRecord>()
     if (!user) throw new HttpError(401, '请重新登录。', 'SESSION_REQUIRED')
 
-    const res = json({ user: publicUserView(user) })
+    const effectiveRole =
+      user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase() ? 'superadmin' : user.role
+    const todayUploads = await getTodayUploadCount(env, user.id, now)
+    const res = json({
+      user: publicUserView({ ...user, role: effectiveRole }, env.MEDIA_PUBLIC_BASE, todayUploads),
+    })
     const remAccess = row.persistent ? Math.max(0, row.expires_at - now) : null
     const remRefresh = row.persistent ? Math.max(0, row.absolute_expires_at - now) : null
     res.headers.append('Set-Cookie', buildCookie(cookieName(SESSION_COOKIE, secure), nextAccess, remAccess, 'Lax', secure))

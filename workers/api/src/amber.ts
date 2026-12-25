@@ -1,5 +1,11 @@
-import { getAuthenticatedSession, getTodayUploadCount, recordAudit } from './auth'
-import { validateGifBinary, validateWebpBinary } from './gifValidator'
+import {
+  getAuthenticatedSession,
+  getTodayUploadCount,
+  recordAudit,
+  shanghaiDayStartSeconds,
+} from './auth'
+import { purgeCdnUrls } from './consoleAdmin'
+import { validateGifBinary, validatePosterBinary } from './gifValidator'
 import {
   HttpError,
   buildCookie,
@@ -45,8 +51,7 @@ const VALID_CATEGORIES = new Set([
   'car',
   'other',
 ])
-const DAILY_MAX_UPLOADS = 10
-const DAILY_MAX_BYTES = 64 * 1024 * 1024
+const DAILY_BASE_MAX_BYTES = 64 * 1024 * 1024
 const IMP_TOKEN_TTL_SEC = 15 * 60
 
 interface FeedRow {
@@ -719,19 +724,45 @@ export async function handleAmberRoutes(
 
     // Zero-pixel-decode binary safety checks (safe within 128 MiB Worker isolate)
     const gifInfo = validateGifBinary(gifBytes)
-    const posterByteLen = validateWebpBinary(posterBytes)
+    const posterInfo = validatePosterBinary(posterBytes)
 
-    // Per-user daily upload quota
+    // Unified atomic Shanghai-day upload quota reservation (eliminates UTC mismatch & TOCTOU)
     const now = nowSeconds()
-    const quotaKey = `upload:${session.user.id}:${Math.floor(now / 86400)}`
-    const quotaRow = await env.DB.prepare('SELECT count, bytes FROM rate_buckets WHERE key = ?1')
-      .bind(quotaKey)
-      .first<{ count: number; bytes: number }>()
-    if (
-      (quotaRow?.count || 0) >= DAILY_MAX_UPLOADS ||
-      (quotaRow?.bytes || 0) + gifInfo.bytes > DAILY_MAX_BYTES
-    ) {
-      throw new HttpError(429, '今日投稿额度已用完（每日最多 10 份或 64 MB）。', 'DAILY_QUOTA_EXCEEDED')
+    const shanghaiStart = shanghaiDayStartSeconds(now)
+    const quotaKey = `upload-quota:${session.user.id}:${shanghaiStart}`
+    let reservedQuota = false
+    if (dailyLimit !== null) {
+      if (dailyLimit <= 0) {
+        throw new HttpError(
+          429,
+          '你的账号当前投稿额度为 0，如需调整请联系管理员。',
+          'UPLOAD_QUOTA_EXCEEDED'
+        )
+      }
+      const byteCap = Math.max(DAILY_BASE_MAX_BYTES, dailyLimit * 8 * 1024 * 1024)
+      await env.DB.prepare(
+        `INSERT INTO rate_buckets(key, count, bytes, expires_at)
+         VALUES(?1, (SELECT count(*) FROM ambers WHERE author_id = ?2 AND created_at >= ?3), 0, ?4)
+         ON CONFLICT(key) DO NOTHING`
+      )
+        .bind(quotaKey, session.user.id, shanghaiStart, shanghaiStart + 90000)
+        .run()
+      const slot = await env.DB.prepare(
+        `UPDATE rate_buckets
+            SET count = count + 1, bytes = bytes + ?2
+          WHERE key = ?1 AND count < ?3 AND (bytes + ?2) <= ?4
+         RETURNING count, bytes`
+      )
+        .bind(quotaKey, gifInfo.bytes, dailyLimit, byteCap)
+        .first<{ count: number; bytes: number }>()
+      if (!slot) {
+        throw new HttpError(
+          429,
+          `今日投稿额度已用完（上限 ${dailyLimit} 份），次日 00:00 自动重置。`,
+          'UPLOAD_QUOTA_EXCEEDED'
+        )
+      }
+      reservedQuota = true
     }
 
     const amberId = crypto.randomUUID().replace(/-/g, '').slice(0, 16)
@@ -743,42 +774,42 @@ export async function handleAmberRoutes(
     let publicGifKey: string | null = null
     let publicPosterKey: string | null = null
 
-    if (autoApprove) {
-      publicGifKey = `amber/${amberId}-1.gif`
-      publicPosterKey = `amber/${amberId}-1.webp`
-      await Promise.all([
-        env.PUBLIC_BUCKET.put(publicGifKey, gifBytes, {
-          httpMetadata: {
-            contentType: 'image/gif',
-            cacheControl: 'public, max-age=31536000, immutable',
-          },
-        }),
-        env.PUBLIC_BUCKET.put(publicPosterKey, posterBytes, {
-          httpMetadata: {
-            contentType: 'image/webp',
-            cacheControl: 'public, max-age=31536000, immutable',
-          },
-        }),
-      ])
-    } else {
-      // Untrusted uploads go ONLY into private STAGING_BUCKET (no public domain)
-      stagingGifKey = `pending/${session.user.id}/${amberId}.gif`
-      stagingPosterKey = `pending/${session.user.id}/${amberId}.webp`
-      await Promise.all([
-        env.STAGING_BUCKET.put(stagingGifKey, gifBytes, {
-          httpMetadata: { contentType: 'image/gif' },
-        }),
-        env.STAGING_BUCKET.put(stagingPosterKey, posterBytes, {
-          httpMetadata: { contentType: 'image/webp' },
-        }),
-      ])
-    }
-
-    const initialScore = autoApprove
-      ? computeHotScore({ likeCount: 0, weightedImpressions: 0, approvedAt: now, now })
-      : 0
-
     try {
+      if (autoApprove) {
+        publicGifKey = `amber/${amberId}-1.gif`
+        publicPosterKey = `amber/${amberId}-1.${posterInfo.ext}`
+        await Promise.all([
+          env.PUBLIC_BUCKET.put(publicGifKey, gifBytes, {
+            httpMetadata: {
+              contentType: 'image/gif',
+              cacheControl: 'public, max-age=31536000, immutable',
+            },
+          }),
+          env.PUBLIC_BUCKET.put(publicPosterKey, posterBytes, {
+            httpMetadata: {
+              contentType: posterInfo.contentType,
+              cacheControl: 'public, max-age=31536000, immutable',
+            },
+          }),
+        ])
+      } else {
+        // Untrusted uploads go ONLY into private STAGING_BUCKET (no public domain)
+        stagingGifKey = `pending/${session.user.id}/${amberId}.gif`
+        stagingPosterKey = `pending/${session.user.id}/${amberId}.${posterInfo.ext}`
+        await Promise.all([
+          env.STAGING_BUCKET.put(stagingGifKey, gifBytes, {
+            httpMetadata: { contentType: 'image/gif' },
+          }),
+          env.STAGING_BUCKET.put(stagingPosterKey, posterBytes, {
+            httpMetadata: { contentType: posterInfo.contentType },
+          }),
+        ])
+      }
+
+      const initialScore = autoApprove
+        ? computeHotScore({ likeCount: 0, weightedImpressions: 0, approvedAt: now, now })
+        : 0
+
       const insertBatch: D1PreparedStatement[] = [
         env.DB.prepare(
           `INSERT INTO ambers(
@@ -803,7 +834,7 @@ export async function handleAmberRoutes(
           publicGifKey,
           publicPosterKey,
           gifInfo.bytes,
-          posterByteLen,
+          posterInfo.bytes,
           gifInfo.width,
           gifInfo.height,
           gifInfo.frameCount,
@@ -814,10 +845,6 @@ export async function handleAmberRoutes(
           autoApprove ? now : null,
           initialScore
         ),
-        env.DB.prepare(
-          `INSERT INTO rate_buckets(key, count, bytes, expires_at) VALUES(?1, 1, ?2, ?3)
-           ON CONFLICT(key) DO UPDATE SET count = count + 1, bytes = bytes + excluded.bytes`
-        ).bind(quotaKey, gifInfo.bytes, now + 86400),
       ]
       for (const t of tags) {
         insertBatch.push(
@@ -837,7 +864,15 @@ export async function handleAmberRoutes(
       }
       await env.DB.batch(insertBatch)
     } catch (err) {
-      // Rollback R2 writes if D1 insert fails to avoid orphan objects
+      // Rollback R2 writes and reserved quota slot if upload or D1 insert fails
+      if (reservedQuota) {
+        await env.DB.prepare(
+          'UPDATE rate_buckets SET count = max(0, count - 1), bytes = max(0, bytes - ?2) WHERE key = ?1'
+        )
+          .bind(quotaKey, gifInfo.bytes)
+          .run()
+          .catch(() => {})
+      }
       if (stagingGifKey) await env.STAGING_BUCKET.delete(stagingGifKey).catch(() => {})
       if (stagingPosterKey) await env.STAGING_BUCKET.delete(stagingPosterKey).catch(() => {})
       if (publicGifKey) await env.PUBLIC_BUCKET.delete(publicGifKey).catch(() => {})
@@ -1688,17 +1723,20 @@ export async function handleAmberRoutes(
         public_poster_key: string | null
       }>()
     if (!row) throw new HttpError(404, '作品不存在。', 'NOT_FOUND')
-    if (
-      row.author_id !== session.user.id &&
-      session.user.role !== 'admin' &&
-      session.user.role !== 'superadmin'
-    ) {
-      throw new HttpError(403, '无权删除他人的作品。', 'FORBIDDEN')
+    if (row.author_id !== session.user.id) {
+      throw new HttpError(
+        403,
+        session.user.role === 'admin' || session.user.role === 'superadmin'
+          ? '管理员下架他人作品请使用控制台「下架」（保留 30 天回收站与风控审计）。'
+          : '无权删除他人的作品。',
+        'FORBIDDEN'
+      )
     }
     if (row.staging_gif_key) await env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {})
     if (row.staging_poster_key) await env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {})
     if (row.public_gif_key) await env.PUBLIC_BUCKET.delete(row.public_gif_key).catch(() => {})
     if (row.public_poster_key) await env.PUBLIC_BUCKET.delete(row.public_poster_key).catch(() => {})
+    await purgeCdnUrls(env, [row.public_gif_key, row.public_poster_key])
 
     await env.DB.prepare(
       `UPDATE ambers SET status = 'removed', staging_gif_key = NULL, staging_poster_key = NULL,

@@ -153,6 +153,12 @@ try {
       const body = await response.text()
       assert.ok(body.includes('alicebyte-themes'))
       assert.equal(decode(body.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
+      // P0-3 regression: Cyber Amber studio page must render visible SEO guide, FAQ, and footer matching FAQPage JSON-LD
+      if (route.key === 'cyberAmber') {
+        assert.ok(body.includes('id="amber-guide-heading"'), `${path}: missing SEO guide heading`)
+        assert.ok(body.includes('id="cyber-amber-faq-0"'), `${path}: missing rendered FAQ accordion`)
+        assert.ok(body.includes('weiser@alicebyte.com'), `${path}: missing studio footer`)
+      }
     }
   }
   for (const path of [

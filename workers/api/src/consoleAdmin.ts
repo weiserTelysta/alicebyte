@@ -1,5 +1,5 @@
 import { pingIndexNow } from './amberPage'
-import { getAuthenticatedSession, recordAudit, shanghaiDayStartSeconds } from './auth'
+import { checkRateLimit, getAuthenticatedSession, recordAudit, shanghaiDayStartSeconds } from './auth'
 import { HttpError, json, nowSeconds, readJson } from './http'
 import { sendSecurityAlert } from './mail'
 import {
@@ -49,7 +49,7 @@ async function requireStaff(request: Request, env: ApiEnv): Promise<StaffSession
   throw new HttpError(403, '仅管理员或超级管理员可访问控制台。', 'ADMIN_REQUIRED')
 }
 
-async function purgeCdnUrls(env: ApiEnv, keys: Array<string | null>) {
+export async function purgeCdnUrls(env: ApiEnv, keys: Array<string | null>) {
   if (!env.CF_ZONE_ID || !env.CF_PURGE_TOKEN) return
   const base = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
   const files = keys.filter(Boolean).map((k) => `${base}/${k}`)
@@ -139,15 +139,34 @@ export async function handleConsoleApi(
   }
 
   if (subPath === '/api/security/sudo' && request.method === 'POST') {
+    await checkRateLimit(request, env, 'auth')
     if (!actorIsSuper) {
       throw new HttpError(403, '仅超级管理员可执行提权确认。', 'SUPERADMIN_REQUIRED')
     }
     const body = await readJson(request)
     const now = nowSeconds()
+    const sudoFailKey = `sudofail:${admin.id}:${Math.floor(now / 900)}`
+    const failRow = await env.DB.prepare('SELECT count FROM rate_buckets WHERE key = ?1')
+      .bind(sudoFailKey)
+      .first<{ count: number }>()
+    if ((failRow?.count ?? 0) >= 5) {
+      throw new HttpError(429, '提权验证失败次数过多，请 15 分钟后再试。', 'SUDO_LOCKED')
+    }
+
+    const recordSudoFail = async () => {
+      await env.DB.prepare(
+        `INSERT INTO rate_buckets(key, count, bytes, expires_at) VALUES(?1, 1, 0, ?2)
+         ON CONFLICT(key) DO UPDATE SET count = count + 1`
+      )
+        .bind(sudoFailKey, now + 900)
+        .run()
+    }
+
     const mfa = await getUserMfa(env, admin.id)
     if (mfa?.enabled === 1) {
       const check = await verifyUserMfaInput(env, mfa, body.code, now)
       if (!check.ok) {
+        await recordSudoFail()
         throw new HttpError(401, '动态验证码或恢复码无效。', 'MFA_CODE_INVALID')
       }
     } else {
@@ -157,9 +176,11 @@ export async function handleConsoleApi(
         .first<{ password_hash: string }>()
       const ok = await verifyPassword(pw, row?.password_hash ?? null, env.AUTH_PEPPER)
       if (!ok) {
+        await recordSudoFail()
         throw new HttpError(401, '当前密码校验失败。', 'INVALID_CREDENTIALS')
       }
     }
+    await env.DB.prepare('DELETE FROM rate_buckets WHERE key = ?1').bind(sudoFailKey).run()
     const sudoUntil = now + 300
     await env.DB.prepare('UPDATE sessions SET sudo_until = ?1 WHERE id = ?2')
       .bind(sudoUntil, staff.sessionId)
@@ -426,8 +447,14 @@ export async function handleConsoleApi(
       throw new HttpError(404, '暂存媒体对象缺失，无法过审。', 'STAGING_MISSING')
     }
 
+    const posterExtMatch = /\.(webp|png|jpg)$/.exec(row.staging_poster_key)
+    const posterExt = (posterExtMatch?.[1] || 'webp') as 'webp' | 'png' | 'jpg'
+    const posterContentType =
+      posterObj.httpMetadata?.contentType ||
+      (posterExt === 'png' ? 'image/png' : posterExt === 'jpg' ? 'image/jpeg' : 'image/webp')
+
     const pubGifKey = `amber/${amberId}-${row.storage_rev}.gif`
-    const pubPosterKey = `amber/${amberId}-${row.storage_rev}.webp`
+    const pubPosterKey = `amber/${amberId}-${row.storage_rev}.${posterExt}`
 
     await Promise.all([
       env.PUBLIC_BUCKET.put(pubGifKey, await gifObj.arrayBuffer(), {
@@ -438,7 +465,7 @@ export async function handleConsoleApi(
       }),
       env.PUBLIC_BUCKET.put(pubPosterKey, await posterObj.arrayBuffer(), {
         httpMetadata: {
-          contentType: 'image/webp',
+          contentType: posterContentType,
           cacheControl: 'public, max-age=31536000, immutable',
         },
       }),
@@ -452,16 +479,23 @@ export async function handleConsoleApi(
       now,
     })
 
-    await env.DB.prepare(
+    const approveRes = await env.DB.prepare(
       `UPDATE ambers
           SET status = 'approved', approved_at = ?1, updated_at = ?1, reviewed_by = ?2,
               public_gif_key = ?3, public_poster_key = ?4,
               staging_gif_key = NULL, staging_poster_key = NULL,
               hot_score = ?5
-        WHERE id = ?6`
+        WHERE id = ?6 AND status = 'pending'`
     )
       .bind(now, admin.id, pubGifKey, pubPosterKey, initialScore, amberId)
       .run()
+    if ((approveRes.meta?.changes ?? 0) !== 1) {
+      await Promise.all([
+        env.PUBLIC_BUCKET.delete(pubGifKey).catch(() => {}),
+        env.PUBLIC_BUCKET.delete(pubPosterKey).catch(() => {}),
+      ])
+      throw new HttpError(409, '该投稿已被其他管理员处理。', 'ALREADY_REVIEWED')
+    }
     await Promise.all([
       env.STAGING_BUCKET.delete(row.staging_gif_key).catch(() => {}),
       env.STAGING_BUCKET.delete(row.staging_poster_key).catch(() => {}),
@@ -644,16 +678,21 @@ export async function handleConsoleApi(
     const boost = Math.max(0.1, Math.min(3.0, Number(body.boostFactor) || 1.0))
     const status = body.hidden === true ? 'hidden' : body.hidden === false ? 'approved' : null
     if (status) {
-      await env.DB.prepare('UPDATE ambers SET boost_factor = ?1, status = ?2, updated_at = ?3 WHERE id = ?4')
+      const res = await env.DB.prepare(
+        "UPDATE ambers SET boost_factor = ?1, status = ?2, updated_at = ?3 WHERE id = ?4 AND status IN ('approved', 'hidden')"
+      )
         .bind(boost, status, nowSeconds(), amberId)
         .run()
+      if ((res.meta?.changes ?? 0) !== 1) {
+        throw new HttpError(409, '仅已过审或已隐藏的作品可切换可见状态。', 'INVALID_STATE_TRANSITION')
+      }
     } else {
       await env.DB.prepare('UPDATE ambers SET boost_factor = ?1, updated_at = ?2 WHERE id = ?3')
         .bind(boost, nowSeconds(), amberId)
         .run()
     }
     await recomputeRollingScores(env)
-    await bumpSystemGen(env, 'feed_gen')
+    await Promise.all([bumpSystemGen(env, 'feed_gen'), bumpSystemGen(env, 'zones_gen')])
     await recordAudit(env, admin.id, 'amber.boost', 'amber', amberId, { boost, status })
     return json({ ok: true, id: amberId, boostFactor: boost })
   }

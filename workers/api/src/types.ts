@@ -18,6 +18,7 @@ export interface ApiEnv {
   SMTP_USER: string
   MAIL_FROM: string
   TURNSTILE_ENABLED: string
+  TURNSTILE_SITE_KEY?: string
   AUTH_PEPPER: string
   VOTE_PEPPER: string
   IMP_PEPPER: string

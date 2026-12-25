@@ -516,12 +516,13 @@ export async function syncAmberZoneSlugs(
     const map = await resolveAmberZoneMemberships(env, [amberId])
     return map.get(amberId) || []
   }
+  const isStaff = actor.role === 'admin' || actor.role === 'superadmin'
+  const cappedSlugs = isStaff ? desiredSlugsRaw : desiredSlugsRaw.slice(0, 6)
   const desiredSet = new Set(
-    desiredSlugsRaw
+    cappedSlugs
       .map((s) => String(s ?? '').trim().toLowerCase())
       .filter((s) => /^[a-z0-9-]{2,32}$/.test(s))
   )
-  const isStaff = actor.role === 'admin' || actor.role === 'superadmin'
   const [zonesRes, curRes] = await Promise.all([
     env.DB.prepare(`SELECT * FROM zones WHERE status = 'active' LIMIT 50`).all<ZoneRow>(),
     env.DB.prepare(
@@ -552,9 +553,10 @@ export async function syncAmberZoneSlugs(
     }
     const blockedByStaff =
       cur?.mode === 'exclude' && (cur.adder_role === 'admin' || cur.adder_role === 'superadmin')
+    // Non-staff authors can NEVER clear or overwrite a staff exclusion row
+    if (!isStaff && blockedByStaff) continue
 
     if (want) {
-      if (!isStaff && blockedByStaff) continue
       stmts.push(
         env.DB.prepare(
           `INSERT INTO amber_zones(zone_id, amber_id, mode, is_pinned, added_by, created_at)

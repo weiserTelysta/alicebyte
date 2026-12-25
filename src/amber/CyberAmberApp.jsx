@@ -53,8 +53,8 @@ function pickBestAvcVideoStream(dashVideos) {
   return ranked[0]
 }
 
-async function probeNativeVideoDuration(file) {
-  if (typeof document === 'undefined') return null
+async function probeNativeVideoInfo(file) {
+  if (typeof document === 'undefined') return { durationSec: null, aspectRatio: 16 / 9 }
   const url = URL.createObjectURL(file)
   try {
     return await new Promise((resolve) => {
@@ -72,12 +72,17 @@ async function probeNativeVideoDuration(file) {
         } catch {}
         resolve(val)
       }
-      const timer = setTimeout(() => done(null), 2200)
+      const timer = setTimeout(() => done({ durationSec: null, aspectRatio: 16 / 9 }), 2200)
       video.onloadedmetadata = () => {
         const d = Number(video.duration)
-        done(Number.isFinite(d) && d > 0 && d < 86400 * 7 ? d : null)
+        const vw = Number(video.videoWidth) || 0
+        const vh = Number(video.videoHeight) || 0
+        const durationSec = Number.isFinite(d) && d > 0 && d < 86400 * 7 ? d : null
+        // Because gifEncoder caps the long edge to `width`, effective output aspect ratio >= 1 (normalized)
+        const aspectRatio = vw > 0 && vh > 0 ? Math.max(vw, vh) / Math.min(vw, vh) : 16 / 9
+        done({ durationSec, aspectRatio })
       }
-      video.onerror = () => done(null)
+      video.onerror = () => done({ durationSec: null, aspectRatio: 16 / 9 })
       video.src = url
     })
   } finally {
@@ -260,13 +265,17 @@ export function CyberAmberApp({ locale }) {
   }
 
   async function executeLocalFlow(source, chosenPreset, bypassMemoryGuard = false, explicitRange = null) {
-    if (!source?.file) return
+    if (!source?.file) {
+      setBusy(false)
+      return
+    }
     setErrorText('')
     setMemoryPrompt(null)
 
     const reqStart = explicitRange ? explicitRange.startSec : startSec
     const reqEnd = explicitRange ? explicitRange.endSec : endSec
     if (!(reqEnd > reqStart)) {
+      setBusy(false)
       setErrorText(copy.invalidTimeRange || '请填写正确的开始与结束时间。')
       return
     }
@@ -278,6 +287,7 @@ export function CyberAmberApp({ locale }) {
       userEditedTime: explicitRange ? false : userEditedTimeRef.current,
     })
     if (!reconciled.ok) {
+      setBusy(false)
       setErrorText(formatMediaError(reconciled.errorCode, locale, reconciled))
       return
     }
@@ -289,7 +299,7 @@ export function CyberAmberApp({ locale }) {
     if (reconciled.adjusted) {
       setStartSec(finalStart)
       setEndSec(finalEnd)
-      if (reconciled.reason === 'SHORT_VIDEO_CLAMPED') {
+      if (reconciled.reason === 'SHORT_VIDEO_CLAMPED' || reconciled.reason === 'END_CLAMPED') {
         setSoftNotice(
           copy.shortClipClamped
             ? copy.shortClipClamped(
@@ -311,9 +321,11 @@ export function CyberAmberApp({ locale }) {
         durationSec,
         width: chosenPreset.width,
         fps: chosenPreset.fps,
+        aspectRatio: source.aspectRatio || 16 / 9,
         isMobileOrSafari: isMobileOrSafariEnv(),
       })
       if (load.risk === 'high') {
+        setBusy(false)
         setMemoryPrompt({ load, chosenPreset, mode: 'local', localSource: source })
         return
       }
@@ -391,16 +403,30 @@ export function CyberAmberApp({ locale }) {
         return
       }
 
+      abortRef.current?.abort()
+      const probeController = new AbortController()
+      abortRef.current = probeController
       setBusy(true)
       setProgress(4)
       setStageText(copy.stageProbing || copy.stageWasm)
 
       let durationSec = null
+      let aspectRatio = 16 / 9
       if (inspected.tier === 'native') {
-        durationSec = await probeNativeVideoDuration(file)
+        const info = await probeNativeVideoInfo(file)
+        durationSec = info.durationSec
+        aspectRatio = info.aspectRatio
+      }
+      if (probeController.signal.aborted) {
+        setBusy(false)
+        return
       }
       if (!durationSec) {
-        durationSec = await probeMediaDuration(file, inspected.ext)
+        durationSec = await probeMediaDuration(file, inspected.ext, probeController.signal)
+      }
+      if (probeController.signal.aborted) {
+        setBusy(false)
+        return
       }
 
       const nextSource = {
@@ -411,6 +437,7 @@ export function CyberAmberApp({ locale }) {
         tier: inspected.tier,
         detectedMime: inspected.detectedMime,
         durationSec,
+        aspectRatio,
       }
       setLocalSource(nextSource)
       setUrlInput('')
@@ -501,7 +528,7 @@ export function CyberAmberApp({ locale }) {
       let resolvedTname = meta.tname || ''
       if (!resolvedTid && !resolvedTname) {
         try {
-          const r = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(meta.bvid)}`, {
+          const r = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`, {
             signal: controller.signal,
           })
           if (r.ok) {
@@ -512,75 +539,105 @@ export function CyberAmberApp({ locale }) {
         } catch {}
       }
 
-      const play = await getPlayInfo(bvid, cid, { signal: controller.signal })
+      const playInfo = await getPlayInfo(bvid, cid, { signal: controller.signal })
       let clipBytes
       let trimOffsetSec = 0
+      let sliceDurationSec = durationSec
       let segmentDurationSec = durationSec
 
-      if (play.mode === 'dash' && play.dash?.video?.length) {
-        const stream = pickBestAvcVideoStream(play.dash.video)
-        if (!stream?.baseUrl || !stream.initialization || !stream.indexRange) {
-          throw new Error('未能获取该视频的 DASH 分段索引，请稍后重试。')
+      const dashVideo = pickBestAvcVideoStream(playInfo?.dash?.video)
+      if (dashVideo && dashVideo.segmentBase?.initialization && dashVideo.segmentBase?.indexRange) {
+        const candidateUrls = [
+          dashVideo.baseUrl || dashVideo.base_url,
+          ...(Array.isArray(dashVideo.backupUrls) ? dashVideo.backupUrls : []),
+        ].filter(Boolean)
+        if (!candidateUrls.length) {
+          throw new Error('未能获取该视频的 DASH 分段地址，请稍后重试。')
+        }
+        let mediaUrl = candidateUrls[0]
+        const mediaToken = playInfo.mediaToken
+        const initRange = parseByteRange(dashVideo.segmentBase.initialization)
+        const idxRange = parseByteRange(dashVideo.segmentBase.indexRange)
+
+        const fetchRangeWithFallback = async (start, end) => {
+          let lastErr
+          const ordered = [mediaUrl, ...candidateUrls.filter((u) => u !== mediaUrl)]
+          for (const url of ordered) {
+            try {
+              const bytes = await fetchMediaRange(
+                { url, start, end, mediaToken },
+                { signal: controller.signal }
+              )
+              mediaUrl = url
+              return bytes
+            } catch (err) {
+              if (err?.name === 'AbortError') throw err
+              lastErr = err
+            }
+          }
+          throw lastErr
         }
 
-        const initRange = parseByteRange(stream.initialization)
-        const indexRange = parseByteRange(stream.indexRange)
-        if (!initRange || !indexRange) throw new Error('视频流字节范围格式异常。')
-
-        setStageText(copy.stageIndexing)
+        setStageText(copy.stageIndex)
         setProgress(10)
-        const [initBytes, sidxBytes] = await Promise.all([
-          fetchMediaRange(stream.baseUrl, initRange.start, initRange.end, {
-            signal: controller.signal,
-          }),
-          fetchMediaRange(stream.baseUrl, indexRange.start, indexRange.end, {
-            signal: controller.signal,
-          }),
-        ])
 
-        const sidx = parseSidxBox(sidxBytes, indexRange.start)
-        const slice = resolveSliceByteRange(sidx, startSec, endSec)
-        trimOffsetSec = slice.trimOffsetSec
-        segmentDurationSec = Math.max(durationSec, slice.segmentEndSec - slice.segmentStartSec)
+        let initBytes
+        let idxBytes
+        if (idxRange.start === initRange.end + 1) {
+          const headBytes = await fetchRangeWithFallback(initRange.start, idxRange.end)
+          const initLen = initRange.end - initRange.start + 1
+          initBytes = headBytes.subarray(0, initLen)
+          idxBytes = headBytes.subarray(initLen)
+        } else {
+          ;[initBytes, idxBytes] = await Promise.all([
+            fetchRangeWithFallback(initRange.start, initRange.end),
+            fetchRangeWithFallback(idxRange.start, idxRange.end),
+          ])
+        }
 
-        setStageText(copy.stageDownloading)
-        setProgress(18)
-        const segBytes = await fetchMediaRange(stream.baseUrl, slice.byteStart, slice.byteEnd, {
-          signal: controller.signal,
-        })
+        const parsedSidx = parseSidxBox(idxBytes, idxRange.end)
+        const slice = resolveSliceByteRange(parsedSidx.segments, startSec, endSec)
+
+        setStageText(copy.stageRange)
+        setProgress(16)
+        const segBytes = await fetchRangeWithFallback(slice.byteStart, slice.byteEnd)
 
         clipBytes = new Uint8Array(initBytes.byteLength + segBytes.byteLength)
         clipBytes.set(initBytes, 0)
         clipBytes.set(segBytes, initBytes.byteLength)
-      } else if (play.mode === 'durl' && play.durl?.length) {
-        const first = play.durl[0]
-        if (!first?.url) throw new Error('暂不支持极早期非 DASH 源视频。')
-        if (first.size && first.size > MAX_NON_DASH_BYTES) {
-          throw new Error('该老旧非 DASH 视频超过 50 MB，暂不支持按秒精准切片。')
+
+        trimOffsetSec = slice.trimOffsetSec
+        sliceDurationSec = slice.clipDurationSec
+        segmentDurationSec = Math.max(slice.clipDurationSec, slice.segmentEndSec - slice.segmentStartSec)
+      } else if (playInfo?.durl?.length) {
+        const first = playInfo.durl[0]
+        const size = Number(first?.size) || 0
+        const isMp4 = /mp4/i.test(String(playInfo.format || first?.url || ''))
+        if (!first?.url || !isMp4 || !size || size > MAX_NON_DASH_BYTES) {
+          throw new Error('该老旧非 DASH 视频超过 50 MB 或非 MP4 格式，暂不支持按秒精准切片。')
         }
-        setStageText(copy.stageDownloading)
-        setProgress(18)
+        setStageText(copy.stageRange)
+        setProgress(16)
         clipBytes = await fetchMediaRange(
-          first.url,
-          0,
-          Math.min((first.size || MAX_NON_DASH_BYTES) - 1, MAX_NON_DASH_BYTES - 1),
+          { url: first.url, start: 0, end: size - 1, mediaToken: playInfo.mediaToken },
           { signal: controller.signal }
         )
         trimOffsetSec = startSec
-        segmentDurationSec = Math.max(endSec, first.length ? first.length / 1000 : endSec)
+        sliceDurationSec = durationSec
+        segmentDurationSec = Math.max(endSec, (Number(first.length) || 0) / 1000)
       } else {
-        throw new Error('暂不支持该视频格式（可能需要登录 B 站账号或大会员权限）。')
+        throw new Error('未获取到 DASH 视频轨，请确认当前浏览器已登录 B 站。')
       }
 
       const sourceMeta = {
-        bvid: meta.bvid,
+        bvid,
         cid,
         page: actualPage,
-        title: meta.title || meta.bvid,
+        title: meta.title || bvid,
         tid: resolvedTid,
         tname: resolvedTname,
         startSec,
-        endSec,
+        endSec: startSec + sliceDurationSec,
       }
       setClipBuffer({
         file: null,
@@ -589,8 +646,9 @@ export function CyberAmberApp({ locale }) {
         mimeType: 'video/mp4',
         previewKind: 'video',
         trimOffsetSec,
-        clipDurationSec: durationSec,
+        clipDurationSec: sliceDurationSec,
         segmentDurationSec,
+        crop: null,
         sourceMeta,
       })
 
@@ -598,7 +656,7 @@ export function CyberAmberApp({ locale }) {
         mediaBytes: clipBytes,
         inputExt: 'mp4',
         trimOffsetSec,
-        durationSec,
+        durationSec: sliceDurationSec,
         preset: chosenPreset,
         sourceMeta,
         signal: controller.signal,
@@ -637,7 +695,16 @@ export function CyberAmberApp({ locale }) {
     setProgress(12)
     try {
       const preset = presetOverride || activePreset
-      return await runEncodePipeline({
+      const trimDelta = trimOffsetSec - (clipBuffer.trimOffsetSec || 0)
+      const nextStartSec = clipBuffer.file
+        ? trimOffsetSec
+        : Math.max(0, (clipBuffer.sourceMeta?.startSec || 0) + trimDelta)
+      const nextSourceMeta = {
+        ...clipBuffer.sourceMeta,
+        startSec: nextStartSec,
+        endSec: nextStartSec + durationSec,
+      }
+      const nextResult = await runEncodePipeline({
         mediaBytes: clipBuffer.bytes,
         mediaFile: clipBuffer.file,
         inputExt: clipBuffer.inputExt || 'mp4',
@@ -645,13 +712,21 @@ export function CyberAmberApp({ locale }) {
         durationSec,
         preset,
         crop,
-        sourceMeta: {
-          ...clipBuffer.sourceMeta,
-          startSec: clipBuffer.file ? trimOffsetSec : clipBuffer.sourceMeta?.startSec || 0,
-          endSec: (clipBuffer.file ? trimOffsetSec : clipBuffer.sourceMeta?.startSec || 0) + durationSec,
-        },
+        sourceMeta: nextSourceMeta,
         signal: controller.signal,
       })
+      setClipBuffer((prev) =>
+        prev
+          ? {
+              ...prev,
+              trimOffsetSec,
+              clipDurationSec: durationSec,
+              crop: crop || null,
+              sourceMeta: nextSourceMeta,
+            }
+          : prev
+      )
+      return nextResult
     } catch (err) {
       const classified = classifyEncodeError(err, err?.stderrLines)
       if (classified.code !== 'ABORTED') {
@@ -699,6 +774,7 @@ export function CyberAmberApp({ locale }) {
           trimOffsetSec: clipBuffer.trimOffsetSec,
           durationSec: clipBuffer.clipDurationSec,
           preset: nextPreset,
+          crop: clipBuffer.crop || null,
           sourceMeta: clipBuffer.sourceMeta,
           signal: controller.signal,
         })
@@ -1190,88 +1266,93 @@ export function CyberAmberApp({ locale }) {
           onClearUploadTrigger={() => setUploadTriggerResult(null)}
         />
 
-        {copy.seo && (
-          <section className={styles.seoFooter} aria-label={copy.seo.ariaLabel}>
-            <div className={styles.seoGuide}>
-              <div className={styles.seoIntroBlock}>
-                <h2 className={styles.seoTitle}>{copy.seo.introTitle}</h2>
-                <p className={styles.seoLead}>{copy.seo.introBody}</p>
-              </div>
-              <ol className={styles.seoCols}>
-                {copy.seo.steps.map((step, i) => (
-                  <li key={step.title} className={styles.seoCol}>
-                    <span className={styles.seoStepIndex}>{String(i + 1).padStart(2, '0')}</span>
-                    <h3>{step.title}</h3>
-                    <p>{step.body}</p>
-                  </li>
-                ))}
-              </ol>
-              <div className={`${styles.seoCols} ${styles.seoFeatureCols}`}>
-                {copy.seo.features.map((feat) => (
-                  <div key={feat.title} className={styles.seoCol}>
-                    <h3>{feat.title}</h3>
-                    <p>{feat.body}</p>
-                  </div>
-                ))}
-              </div>
+        <section className={styles.seoFooter} aria-labelledby="amber-guide-heading">
+          <div className={styles.seoGuide}>
+            <div className={styles.seoIntroBlock}>
+              <h2 id="amber-guide-heading" className={styles.seoTitle}>
+                {copy.seoHeading}
+              </h2>
+              <p className={styles.seoLead}>{copy.seoIntro}</p>
             </div>
+            <ol className={styles.seoCols} aria-label={copy.seoStepsHeading}>
+              {copy.seoSteps.map((step, i) => (
+                <li key={step.title} className={styles.seoCol}>
+                  <span className={styles.seoStepIndex} aria-hidden="true">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <h3>{step.title}</h3>
+                  <p>{step.desc}</p>
+                </li>
+              ))}
+            </ol>
+            <ul
+              className={`${styles.seoCols} ${styles.seoFeatureCols}`}
+              aria-label={copy.seoFeaturesHeading}
+            >
+              {copy.seoFeatures.map((feat) => (
+                <li key={feat.title} className={styles.seoCol}>
+                  <h3>{feat.title}</h3>
+                  <p>{feat.desc}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-            <div className={styles.faqCompact} role="list">
-              {copy.seo.faq.map((item, idx) => {
-                const isOpen = openFaq.has(idx)
-                return (
-                  <div
-                    key={item.q}
-                    role="listitem"
-                    className={`${styles.faqItem}${isOpen ? ` ${styles.faqOpen}` : ''}`}
+          <div className={styles.faqCompact} role="list">
+            {copy.seoItems.map((item, idx) => {
+              const isOpen = openFaq.has(idx)
+              return (
+                <div
+                  key={item.q}
+                  role="listitem"
+                  className={`${styles.faqItem}${isOpen ? ` ${styles.faqOpen}` : ''}`}
+                >
+                  <button
+                    type="button"
+                    className={styles.faqTrigger}
+                    aria-expanded={isOpen}
+                    aria-controls={`cyber-amber-faq-${idx}`}
+                    onClick={() =>
+                      setOpenFaq((prev) => {
+                        const next = new Set(prev)
+                        if (next.has(idx)) next.delete(idx)
+                        else next.add(idx)
+                        return next
+                      })
+                    }
                   >
-                    <button
-                      type="button"
-                      className={styles.faqTrigger}
-                      aria-expanded={isOpen}
-                      aria-controls={`cyber-amber-faq-${idx}`}
-                      onClick={() =>
-                        setOpenFaq((prev) => {
-                          const next = new Set(prev)
-                          if (next.has(idx)) next.delete(idx)
-                          else next.add(idx)
-                          return next
-                        })
-                      }
+                    <span>{item.q}</span>
+                    <svg
+                      className={styles.faqPlus}
+                      width="13"
+                      height="13"
+                      viewBox="0 0 14 14"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      aria-hidden="true"
                     >
-                      <span>{item.q}</span>
-                      <svg
-                        className={styles.faqPlus}
-                        width="13"
-                        height="13"
-                        viewBox="0 0 14 14"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeLinecap="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M7 2.5v9M2.5 7h9" />
-                      </svg>
-                    </button>
-                    <div id={`cyber-amber-faq-${idx}`} className={styles.faqPanel} aria-hidden={!isOpen}>
-                      <div className={styles.faqPanelInner}>
-                        <p>{item.a}</p>
-                      </div>
+                      <path d="M7 2.5v9M2.5 7h9" />
+                    </svg>
+                  </button>
+                  <div id={`cyber-amber-faq-${idx}`} className={styles.faqPanel} aria-hidden={!isOpen}>
+                    <div className={styles.faqPanelInner}>
+                      <p>{item.a}</p>
                     </div>
                   </div>
-                )
-              })}
-            </div>
+                </div>
+              )
+            })}
+          </div>
 
-            <footer className={styles.immersiveFoot}>
-              <small>{copy.footerPrivacy}</small>
-              <small className={styles.footRight}>
-                <span>© 2026 AliceByte</span>
-              </small>
-            </footer>
-          </section>
-        )}
+          <footer className={styles.immersiveFoot}>
+            <small>{copy.footerPrivacy}</small>
+            <small className={styles.footRight}>
+              <span>© 2026 AliceByte</span>
+            </small>
+          </footer>
+        </section>
       </main>
 
       <PluginGuideModal

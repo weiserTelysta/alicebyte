@@ -321,7 +321,7 @@ export const cyberAmberCopy = {
     shortClipClamped: (s, e, total) => `已自动校准为 ${s} — ${e}（视频总长 ${total}）。`,
     largeLocalHint: '已启用零拷贝流式直读，大体积视频首次寻址可能需要数秒。',
     refineFallbackNote:
-      '当前封装暂不支持浏览器原生直播，已用生成动图预览裁切范围，可继续微调时间与裁切。',
+      '当前封装暂不支持浏览器原生播放，已用生成动图预览裁切范围，可继续微调时间与裁切。',
     invalidUrlError: '请输入有效的 B 站视频链接、b23.tv 短链或 BV 号，或直接拖入本地视频。',
     invalidTimeRange: '请填写正确的开始与结束时间（结束时间需晚于开始时间）。',
     longClipNotice: '片段超过 10 秒，本地转码将占用较高内存。',
@@ -431,16 +431,16 @@ export const cyberAmberCopy = {
     close: '关闭',
     seoHeading: '关于 AliceByte 赛博琥珀（Cyber Amber）',
     seoIntro:
-      'AliceByte 赛博琥珀（Cyber Amber）是一款免费的 B站视频在线切片转 GIF 工具，也支持直接拖入本地 MP4 / WebM 片段。所有解码与 GIF 压制均在你的浏览器本地完成，不下载整部视频，也不向服务器上传原片。',
+      'AliceByte 赛博琥珀（Cyber Amber）是一款免费的 B 站视频在线切片转 GIF 工具，也支持直接选取或拖入本地 MP4 / MOV / WebM / MKV / FLV 等多格式视频与手机录屏。所有解码与 GIF 压制均在浏览器本地完成，不下载整部视频，也不向服务器上传原片。',
     seoStepsHeading: '使用步骤',
     seoSteps: [
       {
         title: '安装轻量化桥接扩展',
-        desc: '在 Edge 商店一键安装，或载入 Chrome、Firefox 离线包与油猴脚本，仅提供只读字节读取能力。',
+        desc: '在 Edge 商店或 Chrome 应用商店一键安装，也可载入 Firefox 离线包与油猴脚本；手机端直接选相册录屏即可免插件制作。',
       },
       {
-        title: '粘贴 B站链接并选定秒数',
-        desc: '输入视频网址、b23.tv 短链或 BV 号，填好起止时间与画质预设（480p / 640p / 720p）。',
+        title: '粘贴 B 站链接或选择本地视频',
+        desc: '输入视频网址、b23.tv 短链或 BV 号（或直接拖入本地视频），填好分段起止时间与清晰度 / 帧率预设。',
       },
       {
         title: '本地压制并下载或分享',
@@ -473,11 +473,11 @@ export const cyberAmberCopy = {
       },
       {
         q: '我的 B站 Cookie 或视频会被上传到服务器吗？',
-        a: '绝不会。桥接扩展仅执行有限的只读 B站元数据与字节区间读取指令，所有切片与 GIF 压制均在你的设备内存内完成；仅当你主动点击「投稿至社区」时，才会上传成品 GIF 与来源 BV 信息。',
+        a: '绝不会。桥接扩展仅执行有限的只读 B站元数据与字节区间读取指令，所有切片与 GIF 压制均在你的设备内存内完成；仅当你主动点击「投稿至陈列」时，才会上传成品 GIF 与来源 BV 信息。',
       },
       {
-        q: '支持哪些浏览器？GIF 太大发不进微信或社区怎么办？',
-        a: '支持 Edge、Chrome、Arc、Firefox 及安装了油猴脚本的 Safari；无需插件也可直接点击「本地 MP4」转码。生成后若体积超出社交平台限制，可直接在预览区点「压至 2MB 内」或「微调」缩短片段与分辨率。',
+        q: '支持哪些浏览器与视频格式？GIF 太大发不进微信或社区怎么办？',
+        a: '桌面端支持 Edge、Chrome、Arc、Firefox 及安装了油猴脚本的 Safari；无需插件也可点击「本地视频」或从手机相册选取 MP4 / MOV / MKV / WebM / FLV 等格式转码。生成后若体积超出平台限制，可直接在预览区点「压至 2MB 内」或「微调」缩短片段与分辨率。',
       },
     ],
     footerPrivacy: '纯本地转码 · 版权与下架请联系 weiser@alicebyte.com',
@@ -633,12 +633,12 @@ export const cyberAmberCopy = {
     close: 'Close',
     seoHeading: 'About AliceByte Cyber Amber',
     seoIntro:
-      'AliceByte Cyber Amber is a free online Bilibili video clip-to-GIF tool that also converts local MP4 and WebM files. Every frame is sliced by byte range and encoded directly inside your browser — no full-video downloads and zero server uploads.',
+      'AliceByte Cyber Amber is a free online Bilibili video clip-to-GIF tool that also converts local MP4, MOV, WebM, MKV, FLV, and mobile screen recordings. Every frame is sliced by byte range and encoded directly inside your browser — no full-video downloads and zero server uploads.',
     seoStepsHeading: 'How to use',
     seoSteps: [
       {
         title: 'Install the lightweight bridge',
-        desc: 'Add the read-only extension from Microsoft Edge Add-ons, load the Chrome/Firefox ZIP, or use Tampermonkey.',
+        desc: 'Install in one click from the Chrome Web Store or Microsoft Edge Add-ons, or use Firefox ZIP / Tampermonkey — mobile users can pick clips from Photos directly with zero extensions.',
       },
       {
         title: 'Paste a Bilibili link & range',
@@ -678,8 +678,8 @@ export const cyberAmberCopy = {
         a: 'Never. The bridge exposes only strict read-only metadata and byte-range commands, and encoding runs exclusively in your browser memory until you explicitly choose to submit a GIF.',
       },
       {
-        q: 'Which browsers are supported, and how can I shrink a large GIF?',
-        a: 'It works on Edge, Chrome, Arc, Firefox, and Safari with Userscripts, plus direct local MP4 conversion without any extension. Use the built-in 2 MB / 8 MB compression buttons or Refine panel to trim frames and adjust resolution.',
+        q: 'Which browsers and formats are supported, and how can I shrink a large GIF?',
+        a: 'Desktop supports Edge, Chrome, Arc, Firefox, and Safari with Userscripts, plus extension-free local video conversion (MP4 / MOV / MKV / WebM / FLV / GIF) on both desktop and mobile. Use the built-in 2 MB / 8 MB compression buttons or Refine panel to trim frames and adjust resolution.',
       },
     ],
     footerPrivacy: '100% local encoding · Copyright & takedowns: weiser@alicebyte.com',
@@ -968,12 +968,12 @@ cyberAmberCopy.ja = {
   close: '閉じる',
   seoHeading: 'AliceByte サイバーアンバーについて',
   seoIntro:
-    'AliceByte サイバーアンバー（Cyber Amber）は、無料の Bilibili 動画オンライン切り出し GIF ツールです。ローカルの MP4 / WebM 変換にも対応し、動画全体をダウンロードせずブラウザ内だけで高画質・軽量な GIF を生成します。',
+    'AliceByte サイバーアンバー（Cyber Amber）は、無料の Bilibili 動画オンライン切り出し GIF ツールです。MP4 / MOV / WebM / MKV / FLV などのローカル動画やスマホ画面収録の変換にも対応し、ブラウザ内だけで高画質・軽量な GIF を生成します。',
   seoStepsHeading: '使い方',
   seoSteps: [
     {
       title: '軽量ブリッジを導入',
-      desc: 'Edge ストアからのワンクリック導入、または Chrome / Firefox 向け ZIP・油猴スクリプトに対応しています。',
+      desc: 'Chrome ウェブストアや Edge アドオンからワンクリック導入、または Firefox ZIP・Tampermonkey スクリプトに対応。スマホからは写真ライブラリを選んで拡張不要で作成できます。',
     },
     {
       title: 'URL と秒数を指定',
@@ -1013,8 +1013,8 @@ cyberAmberCopy.ja = {
       a: '一切送信されません。拡張機能は読み取り専用の限定コマンドのみを提供し、変換はブラウザ内で完結します。',
     },
     {
-      q: '対応ブラウザと容量をさらに抑える方法は？',
-      a: 'Edge、Chrome、Arc、Firefox、およびユーザースクリプト対応の Safari で利用でき、ローカル MP4 変換は拡張不要です。容量が大きい場合はプレビュー欄の 2MB / 8MB 圧縮や微調整で素早く軽量化できます。',
+      q: '対応ブラウザ・動画形式と容量をさらに抑える方法は？',
+      a: 'Edge、Chrome、Arc、Firefox、ユーザースクリプト対応の Safari で利用でき、MP4 / MOV / MKV / WebM / FLV などのローカル動画変換はスマホを含め拡張不要です。容量が大きい場合はプレビュー欄の 2MB / 8MB 圧縮や微調整で素早く軽量化できます。',
     },
   ],
   footerPrivacy: '完全ローカル変換 · 著作権・削除依頼: weiser@alicebyte.com',

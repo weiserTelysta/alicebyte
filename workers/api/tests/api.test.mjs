@@ -51,6 +51,13 @@ const VALID_WEBP = new Uint8Array([
   0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ])
 
+// Minimal valid JPEG header (Safari/iOS fallback poster)
+const VALID_JPEG = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46,
+  0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+  0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
+])
+
 function extractCookies(res) {
   const list = res.headers.getSetCookie ? res.headers.getSetCookie() : []
   return list.map((c) => c.split(';')[0]).join('; ')
@@ -138,6 +145,7 @@ before(async () => {
   const sql10 = await readFile('migrations/0010_zones_security_revisions.sql', 'utf8')
   const sql11 = await readFile('migrations/0011_zone_heat.sql', 'utf8')
   const sql12 = await readFile('migrations/0012_user_upload_quota.sql', 'utf8')
+  const sql13 = await readFile('migrations/0013_mfa_attempts.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -150,6 +158,7 @@ before(async () => {
   await db.exec(stripComments(sql10))
   await db.exec(stripComments(sql11))
   await db.exec(stripComments(sql12))
+  await db.exec(stripComments(sql13))
 })
 
 after(async () => {
@@ -1241,6 +1250,122 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   assert.equal(setQuota3.status, 200)
   const qUp3 = await postQuotaUpload('提额后第 2 枚')
   assert.equal(qUp3.status, 201)
+  const { id: pendingBoostId } = await qUp3.json()
+
+  // P1-4 regression: boost { hidden: false } MUST NOT approve a pending amber
+  const badBoost = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/ambers/${pendingBoostId}/boost`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boostFactor: 1.5, hidden: false }),
+    }
+  )
+  assert.equal(badBoost.status, 409)
+  assert.equal((await badBoost.json()).code, 'INVALID_STATE_TRANSITION')
+
+  // P1-1 regression: Safari/iOS JPEG poster upload + approve preserves .jpg and serves image/jpeg
+  const safariFd = new FormData()
+  safariFd.append('title', 'Safari iOS 封面测试')
+  safariFd.append('category', 'game')
+  safariFd.append('bvid', 'BV1xx411c7mD')
+  safariFd.append('startSec', '0')
+  safariFd.append('endSec', '3')
+  safariFd.append('gif', new Blob([VALID_GIF], { type: 'image/gif' }), 'ios.gif')
+  safariFd.append('poster', new Blob([VALID_JPEG], { type: 'image/jpeg' }), 'poster.jpg')
+  const safariEnc = new Response(safariFd)
+  const safariUp = await mf.dispatchFetch('http://127.0.0.1/api/amber/upload', {
+    method: 'POST',
+    headers: {
+      Cookie: quotaUser.cookie,
+      Origin: 'http://127.0.0.1',
+      'Content-Type': safariEnc.headers.get('content-type'),
+    },
+    body: await safariEnc.arrayBuffer(),
+  })
+  assert.equal(safariUp.status, 201)
+  const { id: safariAmberId } = await safariUp.json()
+  const safariApprove = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/ambers/${safariAmberId}/approve`,
+    {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1' },
+    }
+  )
+  assert.equal(safariApprove.status, 200)
+  const safariMedia = await mf.dispatchFetch(
+    `http://127.0.0.1/api/media/amber/${safariAmberId}-1.jpg?dl=1&name=evil.html`
+  )
+  assert.equal(safariMedia.status, 200)
+  assert.equal(safariMedia.headers.get('content-type'), 'image/jpeg')
+  assert.match(safariMedia.headers.get('content-disposition') || '', /filename="evil\.jpg"/)
+
+  // P0-2 regression: superadmin is NOT blocked at 10/day by legacy UTC rate_buckets
+  for (let i = 1; i <= 11; i++) {
+    const fd = new FormData()
+    fd.append('title', `超管不限额 #${i}`)
+    fd.append('category', 'game')
+    fd.append('bvid', 'BV1xx411c7mD')
+    fd.append('startSec', '0')
+    fd.append('endSec', '2')
+    fd.append('gif', new Blob([VALID_GIF], { type: 'image/gif' }), `s${i}.gif`)
+    fd.append('poster', new Blob([VALID_WEBP], { type: 'image/webp' }), 'poster.webp')
+    const enc = new Response(fd)
+    const r = await mf.dispatchFetch('http://127.0.0.1/api/amber/upload', {
+      method: 'POST',
+      headers: {
+        Cookie: adminCookie,
+        Origin: 'http://127.0.0.1',
+        'Content-Type': enc.headers.get('content-type'),
+      },
+      body: await enc.arrayBuffer(),
+    })
+    assert.equal(r.status, 201, `superadmin upload #${i} should succeed`)
+  }
+
+  // P1-4 regression: author PATCH zoneSlugs: [] then [slug] MUST NOT clear staff exclude row
+  const exclZone = await (
+    await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: 'staff-excl-test', nameZh: '屏蔽回归测试' }),
+    })
+  ).json()
+  await mf.dispatchFetch(`http://127.0.0.1/alicebyte-console/api/zones/${exclZone.item.id}/ambers`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amberId: safariAmberId, mode: 'exclude' }),
+  })
+  await mf.dispatchFetch(`http://127.0.0.1/api/amber/${safariAmberId}`, {
+    method: 'PATCH',
+    headers: { Cookie: quotaUser.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zoneSlugs: [] }),
+  })
+  const tryRejoin = await (
+    await mf.dispatchFetch(`http://127.0.0.1/api/amber/${safariAmberId}`, {
+      method: 'PATCH',
+      headers: { Cookie: quotaUser.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ zoneSlugs: ['staff-excl-test'] }),
+    })
+  ).json()
+  assert.ok(!tryRejoin.item.zoneSlugs.includes('staff-excl-test'))
+
+  // P1-3 regression: 5 wrong Sudo attempts lock out superadmin sudo for 15 minutes
+  for (let i = 1; i <= 5; i++) {
+    const badSudo = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/sudo', {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'WrongPassword_999!' }),
+    })
+    assert.equal(badSudo.status, 401)
+  }
+  const lockedSudo = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/security/sudo', {
+    method: 'POST',
+    headers: { Cookie: adminCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: 'WrongPassword_999!' }),
+  })
+  assert.equal(lockedSudo.status, 429)
+  assert.equal((await lockedSudo.json()).code, 'SUDO_LOCKED')
 
   // 7-day rolling zone heat ranking + superadmin 2-zone pin cap
   const pinZ1 = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/zones', {

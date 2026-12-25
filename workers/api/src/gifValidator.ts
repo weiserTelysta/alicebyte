@@ -1,7 +1,7 @@
 import { HttpError } from './http'
 
 export const MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB
-export const MAX_POSTER_BYTES = 300 * 1024 // 300 KiB
+export const MAX_POSTER_BYTES = 512 * 1024 // 512 KiB (accommodates Safari JPEG/PNG fallback posters)
 export const MAX_DIMENSION = 1280
 export const MAX_CANVAS_PIXELS = 1280 * 720 // 921,600 px
 export const MAX_FRAMES = 600
@@ -160,17 +160,46 @@ export function validateGifBinary(input: Uint8Array): ValidatedGif {
   }
 }
 
-export function validateWebpBinary(input: Uint8Array): number {
+export interface ValidatedPoster {
+  bytes: number
+  ext: 'webp' | 'png' | 'jpg'
+  contentType: 'image/webp' | 'image/png' | 'image/jpeg'
+}
+
+export function validatePosterBinary(input: Uint8Array): ValidatedPoster {
   if (!(input instanceof Uint8Array) || input.byteLength < 16) {
-    throw new HttpError(400, '无效的 WebP 封面文件。', 'POSTER_INVALID')
+    throw new HttpError(400, '无效的封面文件。', 'POSTER_INVALID')
   }
   if (input.byteLength > MAX_POSTER_BYTES) {
-    throw new HttpError(413, '封面 WebP 体积过大（上限 300 KB）。', 'POSTER_TOO_LARGE')
+    throw new HttpError(413, '封面体积过大（上限 512 KB）。', 'POSTER_TOO_LARGE')
   }
   const riff = String.fromCharCode(input[0], input[1], input[2], input[3])
   const webp = String.fromCharCode(input[8], input[9], input[10], input[11])
-  if (riff !== 'RIFF' || webp !== 'WEBP') {
+  if (riff === 'RIFF' && webp === 'WEBP') {
+    return { bytes: input.byteLength, ext: 'webp', contentType: 'image/webp' }
+  }
+  if (
+    input[0] === 0x89 &&
+    input[1] === 0x50 &&
+    input[2] === 0x4e &&
+    input[3] === 0x47 &&
+    input[4] === 0x0d &&
+    input[5] === 0x0a &&
+    input[6] === 0x1a &&
+    input[7] === 0x0a
+  ) {
+    return { bytes: input.byteLength, ext: 'png', contentType: 'image/png' }
+  }
+  if (input[0] === 0xff && input[1] === 0xd8 && input[2] === 0xff) {
+    return { bytes: input.byteLength, ext: 'jpg', contentType: 'image/jpeg' }
+  }
+  throw new HttpError(400, '封面仅支持 WebP / PNG / JPEG 格式。', 'POSTER_BAD_MAGIC')
+}
+
+export function validateWebpBinary(input: Uint8Array): number {
+  const info = validatePosterBinary(input)
+  if (info.ext !== 'webp') {
     throw new HttpError(400, '封面不是合法的 WebP 格式。', 'POSTER_BAD_MAGIC')
   }
-  return input.byteLength
+  return info.bytes
 }
