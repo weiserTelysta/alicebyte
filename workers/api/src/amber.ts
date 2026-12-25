@@ -1,4 +1,5 @@
 import {
+  checkRateLimit,
   getAuthenticatedSession,
   getTodayUploadCount,
   recordAudit,
@@ -497,6 +498,9 @@ export async function handleAmberRoutes(
     const cached = cache ? await cache.match(cacheKey) : undefined
     if (cached) return cached
 
+    // Rate-limit cache misses to protect upstream Bilibili API from random BV spray
+    await checkRateLimit(request, env, 'vote')
+
     let tid = 0
     let tname = ''
     try {
@@ -520,9 +524,10 @@ export async function handleAmberRoutes(
         }
       }
     } catch {}
+    const found = Boolean(tid || tname)
     const res = json({ bvid, tid, tname })
-    res.headers.set('Cache-Control', 'public, max-age=86400')
-    if (cache && (tid || tname)) {
+    res.headers.set('Cache-Control', found ? 'public, max-age=86400' : 'public, max-age=300')
+    if (cache) {
       const p = cache.put(cacheKey, res.clone())
       if (ctx?.waitUntil) ctx.waitUntil(p)
       else await p
