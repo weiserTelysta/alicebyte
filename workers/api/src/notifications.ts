@@ -17,7 +17,7 @@ export type AnnouncementLevel = 'info' | 'notice' | 'warning'
 export function sanitizeAnnouncementLink(raw: unknown): string {
   const s = String(raw || '').trim()
   if (!s) return ''
-  if (/[\u0000-\u001f\u007f\s"'<>`]/.test(s)) {
+  if (/[\u0000-\u001f\u007f\s"'<>`\\]/.test(s)) {
     throw new HttpError(400, '链接包含非法字符，请检查后重试。', 'LINK_INVALID')
   }
   if (s.startsWith('/') && !s.startsWith('//') && s.length <= 240) return s
@@ -39,6 +39,7 @@ export async function pushNotification(
     title?: string
     preview?: string
     linkUrl?: string
+    throwOnError?: boolean
   }
 ): Promise<void> {
   if (!params.userId) return
@@ -71,7 +72,8 @@ export async function pushNotification(
         nowSeconds()
       )
       .run()
-  } catch {
+  } catch (err) {
+    if (params.throwOnError) throw err
     // Non-critical side effect: never fail the primary user action
   }
 }

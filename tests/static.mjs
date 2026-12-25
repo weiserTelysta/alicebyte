@@ -25,11 +25,8 @@ for (const route of routes) {
     assert.equal(html.match(/<html /g)?.length, 1)
     assert.ok(html.includes('<html lang="' + locales[locale].htmlLang + '"'))
     assert.equal(decode(html.match(/<title>(.*?)<\/title>/s)?.[1] || ''), route.titles[locale])
-    assert.ok(
-      html.includes(
-        '<meta name="description" content="' + route.descriptions[locale].replaceAll('&', '&amp;') + '"'
-      )
-    )
+    const metaDesc = html.match(/<meta name="description" content="([^"]*)"/)?.[1] || ''
+    assert.equal(decode(metaDesc), route.descriptions[locale], `${file}: meta description mismatch`)
     assert.ok(
       html.includes(
         '<link rel="canonical" href="https://alicebyte.com' +
@@ -71,6 +68,11 @@ for (const route of routes) {
       assert.ok(html.includes('BreadcrumbList'), 'Cyber Amber Gallery missing BreadcrumbList schema')
       assert.ok(!html.includes('application/rss+xml'), 'Cyber Amber Gallery must not link redundant RSS')
     }
+    if (route.key.startsWith('guide')) {
+      assert.ok(html.includes('"@type":"HowTo"'), `${file} missing HowTo schema`)
+      assert.ok(html.includes('"@type":"FAQPage"'), `${file} missing FAQPage schema`)
+      assert.ok(html.includes('"@type":"BreadcrumbList"'), `${file} missing BreadcrumbList schema`)
+    }
   }
 }
 
@@ -84,8 +86,13 @@ for (const icon of ['aster-tab-v2.ico', 'aster-tab-v2.png', 'aster-tab-v2.svg', 
   await access('out/' + icon)
 
 const sitemap = await readFile('out/sitemap.xml', 'utf8')
-assert.equal((sitemap.match(/<url>/g) || []).length, 21)
-assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 84)
+assert.equal((sitemap.match(/<url>/g) || []).length, 30)
+assert.equal((sitemap.match(/<xhtml:link /g) || []).length, 120)
+assert.ok(
+  sitemap.includes('<loc>https://alicebyte.com</loc>'),
+  'Sitemap root loc must match canonical without trailing slash'
+)
+assert.ok(sitemap.includes('<lastmod>'), 'Sitemap missing lastmod')
 assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber'))
 assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber'))
 assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber'))
@@ -95,6 +102,9 @@ assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber/galler
 assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber/zones'))
 assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber/zones'))
 assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber/zones'))
+assert.ok(sitemap.includes('https://alicebyte.com/products/cyber-amber/guides/bilibili-to-gif'))
+assert.ok(sitemap.includes('https://alicebyte.com/en/products/cyber-amber/guides/wechat-gif-1mb'))
+assert.ok(sitemap.includes('https://alicebyte.com/ja/products/cyber-amber/guides/bilibili-mp4-clip'))
 const robots = await readFile('out/robots.txt', 'utf8')
 assert.ok(robots.includes('Sitemap: https://alicebyte.com/sitemap.xml'))
 

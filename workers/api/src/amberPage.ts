@@ -147,7 +147,7 @@ export async function handleAmberRssFeed(
         `      <link>${escXml(link)}</link>`,
         `      <guid isPermaLink="true">${escXml(link)}</guid>`,
         `      <pubDate>${escXml(pubDate)}</pubDate>`,
-        `      <author>${escXml(r.author_name)}</author>`,
+        `      <dc:creator>${escXml(r.author_name)}</dc:creator>`,
         catsXml,
         `      <description><![CDATA[${descHtml.replaceAll(']]>', ']]]]><![CDATA[>')}]]></description>`,
         `      <enclosure url="${escXml(gifUrl)}" length="${r.gif_bytes}" type="image/gif" />`,
@@ -160,7 +160,7 @@ export async function handleAmberRssFeed(
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">',
     '  <channel>',
     '    <title>AliceByte · 赛博琥珀</title>',
     `    <link>${escXml(`${siteOrigin}/products/cyber-amber`)}</link>`,
@@ -254,15 +254,35 @@ export async function handleAmberSharePage(
   const canonical = `${siteOrigin}/g/${encodeURIComponent(row.id)}`
   const gifUrl = `${mediaBase}/${row.public_gif_key}`
   const posterUrl = `${mediaBase}/${row.public_poster_key}`
+  const posterType = row.public_poster_key.endsWith('.jpg')
+    ? 'image/jpeg'
+    : row.public_poster_key.endsWith('.png')
+      ? 'image/png'
+      : 'image/webp'
   const catLabel = CATEGORY_LABELS[row.category] || CATEGORY_LABELS.other
   const pageTitle = `${row.title} · 赛博琥珀 · AliceByte`
-  const descBase = row.caption
-    ? row.caption
-    : `${row.title} — ${catLabel}分区高压缩 B 站动图（${row.width}×${row.height}，${fmtBytes(row.gif_bytes)}），由 ${row.author_name} 制作于 AliceByte 赛博琥珀。`
+  const richSummary = `${catLabel}分区高压缩 B 站动图（${row.width}×${row.height}，${fmtBytes(row.gif_bytes)}），由 ${row.author_name} 制作于 AliceByte 赛博琥珀。`
+  const descBase =
+    row.caption && [...row.caption].length >= 24
+      ? row.caption
+      : row.caption
+        ? `${row.caption} — ${richSummary}`
+        : `${row.title} — ${richSummary}`
   const biliUrl = `https://www.bilibili.com/video/${encodeURIComponent(row.bvid)}?p=${row.bili_page || 1}&t=${Math.floor(row.start_sec || 0)}`
   const studioUrl = `/products/cyber-amber/gallery?amber=${encodeURIComponent(row.id)}`
   const dlUrl = `${siteOrigin}/api/media/${row.public_gif_key}?dl=1&name=${encodeURIComponent(`${row.bvid}-${row.id}.gif`)}`
   const publishedIso = new Date((row.approved_at || row.updated_at || 0) * 1000).toISOString()
+
+  const zoneRows = await env.DB.prepare(
+    `SELECT z.slug, z.name_zh
+       FROM amber_zones az
+       JOIN zones z ON z.id = az.zone_id
+      WHERE az.amber_id = ?1 AND az.mode = 'include' AND z.status = 'active'
+      ORDER BY z.sort_order ASC LIMIT 4`
+  )
+    .bind(row.id)
+    .all<{ slug: string; name_zh: string }>()
+  const memberZones = zoneRows.results || []
 
   const jsonLd = JSON.stringify({
     '@context': 'https://schema.org',
@@ -314,9 +334,16 @@ export async function handleAmberSharePage(
   }).replaceAll('<', '\\u003c')
 
   const tagHtml = [
-    `<span class="pill cat">${escHtml(catLabel)}</span>`,
-    ...tags.map((t) => `<span class="pill">#${escHtml(t)}</span>`),
+    `<a class="pill cat" href="/products/cyber-amber/gallery?category=${encodeURIComponent(row.category || 'other')}">${escHtml(catLabel)}</a>`,
+    ...memberZones.map(
+      (z) => `<a class="pill zone" href="/z/${encodeURIComponent(z.slug)}">${escHtml(z.name_zh)}专题</a>`
+    ),
+    ...tags.map(
+      (t) => `<a class="pill" href="/products/cyber-amber/gallery?hashtag=${encodeURIComponent(t)}">#${escHtml(t)}</a>`
+    ),
   ].join('')
+
+  const paletteBootScript = `try{var raw=localStorage.getItem('alicebyte'),p='';if(raw){var o=JSON.parse(raw);var m={aster:'aster',rose:'camellia',matcha:'verdure',midnight:'nocturne'};if(o&&m[o.palette])p=m[o.palette]}if(!p)p=localStorage.getItem('alicebyte-palette')||'';if(p)document.documentElement.dataset.palette=p}catch(e){}`
 
   const html = `<!doctype html>
 <html lang="zh-CN">
@@ -327,20 +354,29 @@ export async function handleAmberSharePage(
   <meta name="description" content="${escHtml(descBase)}" />
   <link rel="canonical" href="${escHtml(canonical)}" />
   <link rel="icon" href="/aster-tab-v2.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta property="og:type" content="article" />
+  <meta property="og:locale" content="zh_CN" />
   <meta property="og:site_name" content="AliceByte" />
   <meta property="og:title" content="${escHtml(row.title)}" />
   <meta property="og:description" content="${escHtml(descBase)}" />
   <meta property="og:url" content="${escHtml(canonical)}" />
   <meta property="og:image" content="${escHtml(posterUrl)}" />
+  <meta property="og:image:type" content="${posterType}" />
   <meta property="og:image:width" content="${row.width}" />
   <meta property="og:image:height" content="${row.height}" />
+  <meta property="og:image:alt" content="${escHtml(row.title)}" />
   <meta property="og:image" content="${escHtml(gifUrl)}" />
   <meta property="og:image:type" content="image/gif" />
+  <meta property="og:image:width" content="${row.width}" />
+  <meta property="og:image:height" content="${row.height}" />
+  <meta property="og:image:alt" content="${escHtml(row.title)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(row.title)}" />
   <meta name="twitter:description" content="${escHtml(descBase)}" />
   <meta name="twitter:image" content="${escHtml(posterUrl)}" />
+  <meta name="twitter:image:alt" content="${escHtml(row.title)}" />
   <script type="application/ld+json">${jsonLd}</script>
   <style>
     :root,:root[data-palette='aster']{--bg:#f3f6fc;--surface:rgba(255,255,255,.8);--ink:#19385e;--muted:#627490;--rule:rgba(25,56,94,.12);--accent:#566fe0;--on-accent:#fff;--g1:rgba(128,155,203,.16);--g2:rgba(239,202,169,.14)}
@@ -366,14 +402,17 @@ export async function handleAmberSharePage(
     .meta a{color:var(--accent)}
     .tags{display:flex;flex-wrap:wrap;gap:7px}
     .pill{font-size:12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-    .pill.cat{font-family:inherit;color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+    .pill.cat,.pill.zone{font-family:inherit;color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+    .pill:hover{opacity:.82}
     .actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding-top:4px}
     .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 18px;border-radius:10px;font-size:14px;font-weight:520;border:1px solid var(--rule);cursor:pointer;background:transparent;color:var(--ink)}
     .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
     .btn:hover{opacity:.9}
-    footer{max-width:860px;width:92%;margin:0 auto 24px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    footer{max-width:860px;width:92%;margin:0 auto 24px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+    .foot-links{display:inline-flex;flex-wrap:wrap;gap:8px 14px;opacity:.82}
+    .foot-links a:hover{color:var(--accent)}
   </style>
-  <script>try{var p=localStorage.getItem('alicebyte-palette');if(p)document.documentElement.dataset.palette=p}catch(e){}</script>
+  <script>${paletteBootScript}</script>
 </head>
 <body>
   <header>
@@ -406,7 +445,12 @@ export async function handleAmberSharePage(
   </main>
   <footer>
     <span>AliceByte · 赛博琥珀</span>
-    <span><a href="/products/cyber-amber">制作你的赛博琥珀</a></span>
+    <span class="foot-links">
+      <a href="/products/cyber-amber">制作你的赛博琥珀</a>
+      <a href="/products/cyber-amber/guides/bilibili-to-gif">B 站转 GIF</a>
+      <a href="/products/cyber-amber/guides/wechat-gif-1mb">1MB 微信表情</a>
+      <a href="/products/cyber-amber/guides/bilibili-mp4-clip">原画 MP4 截取</a>
+    </span>
   </footer>
 </body>
 </html>`
@@ -434,6 +478,22 @@ export async function handleZoneSharePage(
 ): Promise<Response> {
   const siteOrigin = env.SITE_ORIGIN.replace(/\/+$/, '')
   const mediaBase = env.MEDIA_PUBLIC_BASE.replace(/\/+$/, '')
+
+  const cache =
+    typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+  const [feedGen, zonesGen] = await Promise.all([
+    getSystemGen(env, 'feed_gen'),
+    getSystemGen(env, 'zones_gen'),
+  ])
+  const cacheKey = new Request(
+    `${siteOrigin}/z/${encodeURIComponent(slug)}?fg=${feedGen}&zg=${zonesGen}`,
+    { method: 'GET' }
+  )
+  const cached = cache ? await cache.match(cacheKey) : undefined
+  if (cached) {
+    return request.method === 'HEAD' ? new Response(null, cached) : cached
+  }
+
   const zone = await getActiveZoneBySlug(env, slug)
 
   if (!zone) {
@@ -525,7 +585,14 @@ export async function handleZoneSharePage(
         .join('')
     : `<p class="empty">本专题正在征集第一批赛博琥珀。</p>`
 
-  const subTagsHtml = subTags.map((t) => `<span class="pill">#${escHtml(t)}</span>`).join('')
+  const subTagsHtml = subTags
+    .map(
+      (t) =>
+        `<a class="pill" href="/products/cyber-amber/gallery?zone=${encodeURIComponent(zone.slug)}&amp;hashtag=${encodeURIComponent(t)}">#${escHtml(t)}</a>`
+    )
+    .join('')
+
+  const zonePaletteBootScript = `try{var raw=localStorage.getItem('alicebyte'),p='';if(raw){var o=JSON.parse(raw);var m={aster:'aster',rose:'camellia',matcha:'verdure',midnight:'nocturne'};if(o&&m[o.palette])p=m[o.palette]}if(!p)p=localStorage.getItem('alicebyte-palette')||'';if(p)document.documentElement.dataset.palette=p}catch(e){}`
 
   const html = `<!doctype html>
 <html lang="zh-CN">
@@ -536,19 +603,26 @@ export async function handleZoneSharePage(
   <meta name="description" content="${escHtml(desc)}" />
   <link rel="canonical" href="${escHtml(canonical)}" />
   <link rel="icon" href="/aster-tab-v2.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_CN" />
   <meta property="og:site_name" content="AliceByte" />
   <meta property="og:title" content="${escHtml(pageTitle)}" />
   <meta property="og:description" content="${escHtml(desc)}" />
   <meta property="og:url" content="${escHtml(canonical)}" />
   <meta property="og:image" content="${escHtml(ogImage)}" />
+  <meta property="og:image:alt" content="${escHtml(zone.name_zh)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escHtml(pageTitle)}" />
   <meta name="twitter:description" content="${escHtml(desc)}" />
   <meta name="twitter:image" content="${escHtml(ogImage)}" />
+  <meta name="twitter:image:alt" content="${escHtml(zone.name_zh)}" />
   <script type="application/ld+json">${jsonLd}</script>
   <style>
     :root,:root[data-palette='aster']{--bg:#f3f6fc;--surface:rgba(255,255,255,.82);--ink:#19385e;--muted:#627490;--rule:rgba(25,56,94,.12);--accent:${escHtml(zone.accent_hex || '#566fe0')};--on-accent:#fff}
+    :root[data-palette='camellia']{--bg:#fbf6f7;--surface:rgba(255,255,255,.82);--ink:#44242d;--muted:#7f6068;--rule:rgba(68,36,45,.12);--accent:${escHtml(zone.accent_hex || '#be546c')};--on-accent:#fff}
+    :root[data-palette='verdure']{--bg:#111815;--surface:rgba(24,33,29,.82);--ink:#e4eee7;--muted:#8ea598;--rule:rgba(228,238,231,.12);--accent:${escHtml(zone.accent_hex || '#8fc47a')};--on-accent:#102014}
     :root[data-palette='nocturne']{--bg:#111320;--surface:rgba(24,27,44,.82);--ink:#e8ecfb;--muted:#939bb8;--rule:rgba(232,236,251,.12);--accent:${escHtml(zone.accent_hex || '#b6b1ff')};--on-accent:#16182c}
     *{box-sizing:border-box}
     body{margin:0;min-height:100svh;font:15px/1.6 system-ui,-apple-system,'PingFang SC',sans-serif;color:var(--ink);background:var(--bg)}
@@ -560,11 +634,12 @@ export async function handleZoneSharePage(
     .nav a:hover{color:var(--accent)}
     .hero{padding:clamp(14px,2.4vw,24px) 0 22px;border-bottom:1px solid var(--rule);display:grid;gap:12px;margin-bottom:28px;background:radial-gradient(64% 120% at 12% 0%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 70%)}
     .hero-kicker{font-size:12px;font-family:ui-monospace,monospace;letter-spacing:.08em;color:var(--muted);display:flex;align-items:center;gap:10px}
-    .hero h1{margin:0;font-family:'Noto Serif SC',Georgia,serif;font-size:clamp(32px,4.8vw,48px);font-weight:500;letter-spacing:-.02em;line-height:1.12}
+    .hero h1{margin:0;font-family:'Songti SC','Noto Serif SC',Georgia,serif;font-size:clamp(32px,4.8vw,48px);font-weight:500;letter-spacing:-.02em;line-height:1.12}
     .hero p{margin:0;color:var(--muted);max-width:44em}
     .notice{padding:10px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 9%,transparent);font-size:13.5px;color:var(--ink)}
     .tags{display:flex;flex-wrap:wrap;gap:6px}
     .pill{font-size:12px;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent);font-family:ui-monospace,monospace}
+    .pill:hover{opacity:.82}
     .actions{display:flex;flex-wrap:wrap;gap:10px;padding-top:4px}
     .btn{display:inline-flex;align-items:center;height:38px;padding:0 16px;border-radius:999px;font-size:13.5px;font-weight:520;border:1px solid var(--rule)}
     .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
@@ -574,8 +649,11 @@ export async function handleZoneSharePage(
     .card strong{font-size:14px;font-weight:520;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .card span{font-size:12px;color:var(--muted)}
     .empty{color:var(--muted);text-align:center;padding:36px 0}
-    footer{padding:20px 0 32px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;border-top:1px solid var(--rule)}
+    footer{padding:20px 0 32px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;border-top:1px solid var(--rule)}
+    .foot-links{display:inline-flex;flex-wrap:wrap;gap:8px 14px;opacity:.82}
+    .foot-links a:hover{color:var(--accent)}
   </style>
+  <script>${zonePaletteBootScript}</script>
 </head>
 <body>
   <header>
@@ -609,7 +687,12 @@ export async function handleZoneSharePage(
   </main>
   <footer>
     <span>AliceByte · 赛博琥珀</span>
-    <a href="/products/cyber-amber/gallery">浏览全部陈列</a>
+    <span class="foot-links">
+      <a href="/products/cyber-amber/gallery">浏览全部陈列</a>
+      <a href="/products/cyber-amber/guides/bilibili-to-gif">B 站转 GIF</a>
+      <a href="/products/cyber-amber/guides/wechat-gif-1mb">1MB 微信表情</a>
+      <a href="/products/cyber-amber/guides/bilibili-mp4-clip">原画 MP4 截取</a>
+    </span>
   </footer>
 </body>
 </html>`
@@ -621,6 +704,10 @@ export async function handleZoneSharePage(
       'Cache-Control': 'public, max-age=180',
     },
   })
-  void ctx
+  if (cache && request.method === 'GET') {
+    const putPromise = cache.put(cacheKey, res.clone())
+    if (ctx?.waitUntil) ctx.waitUntil(putPromise)
+    else await putPromise
+  }
   return res
 }

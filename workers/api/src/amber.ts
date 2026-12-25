@@ -607,8 +607,11 @@ export async function handleAmberRoutes(
     const cached = cache ? await cache.match(cacheKey) : undefined
     if (cached) return cached
 
-    // Rate-limit cache misses to protect upstream Bilibili API from random BV spray
-    await checkRateLimit(request, env, 'vote')
+    // Rate-limit cache misses with an isolated key so BV lookups never throttle likes on shared IPs
+    if (env.VOTE_LIMITER) {
+      const rl = await env.VOTE_LIMITER.limit({ key: `bili-meta:${clientIp(request)}` })
+      if (!rl.success) throw new HttpError(429, '分区查询过于频繁，请稍后再试。', 'RATE_LIMITED')
+    }
 
     const browserHeaders: Record<string, string> = {
       Accept: 'application/json, text/plain, */*',
@@ -1596,6 +1599,8 @@ export async function handleAmberRoutes(
       ).bind(removedTotal, amberId),
     ])
     await recordAudit(env, session.user.id, 'comment.delete', 'comment', commentId, { amberId })
+    await refreshAmberHotScore(env, amberId)
+    await bumpSystemGen(env, 'feed_gen')
     return json({ ok: true, removedCount: removedTotal })
   }
 

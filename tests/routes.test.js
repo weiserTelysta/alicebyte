@@ -11,7 +11,18 @@ import {
 } from '../src/site/routes.js'
 import { pageMetadata } from '../src/site/seo.js'
 
-const pages = ['home', 'products', 'color', 'about', 'cyberAmber', 'cyberAmberGallery', 'cyberAmberZones']
+const pages = [
+  'home',
+  'products',
+  'color',
+  'about',
+  'cyberAmber',
+  'cyberAmberGallery',
+  'cyberAmberZones',
+  'guideBiliGif',
+  'guideWechat1mb',
+  'guideBiliMp4',
+]
 
 test('Chinese keeps its original URLs and English/Japanese live under /en and /ja', () => {
   assert.deepEqual(
@@ -31,19 +42,30 @@ test('Chinese keeps its original URLs and English/Japanese live under /en and /j
       '/en/products/cyber-amber/gallery',
       '/products/cyber-amber/zones',
       '/en/products/cyber-amber/zones',
+      '/products/cyber-amber/guides/bilibili-to-gif',
+      '/en/products/cyber-amber/guides/bilibili-to-gif',
+      '/products/cyber-amber/guides/wechat-gif-1mb',
+      '/en/products/cyber-amber/guides/wechat-gif-1mb',
+      '/products/cyber-amber/guides/bilibili-mp4-clip',
+      '/en/products/cyber-amber/guides/bilibili-mp4-clip',
     ]
   )
-  assert.equal(routes.length, 7)
+  assert.equal(routes.length, 10)
   assert.equal(navRoutes.length, 4)
   assert.equal(routeFromPathname('/en/').locale, 'en')
   assert.equal(routeFromPathname('/ja/products/cyber-amber').route.key, 'cyberAmber')
   assert.equal(routeFromPathname('/ja/products/cyber-amber/gallery').route.key, 'cyberAmberGallery')
   assert.equal(routeFromPathname('/ja/products/cyber-amber/zones').route.key, 'cyberAmberZones')
+  assert.equal(
+    routeFromPathname('/ja/products/cyber-amber/guides/bilibili-to-gif').route.key,
+    'guideBiliGif'
+  )
   assert.equal(bodyPageForPathname('/'), 'home')
   assert.equal(bodyPageForPathname('/en'), 'home')
   assert.equal(bodyPageForPathname('/products/cyber-amber'), 'cyber-amber')
   assert.equal(bodyPageForPathname('/products/cyber-amber/gallery'), 'cyber-amber-gallery')
   assert.equal(bodyPageForPathname('/products/cyber-amber/zones'), 'cyber-amber-zones')
+  assert.equal(bodyPageForPathname('/products/cyber-amber/guides/bilibili-to-gif'), 'cyber-amber-guide')
   assert.equal(bodyPageForPathname('/unknown'), 'not-found')
 })
 

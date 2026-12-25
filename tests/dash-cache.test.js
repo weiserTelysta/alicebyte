@@ -82,3 +82,20 @@ test('DASH cache evicts farthest segments when cap is exceeded and validates ses
     false
   )
 })
+
+test('DASH cache rejects mismatched byte-range payloads without mutating cached segments', () => {
+  const cached = new Map()
+  // Oversized HTTP 200 payload instead of exact 100-byte range must throw and leave cache clean
+  assert.throws(
+    () => storeFetchedSpan(fakeSegments, { firstIndex: 2, lastIndex: 2 }, makeBytes(250, 0xff), cached),
+    /Unexpected DASH span byte length/
+  )
+  assert.equal(cached.size, 0)
+
+  // Undersized truncated payload must also throw without partial writes
+  assert.throws(
+    () => storeFetchedSpan(fakeSegments, { firstIndex: 1, lastIndex: 2 }, makeBytes(150, 0xaa), cached),
+    /Unexpected DASH span byte length/
+  )
+  assert.equal(cached.size, 0)
+})

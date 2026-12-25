@@ -7,7 +7,7 @@ const DISMISSED_KEY = 'amber_dismissed_ann_v1'
 
 export function isSafeClientLink(raw) {
   const s = String(raw || '').trim()
-  if (!s || /[\u0000-\u001f\u007f\s"'<>`]/.test(s)) return false
+  if (!s || /[\u0000-\u001f\u007f\s"'<>`\\]/.test(s)) return false
   if (s.startsWith('/') && !s.startsWith('//')) return true
   try {
     const parsed = new URL(s)

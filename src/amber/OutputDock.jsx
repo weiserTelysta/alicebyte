@@ -390,7 +390,7 @@ export function OutputDock({
                   type="button"
                   className="button primary"
                   onClick={handleApplyRefine}
-                  disabled={busy}
+                  disabled={busy || exportBusy}
                 >
                   {copy.dockReencode}
                 </button>

@@ -806,11 +806,13 @@ export function CommunityGallery({
 
   async function handleNotifClick(n) {
     setNotifOpen(false)
+    let readPromise = null
     if (!n.isRead) {
-      fetch('/api/notifications/read', {
+      readPromise = fetch('/api/notifications/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
+        keepalive: true,
         body: JSON.stringify({ id: n.id, kind: n.kind || 'notification' }),
       })
         .then((r) => (r.ok ? r.json() : null))
@@ -839,6 +841,9 @@ export function CommunityGallery({
       if (n.linkUrl.startsWith('https://')) {
         window.open(n.linkUrl, '_blank', 'noopener,noreferrer')
       } else {
+        if (readPromise) {
+          await Promise.race([readPromise, new Promise((r) => setTimeout(r, 350))])
+        }
         window.location.assign(n.linkUrl)
       }
     }
@@ -2120,7 +2125,21 @@ export function CommunityGallery({
                         </div>
                         <div className="amber-card-body">
                           <div className="amber-title-row">
-                            <h3 title={item.title}>{item.title}</h3>
+                            <h3 title={item.title}>
+                              <a
+                                href={`/g/${encodeURIComponent(item.id)}`}
+                                className="amber-card-link"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                                    e.preventDefault()
+                                    openDetail(item)
+                                  }
+                                }}
+                              >
+                                {item.title}
+                              </a>
+                            </h3>
                             <button
                               type="button"
                               className={'like-btn' + (item.liked ? ' liked' : '')}
@@ -2279,7 +2298,21 @@ export function CommunityGallery({
                         </div>
                         <div className="amber-card-body">
                           <div className="amber-title-row">
-                            <h3 title={item.title}>{item.title}</h3>
+                            <h3 title={item.title}>
+                              <a
+                                href={`/g/${encodeURIComponent(item.id)}`}
+                                className="amber-card-link"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                                    e.preventDefault()
+                                    openDetail(item)
+                                  }
+                                }}
+                              >
+                                {item.title}
+                              </a>
+                            </h3>
                             <button
                               type="button"
                               className={'like-btn' + (item.liked ? ' liked' : '')}
@@ -2434,7 +2467,21 @@ export function CommunityGallery({
                   </div>
                   <div className="amber-card-body">
                     <div className="amber-title-row">
-                      <h3 title={item.title}>{item.title}</h3>
+                      <h3 title={item.title}>
+                        <a
+                          href={`/g/${encodeURIComponent(item.id)}`}
+                          className="amber-card-link"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                              e.preventDefault()
+                              openDetail(item)
+                            }
+                          }}
+                        >
+                          {item.title}
+                        </a>
+                      </h3>
                       <button
                         type="button"
                         className={'like-btn' + (item.liked ? ' liked' : '')}
@@ -2500,7 +2547,7 @@ export function CommunityGallery({
                           }
                           download={`${item.bvid}-${item.id}.gif`}
                           className="card-mini-btn card-dl-btn"
-                          title={`${copy.dockDownload} GIF · ${formatBytes(item.gifBytes)}`}
+                          title={`${copy.dockDownload} · ${formatBytes(item.gifBytes)}`}
                           aria-label={`${copy.dockDownload} ${item.title}`}
                           onClick={(e) => e.stopPropagation()}
                         >
@@ -2627,14 +2674,17 @@ export function CommunityGallery({
                       const cat = z.baseCategory ? catLabelOf(z.baseCategory) : ''
                       const rankNum = z.heatRank || idx + 1
                       return (
-                        <button
+                        <a
                           key={z.id}
-                          type="button"
+                          href={`/z/${encodeURIComponent(z.slug)}`}
                           className="zone-editorial-row"
                           style={z.accentHex ? { '--z-accent': z.accentHex } : undefined}
-                          onClick={() => {
-                            enterZone(z)
-                            window.scrollTo({ top: 0, behavior: 'smooth' })
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                              e.preventDefault()
+                              enterZone(z)
+                              window.scrollTo({ top: 0, behavior: 'smooth' })
+                            }
                           }}
                         >
                           <span className={'zone-editorial-idx' + (rankNum <= 3 ? ' top' : '')}>
@@ -2656,7 +2706,7 @@ export function CommunityGallery({
                             )}
                           </div>
                           <span className="zone-editorial-count">{ui.zoneCount(z.amberCount || 0)}</span>
-                        </button>
+                        </a>
                       )
                     })}
                   </div>
@@ -2674,13 +2724,16 @@ export function CommunityGallery({
                       const pct = Math.max(8, Math.min(100, Math.round((heatVal / maxHeat) * 100)))
                       return (
                         <li key={z.id}>
-                          <button
-                            type="button"
+                          <a
+                            href={`/z/${encodeURIComponent(z.slug)}`}
                             className="zone-heat-row"
                             style={z.accentHex ? { '--z-accent': z.accentHex } : undefined}
-                            onClick={() => {
-                              enterZone(z)
-                              window.scrollTo({ top: 0, behavior: 'smooth' })
+                            onClick={(e) => {
+                              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+                                e.preventDefault()
+                                enterZone(z)
+                                window.scrollTo({ top: 0, behavior: 'smooth' })
+                              }
                             }}
                           >
                             <div className="zone-heat-top">
@@ -2696,7 +2749,7 @@ export function CommunityGallery({
                             <div className="zone-heat-track" aria-hidden="true">
                               <span className="zone-heat-fill" style={{ width: `${pct}%` }} />
                             </div>
-                          </button>
+                          </a>
                         </li>
                       )
                     })}
@@ -2725,6 +2778,7 @@ export function CommunityGallery({
               <button
                 type="button"
                 className="dialog-close"
+                aria-label={copy.dockCloseRefine || '关闭'}
                 onClick={() => {
                   setAuthOpen(false)
                   onClearUploadTrigger?.()
@@ -2881,6 +2935,7 @@ export function CommunityGallery({
               <button
                 type="button"
                 className="dialog-close"
+                aria-label={copy.dockCloseRefine || '关闭'}
                 onClick={() => {
                   setUploadOpen(false)
                   onClearUploadTrigger?.()
@@ -3217,7 +3272,7 @@ export function CommunityGallery({
                         download={`${detailItem.bvid}-${detailItem.id}.gif`}
                         className="button primary"
                       >
-                        {copy.dockDownload} GIF
+                        {copy.dockDownload}
                       </a>
                       <button
                         type="button"

@@ -46,6 +46,15 @@ export function collectDiagnostics(locale = 'zh') {
   return diag
 }
 
+const AUTOMATED_UA_RE =
+  /HeadlessChrome|Playwright|Puppeteer|Googlebot|Bingbot|Baiduspider|YandexBot|DuckDuckBot|Slurp|Sogou|Bytespider/i
+
+function isAutomatedOrBotBrowser() {
+  if (typeof navigator === 'undefined') return false
+  if (navigator.webdriver === true) return true
+  return AUTOMATED_UA_RE.test(navigator.userAgent || '')
+}
+
 export function reportClientError({
   source = 'client',
   code = '',
@@ -54,6 +63,7 @@ export function reportClientError({
   context = {},
 }) {
   if (typeof window === 'undefined') return
+  if (isAutomatedOrBotBrowser()) return
   const msg = trimStr(message, 360)
   if (!msg) return
 

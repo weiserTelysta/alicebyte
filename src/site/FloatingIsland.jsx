@@ -149,7 +149,7 @@ export function FloatingIsland({ locale }) {
               <button
                 type="button"
                 className="island-modal-close"
-                aria-label="Close"
+                aria-label={locale === 'en' ? 'Close' : locale === 'ja' ? '閉じる' : '关闭'}
                 onClick={() => setOpen(false)}
               >
                 ×
@@ -165,6 +165,8 @@ export function FloatingIsland({ locale }) {
                   <button
                     key={key}
                     type="button"
+                    role="radio"
+                    aria-checked={category === key}
                     className={category === key ? 'active' : ''}
                     onClick={() => setCategory(key)}
                   >

@@ -1,4 +1,5 @@
 import { CyberAmberGalleryApp } from '@/src/amber/CyberAmberGalleryApp'
+import { SeoNoscriptSnapshot } from '@/src/amber/SeoNoscriptSnapshot'
 import { SITE_URL, absoluteUrl, localizedPath, routeByKey } from '@/src/site/routes'
 import { pageMetadata } from '@/src/site/seo'
 
@@ -14,7 +15,7 @@ export default function Page() {
         url: absoluteUrl('cyberAmberGallery', 'en'),
         inLanguage: 'en',
         description: routeByKey.cyberAmberGallery.descriptions.en,
-        isPartOf: { '@id': SITE_URL + '/#website' },
+        isPartOf: { '@id': SITE_URL + '/en#website' },
         publisher: { '@id': SITE_URL + '/#studio' },
       },
       {
@@ -45,6 +46,7 @@ export default function Page() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replaceAll('<', '\\u003c') }}
       />
       <CyberAmberGalleryApp locale="en" />
+      <SeoNoscriptSnapshot locale="en" includeAmbers includeZones />
     </>
   )
 }

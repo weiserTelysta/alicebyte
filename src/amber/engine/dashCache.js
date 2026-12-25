@@ -55,12 +55,19 @@ export function storeFetchedSpan(
     maxBytes = DASH_SEGMENT_CACHE_MAX_BYTES,
   } = {}
 ) {
+  let expectedLen = 0
+  for (let i = span.firstIndex; i <= span.lastIndex; i++) {
+    expectedLen += segments[i].byteLength
+  }
+  if (!bytes || bytes.byteLength !== expectedLen) {
+    throw new Error(
+      `Unexpected DASH span byte length: got ${bytes?.byteLength ?? 0}, expected ${expectedLen}`
+    )
+  }
+
   let offset = 0
   for (let i = span.firstIndex; i <= span.lastIndex; i++) {
     const segLen = segments[i].byteLength
-    if (offset + segLen > bytes.byteLength) {
-      throw new Error(`Incomplete DASH segment #${i}: expected ${segLen} bytes`)
-    }
     cachedSegments.set(i, bytes.slice(offset, offset + segLen))
     offset += segLen
   }

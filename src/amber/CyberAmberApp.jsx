@@ -244,11 +244,13 @@ export function CyberAmberApp({ locale }) {
     setResult({ ...next, gifUrl })
   }
 
+  const anyBusy = busy || Boolean(exportBusyFormat)
+
   function handleAbort() {
     abortRef.current?.abort()
     terminateEncoder()
     setBusy(false)
-    setMp4Busy(false)
+    setExportBusyFormat('')
     setStageText('')
     setProgress(0)
   }
@@ -537,6 +539,7 @@ export function CyberAmberApp({ locale }) {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    setExportBusyFormat('')
     setBusy(true)
     setProgress(4)
 
@@ -556,7 +559,9 @@ export function CyberAmberApp({ locale }) {
       // Check reusable DASH session for the exact same (bvid, cid) before calling network APIs
       const prevSession = dashSessionRef.current
       const prevMeta = prevSession?.bvid === bvid ? prevSession.meta : null
+      const explicitPage = parsed.page || null
       const prevChosenPage =
+        (explicitPage ? prevMeta?.pages?.find((p) => p.page === explicitPage) : null) ||
         prevMeta?.pages?.find((p) => p.cid === selectedCid) ||
         prevMeta?.pages?.find((p) => p.page === pageNum) ||
         prevMeta?.pages?.[0]
@@ -583,6 +588,7 @@ export function CyberAmberApp({ locale }) {
         const freshMeta = await getVideoMeta(bvid, { signal: controller.signal })
         setVideoMeta(freshMeta)
         const chosenPage =
+          (explicitPage ? freshMeta.pages?.find((p) => p.page === explicitPage) : null) ||
           freshMeta.pages?.find((p) => p.cid === selectedCid) ||
           freshMeta.pages?.find((p) => p.page === pageNum) ||
           freshMeta.pages?.[0]
@@ -679,7 +685,6 @@ export function CyberAmberApp({ locale }) {
             segments: new Map(),
             createdAt: Date.now(),
           }
-          dashSessionRef.current = nextSession
           return { kind: 'dash', session: nextSession }
         }
 
@@ -794,6 +799,7 @@ export function CyberAmberApp({ locale }) {
         if (fresh.kind === 'dash') {
           const activeSession = fresh.session
           const assembled = await fetchDashSliceFromSession(activeSession)
+          dashSessionRef.current = activeSession
           meta = activeSession.meta
           cid = activeSession.cid
           actualPage = activeSession.actualPage
@@ -890,7 +896,7 @@ export function CyberAmberApp({ locale }) {
         })
       }
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) setBusy(false)
     }
   }
 
@@ -900,6 +906,7 @@ export function CyberAmberApp({ locale }) {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    setExportBusyFormat('')
     setBusy(true)
     setProgress(12)
     try {
@@ -943,7 +950,7 @@ export function CyberAmberApp({ locale }) {
       }
       return null
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) setBusy(false)
     }
   }
 
@@ -953,6 +960,7 @@ export function CyberAmberApp({ locale }) {
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
+    setExportBusyFormat('')
     setBusy(true)
     setProgress(10)
     try {
@@ -1005,7 +1013,7 @@ export function CyberAmberApp({ locale }) {
         setErrorText(formatMediaError(classified.code, locale))
       }
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) setBusy(false)
     }
   }
 
@@ -1111,7 +1119,7 @@ export function CyberAmberApp({ locale }) {
     e.preventDefault()
     dragDepthRef.current = 0
     setDragActive(false)
-    if (busy) return
+    if (anyBusy) return
     const file = e.dataTransfer?.files?.[0]
     if (file) handleLocalFileSelected(file)
   }
@@ -1160,7 +1168,7 @@ export function CyberAmberApp({ locale }) {
                     type="button"
                     className={styles.localLink}
                     onClick={() => setMobileBiliMode((v) => !v)}
-                    disabled={busy}
+                    disabled={anyBusy}
                   >
                     {mobileBiliMode
                       ? copy.mobileLocalBack || '相册制作'
@@ -1190,7 +1198,7 @@ export function CyberAmberApp({ locale }) {
                     type="button"
                     className={styles.localLink}
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={busy}
+                    disabled={anyBusy}
                   >
                     {copy.localFileToggle}
                   </button>
@@ -1238,7 +1246,7 @@ export function CyberAmberApp({ locale }) {
                       type="button"
                       className={styles.mobilePickTrigger}
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={busy}
+                      disabled={anyBusy}
                     >
                       <span className={styles.mobilePickCopy}>
                         <strong>{copy.mobilePickTitle || '选择手机视频或录屏'}</strong>
@@ -1273,11 +1281,11 @@ export function CyberAmberApp({ locale }) {
                         type="button"
                         className={styles.mobileSecondaryBtn}
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={busy}
+                        disabled={anyBusy}
                       >
                         {copy.mobileChangeCta || '换一个'}
                       </button>
-                      <button type="submit" className={styles.forgeButton} disabled={busy}>
+                      <button type="submit" className={styles.forgeButton} disabled={anyBusy}>
                         <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
                       </button>
                       {busy && (
@@ -1299,6 +1307,7 @@ export function CyberAmberApp({ locale }) {
                   onChange={(e) => {
                     const val = e.target.value
                     setUrlInput(val)
+                    setSelectedCid(null)
                     if (val.trim() && localSource) setLocalSource(null)
                     const info = extractBilibiliInput(val)
                     if (info?.startSec !== null && info?.startSec !== undefined) {
@@ -1311,7 +1320,7 @@ export function CyberAmberApp({ locale }) {
                   autoComplete="off"
                   spellCheck="false"
                 />
-                <button type="submit" className={styles.forgeButton} disabled={busy}>
+                <button type="submit" className={styles.forgeButton} disabled={anyBusy}>
                   <span>{busy ? copy.ctaWorking : copy.ctaGenerate}</span>
                 </button>
                 {busy && (

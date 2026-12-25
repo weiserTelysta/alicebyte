@@ -939,10 +939,26 @@ export async function handleConsoleApi(
     const urls = [
       `${siteOrigin}/products/cyber-amber`,
       `${siteOrigin}/products/cyber-amber/gallery`,
+      `${siteOrigin}/products/cyber-amber/zones`,
+      `${siteOrigin}/products/cyber-amber/guides/bilibili-to-gif`,
+      `${siteOrigin}/products/cyber-amber/guides/wechat-gif-1mb`,
+      `${siteOrigin}/products/cyber-amber/guides/bilibili-mp4-clip`,
+      `${siteOrigin}/en/products/cyber-amber`,
+      `${siteOrigin}/en/products/cyber-amber/guides/bilibili-to-gif`,
+      `${siteOrigin}/en/products/cyber-amber/guides/wechat-gif-1mb`,
+      `${siteOrigin}/en/products/cyber-amber/guides/bilibili-mp4-clip`,
+      `${siteOrigin}/ja/products/cyber-amber`,
+      `${siteOrigin}/ja/products/cyber-amber/guides/bilibili-to-gif`,
+      `${siteOrigin}/ja/products/cyber-amber/guides/wechat-gif-1mb`,
+      `${siteOrigin}/ja/products/cyber-amber/guides/bilibili-mp4-clip`,
       ...zoneRows.results.map((z) => `${siteOrigin}/z/${encodeURIComponent(z.slug)}`),
       ...amberRows.results.map((r) => `${siteOrigin}/g/${encodeURIComponent(r.id)}`),
     ]
-    const submitted = await pingIndexNow(env, urls)
+    let submitted = true
+    for (let i = 0; i < urls.length; i += 100) {
+      const ok = await pingIndexNow(env, urls.slice(i, i + 100))
+      if (!ok) submitted = false
+    }
     await recordAudit(env, admin.id, 'seo.indexnow_sync', 'system', null, {
       count: urls.length,
       submitted,
@@ -1073,6 +1089,7 @@ export async function handleConsoleApi(
       title,
       preview: messageBody,
       linkUrl,
+      throwOnError: true,
     })
     await recordAudit(env, admin.id, 'message.send', 'user', target.id, {
       targetUid: target.public_uid,
@@ -1204,21 +1221,38 @@ export async function handleConsoleApi(
       body.linkUrl !== undefined ? sanitizeAnnouncementLink(body.linkUrl) : existing.link_url
 
     const now = nowSeconds()
+    let nextExpiresAt = existing.expires_at
+    if (body.expiresInHours !== undefined) {
+      if (body.expiresInHours === null || body.expiresInHours === '') {
+        nextExpiresAt = null
+      } else {
+        const hrs = Number(body.expiresInHours)
+        if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 24 * 365) {
+          throw new HttpError(400, '有效时长需为 1–8760 小时。', 'EXPIRES_INVALID')
+        }
+        nextExpiresAt = now + Math.round(hrs * 3600)
+      }
+    } else if (nextStatus === 'active' && nextExpiresAt !== null && nextExpiresAt <= now) {
+      // Re-activating an expired announcement clears stale expires_at so it becomes live immediately
+      nextExpiresAt = null
+    }
+
     await env.DB.prepare(
       `UPDATE announcements
-          SET title = ?1, body = ?2, level = ?3, link_url = ?4, status = ?5, updated_at = ?6
-        WHERE id = ?7`
+          SET title = ?1, body = ?2, level = ?3, link_url = ?4, status = ?5, expires_at = ?6, updated_at = ?7
+        WHERE id = ?8`
     )
-      .bind(nextTitle, nextBody, nextLevel, nextLink, nextStatus, now, annId)
+      .bind(nextTitle, nextBody, nextLevel, nextLink, nextStatus, nextExpiresAt, now, annId)
       .run()
     await Promise.all([
       bumpSystemGen(env, 'announcements_gen'),
       recordAudit(env, admin.id, 'announcement.update', 'announcement', annId, {
         status: nextStatus,
         level: nextLevel,
+        expiresAt: nextExpiresAt,
       }),
     ])
-    return json({ ok: true, id: annId, status: nextStatus })
+    return json({ ok: true, id: annId, status: nextStatus, expiresAt: nextExpiresAt })
   }
 
   // 10f. Recompute rolling 7d hot_score on demand (superadmin only)

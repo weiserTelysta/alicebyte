@@ -523,6 +523,8 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.ok(shareHtml.includes(`rel="canonical" href="http://127.0.0.1/g/${amberId}"`))
   assert.ok(shareHtml.includes('property="og:image"'))
   assert.ok(shareHtml.includes('ImageObject'))
+  assert.ok(shareHtml.includes('<a class="pill cat" href="/products/cyber-amber/gallery?category=game"'))
+  assert.ok(shareHtml.includes('/products/cyber-amber/guides/bilibili-to-gif'))
   assert.ok(!shareHtml.includes('application/rss+xml'))
 
   const rssRes = await mf.dispatchFetch('http://127.0.0.1/feed.xml')
@@ -530,6 +532,8 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
   assert.match(rssRes.headers.get('content-type') || '', /application\/rss\+xml/)
   const rssXml = await rssRes.text()
   assert.ok(rssXml.includes('<rss version="2.0"'))
+  assert.ok(rssXml.includes('<dc:creator>'))
+  assert.ok(!rssXml.includes('<author>'))
   assert.ok(rssXml.includes(`/g/${amberId}`))
   assert.ok(rssXml.includes('<media:content'))
 
@@ -1561,6 +1565,19 @@ test('Engagement-driven 7d ranking, 72h isFresh, isFeatured badge, showcase dedu
   })
   assert.equal(protoRelTry.status, 400)
 
+  const backslashTry = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
+    method: 'POST',
+    headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      publicUid: regular.data.user.publicUid,
+      title: '反斜杠开放重定向测试',
+      body: '内容',
+      linkUrl: '/\\evil.example/phish',
+    }),
+  })
+  assert.equal(backslashTry.status, 400)
+  assert.equal((await backslashTry.json()).code, 'LINK_INVALID')
+
   const sendMsgRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
     method: 'POST',
     headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
@@ -1640,4 +1657,22 @@ test('Engagement-driven 7d ranking, 72h isFresh, isFeatured badge, showcase dedu
   assert.equal(archAnn.status, 200)
   const pubAnnAfter = await (await mf.dispatchFetch('http://127.0.0.1/api/announcements')).json()
   assert.equal(pubAnnAfter.items.length, 0)
+
+  // Re-activating an expired announcement clears stale expires_at so it becomes visible again
+  await db
+    .prepare('UPDATE announcements SET expires_at = ?1 WHERE id = ?2')
+    .bind(nowSec - 3600, annCreated.id)
+    .run()
+  const reactivateAnn = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/announcements/${annCreated.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: superCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'active' }),
+    }
+  )
+  assert.equal(reactivateAnn.status, 200)
+  const pubAnnRestored = await (await mf.dispatchFetch('http://127.0.0.1/api/announcements')).json()
+  assert.equal(pubAnnRestored.items.length, 1)
+  assert.equal(pubAnnRestored.items[0].expiresAt, null)
 })

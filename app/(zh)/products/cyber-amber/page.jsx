@@ -1,4 +1,5 @@
 import { CyberAmberApp } from '@/src/amber/CyberAmberApp'
+import { SeoNoscriptSnapshot } from '@/src/amber/SeoNoscriptSnapshot'
 import { cyberAmberCopy } from '@/src/site/content'
 import { SITE_URL, absoluteUrl, localizedPath, routeByKey } from '@/src/site/routes'
 import { pageMetadata } from '@/src/site/seo'
@@ -58,6 +59,7 @@ export default function Page() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replaceAll('<', '\\u003c') }}
       />
       <CyberAmberApp locale="zh" />
+      <SeoNoscriptSnapshot locale="zh" includeAmbers includeZones />
     </>
   )
 }

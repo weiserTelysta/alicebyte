@@ -103,22 +103,50 @@ const STATUS_MAP = {
   archived: ['已归档', 'status-hidden'],
 }
 
+const MAIN_TO_CONSOLE_PALETTE = {
+  aster: 'aster',
+  rose: 'camellia',
+  matcha: 'verdure',
+  midnight: 'nocturne',
+}
+const CONSOLE_TO_MAIN_PALETTE = {
+  aster: 'aster',
+  camellia: 'rose',
+  verdure: 'matcha',
+  nocturne: 'midnight',
+}
+
+function readInitialPalette() {
+  try {
+    const mainRaw = localStorage.getItem('alicebyte')
+    if (mainRaw) {
+      const parsed = JSON.parse(mainRaw)
+      if (parsed?.palette && MAIN_TO_CONSOLE_PALETTE[parsed.palette]) {
+        return MAIN_TO_CONSOLE_PALETTE[parsed.palette]
+      }
+    }
+    return localStorage.getItem('alicebyte-palette') || 'aster'
+  } catch {
+    return 'aster'
+  }
+}
+
 function applyPalette(id) {
   const valid = ['aster', 'camellia', 'verdure', 'nocturne'].includes(id) ? id : 'aster'
   document.documentElement.dataset.palette = valid
   try {
     localStorage.setItem('alicebyte-palette', valid)
+    const mainRaw = localStorage.getItem('alicebyte')
+    const mainObj = mainRaw ? JSON.parse(mainRaw) : {}
+    mainObj.palette = CONSOLE_TO_MAIN_PALETTE[valid] || 'aster'
+    localStorage.setItem('alicebyte', JSON.stringify(mainObj))
   } catch {}
   document.querySelectorAll('.palette-dots button').forEach((b) => {
     b.classList.toggle('active', b.dataset.pal === valid)
   })
 }
 
-try {
-  applyPalette(localStorage.getItem('alicebyte-palette') || 'aster')
-} catch {
-  applyPalette('aster')
-}
+applyPalette(readInitialPalette())
 
 document.querySelectorAll('.palette-dots button').forEach((btn) => {
   btn.addEventListener('click', () => applyPalette(btn.dataset.pal))
@@ -1379,7 +1407,7 @@ let prefillMessageName = ''
 
 function safeConsoleHref(raw) {
   const s = String(raw || '').trim()
-  if (!s || /[\u0000-\u001f\u007f\s"'<>`]/.test(s)) return ''
+  if (!s || /[\u0000-\u001f\u007f\s"'<>`\\]/.test(s)) return ''
   if (s.startsWith('/') && !s.startsWith('//')) return s
   try {
     const u = new URL(s)
@@ -1447,9 +1475,13 @@ async function renderMessages() {
                 <tbody>${annItems
                   .map((a) => {
                     const href = safeConsoleHref(a.link_url)
-                    const expStr = a.expires_at ? fmtTime(a.expires_at) : '长期有效'
+                    const nowSec = Math.floor(Date.now() / 1000)
+                    const isExpired = Boolean(a.expires_at && a.expires_at <= nowSec)
+                    const expStr = a.expires_at
+                      ? `${fmtDateTime(a.expires_at)}${isExpired ? '（已过期）' : ''}`
+                      : '长期有效'
                     return `<tr>
-                      <td>${statusPill(a.status)}</td>
+                      <td>${isExpired && a.status === 'active' ? '<span class="status-dot status-hidden">已过期</span>' : statusPill(a.status)}</td>
                       <td>${esc(LEVEL_LABEL[a.level] || a.level)}</td>
                       <td>
                         <strong>${esc(a.title)}</strong>
@@ -1523,7 +1555,7 @@ async function renderMessages() {
                     </td>
                     <td class="muted">${esc(m.sender_name || '-')}</td>
                     <td class="muted">${m.is_read ? '已读' : '未读'}</td>
-                    <td class="muted">${esc(fmtTime(m.created_at))}</td>
+                    <td class="muted">${esc(fmtDateTime(m.created_at))}</td>
                   </tr>`
                 })
                 .join('')}</tbody>

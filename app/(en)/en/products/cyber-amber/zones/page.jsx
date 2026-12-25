@@ -1,4 +1,5 @@
 import { CyberAmberZonesApp } from '@/src/amber/CyberAmberZonesApp'
+import { SeoNoscriptSnapshot } from '@/src/amber/SeoNoscriptSnapshot'
 import { SITE_URL, absoluteUrl, localizedPath, routeByKey } from '@/src/site/routes'
 import { pageMetadata } from '@/src/site/seo'
 
@@ -14,7 +15,7 @@ export default function Page() {
         url: absoluteUrl('cyberAmberZones', 'en'),
         inLanguage: 'en',
         description: routeByKey.cyberAmberZones.descriptions.en,
-        isPartOf: { '@id': SITE_URL + '/#website' },
+        isPartOf: { '@id': SITE_URL + '/en#website' },
         publisher: { '@id': SITE_URL + '/#studio' },
       },
       {
@@ -50,6 +51,7 @@ export default function Page() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replaceAll('<', '\\u003c') }}
       />
       <CyberAmberZonesApp locale="en" />
+      <SeoNoscriptSnapshot locale="en" includeAmbers={false} includeZones />
     </>
   )
 }
