@@ -551,9 +551,12 @@ export function CyberAmberApp({ locale }) {
       const actualPage = chosenPage?.page || 1
       setSelectedCid(cid)
 
-      let resolvedTid = meta.tid || 0
-      let resolvedTname = meta.tname || ''
-      if (!resolvedTid && !resolvedTname) {
+      let resolvedTid = Number(meta.tid) || 0
+      let resolvedTname = String(meta.tname || '')
+      let resolvedTidV2 = Number(meta.tidV2 ?? meta.tid_v2) || 0
+      let resolvedTnameV2 = String(meta.tnameV2 ?? meta.tname_v2 ?? '')
+      let resolvedCategory = ''
+      if (!resolvedTid && !resolvedTidV2 && !resolvedTname && !resolvedTnameV2) {
         try {
           const r = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`, {
             signal: controller.signal,
@@ -562,6 +565,9 @@ export function CyberAmberApp({ locale }) {
             const bm = await r.json()
             resolvedTid = Number(bm?.tid) || 0
             resolvedTname = String(bm?.tname || '')
+            resolvedTidV2 = Number(bm?.tidV2 ?? bm?.tid_v2) || 0
+            resolvedTnameV2 = String(bm?.tnameV2 ?? bm?.tname_v2 ?? '')
+            resolvedCategory = String(bm?.category || '')
           }
         } catch {}
       }
@@ -663,6 +669,9 @@ export function CyberAmberApp({ locale }) {
         title: meta.title || bvid,
         tid: resolvedTid,
         tname: resolvedTname,
+        tidV2: resolvedTidV2,
+        tnameV2: resolvedTnameV2,
+        fallbackCategory: resolvedCategory,
         startSec,
         endSec: startSec + sliceDurationSec,
       }
@@ -1347,6 +1356,7 @@ export function CyberAmberApp({ locale }) {
           locale={locale}
           copy={copy}
           mode="preview"
+          bridgeConnected={bridge.connected}
           uploadTriggerResult={uploadTriggerResult}
           defaultSubmissionContext={zoneSubmitContext}
           onClearUploadTrigger={() => setUploadTriggerResult(null)}

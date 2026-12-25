@@ -1437,4 +1437,9 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
     await mf.dispatchFetch('http://127.0.0.1/api/auth/session', { headers: { Cookie: adminCookie } })
   ).json()
   assert.equal(afterRev.user, null)
+
+  // GET /api/amber/bili-meta validates BV format cleanly
+  const badMeta = await mf.dispatchFetch('http://127.0.0.1/api/amber/bili-meta?bvid=invalid')
+  assert.equal(badMeta.status, 400)
+  assert.equal((await badMeta.json()).code, 'BVID_INVALID')
 })

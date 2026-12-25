@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
-import { mapBiliCategory } from './engine/biliCategoryMap'
+import { resolveBiliCategory } from './engine/biliCategoryMap'
+import { getVideoMeta, resolveB23 } from './engine/bridgeClient'
 import { extractBilibiliInput, formatBytes, formatSeconds } from './engine/timeFormat'
 import { TURNSTILE_SITE_KEY } from './links'
 
@@ -112,6 +113,7 @@ export function CommunityGallery({
   locale = 'zh',
   copy,
   mode = 'full',
+  bridgeConnected = false,
   uploadTriggerResult,
   defaultSubmissionContext = null,
   onClearUploadTrigger,
@@ -229,8 +231,44 @@ export function CommunityGallery({
   const authTsRef = useRef(null)
   const uploadTsRef = useRef(null)
   const initializedUploadRef = useRef(null)
+  const userPickedCategoryRef = useRef(false)
+  const biliLookupSeqRef = useRef(0)
   const [authTsToken, , resetAuthTs] = useTurnstile(authTsRef, authOpen && !mfaTicket, 'auth')
   const [uploadTsToken, , resetUploadTs] = useTurnstile(uploadTsRef, uploadOpen, 'upload')
+
+  const lookupBiliPartitionMeta = useCallback(
+    async (bvid) => {
+      if (!/^BV[0-9A-Za-z]{10}$/.test(String(bvid || ''))) return null
+      if (bridgeConnected) {
+        try {
+          const meta = await getVideoMeta(bvid, { timeoutMs: 4000 })
+          const tid = Number(meta?.tid) || 0
+          const tidV2 = Number(meta?.tidV2 ?? meta?.tid_v2) || 0
+          const tname = String(meta?.tname || '')
+          const tnameV2 = String(meta?.tnameV2 ?? meta?.tname_v2 ?? '')
+          if (tid || tidV2 || tname || tnameV2) {
+            return { bvid, tid, tname, tidV2, tnameV2 }
+          }
+        } catch {}
+      }
+      try {
+        const res = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`)
+        if (!res.ok) return null
+        const bm = await res.json()
+        return {
+          bvid,
+          tid: Number(bm?.tid) || 0,
+          tname: String(bm?.tname || ''),
+          tidV2: Number(bm?.tidV2 ?? bm?.tid_v2) || 0,
+          tnameV2: String(bm?.tnameV2 ?? bm?.tname_v2 ?? ''),
+          fallbackCategory: String(bm?.category || ''),
+        }
+      } catch {
+        return null
+      }
+    },
+    [bridgeConnected]
+  )
 
   // Batched impression queue (deduped across Studio <-> Gallery transitions)
   const seenRef = useRef(swrCache.seenImpressions)
@@ -872,9 +910,23 @@ export function CommunityGallery({
     // after submit (or async zones arrival) never wipes out the confirmation message or user edits.
     if (initializedUploadRef.current === uploadTriggerResult) return
     initializedUploadRef.current = uploadTriggerResult
+    userPickedCategoryRef.current = false
+    const lookupSeq = ++biliLookupSeqRef.current
 
     const meta = uploadTriggerResult.sourceMeta || {}
-    const mapped = mapBiliCategory(meta.tid, meta.tname)
+    const resolved = resolveBiliCategory({
+      tid: meta.tid,
+      tname: meta.tname,
+      tidV2: meta.tidV2 ?? meta.tid_v2,
+      tnameV2: meta.tnameV2 ?? meta.tname_v2,
+    })
+    const validIds = new Set(copy.tags.map((x) => x.id))
+    const fallbackCat =
+      !resolved.detected && meta.fallbackCategory && validIds.has(meta.fallbackCategory)
+        ? meta.fallbackCategory
+        : ''
+    const effectiveDetected = resolved.detected || Boolean(fallbackCat)
+    const effectiveCategory = resolved.detected ? resolved.category : fallbackCat
     const ctxZoneSlug = defaultSubmissionContext?.zoneSlug || ''
     const ctxZone = ctxZoneSlug ? zones.find((z) => z.slug === ctxZoneSlug) : null
     const titleLower = String(meta.title || '').toLowerCase()
@@ -890,13 +942,14 @@ export function CommunityGallery({
     const firstMatchedZone = ctxZone || zones.find((z) => autoMatchedZones.includes(z.slug))
     const presetCategory =
       defaultSubmissionContext?.category ||
-      (mapped !== 'other' ? mapped : firstMatchedZone?.baseCategory || 'other')
-    const validIds = new Set(copy.tags.map((x) => x.id))
+      (effectiveDetected ? effectiveCategory : firstMatchedZone?.baseCategory || 'other')
+    const resolvedCatId = validIds.has(presetCategory) ? presetCategory : 'other'
+    const resolvedCatLabel = copy.tags.find((x) => x.id === effectiveCategory)?.label || ''
     setUploadTitle(meta.title?.slice(0, 56) || '')
     setUploadBvidInput(meta.bvid || '')
-    setUploadCategory(validIds.has(presetCategory) ? presetCategory : 'other')
+    setUploadCategory(resolvedCatId)
     setAutoDetectedTname(
-      !defaultSubmissionContext?.category && mapped !== 'other' && meta.tname ? meta.tname : ''
+      !defaultSubmissionContext?.category && effectiveDetected ? resolved.label || resolvedCatLabel : ''
     )
     setUploadZoneSlugs(autoMatchedZones)
     setUploadCaption('')
@@ -905,7 +958,34 @@ export function CommunityGallery({
     setUploadTags(initTag ? [initTag.slice(0, 16)] : [])
     setUploadMsg('')
     setUploadOpen(true)
-  }, [uploadTriggerResult, hasSignedInUser, defaultSubmissionContext, copy.tags, zones])
+
+    // Self-healing fallback: if Bilibili clip opened without tid/tname (e.g. older v1.0.4 bridge + transient miss), retry lookup cleanly
+    if (meta.bvid && !effectiveDetected && !defaultSubmissionContext?.category) {
+      lookupBiliPartitionMeta(meta.bvid)
+        .then((bm) => {
+          if (!bm || userPickedCategoryRef.current || biliLookupSeqRef.current !== lookupSeq) return
+          const retry = resolveBiliCategory(bm)
+          const retryCat = retry.detected
+            ? retry.category
+            : bm.fallbackCategory && validIds.has(bm.fallbackCategory)
+              ? bm.fallbackCategory
+              : ''
+          if (retryCat && validIds.has(retryCat)) {
+            const catLabel = copy.tags.find((x) => x.id === retryCat)?.label || ''
+            setUploadCategory(retryCat)
+            setAutoDetectedTname(retry.label || catLabel)
+          }
+        })
+        .catch(() => {})
+    }
+  }, [
+    uploadTriggerResult,
+    hasSignedInUser,
+    defaultSubmissionContext,
+    copy.tags,
+    zones,
+    lookupBiliPartitionMeta,
+  ])
 
   // IntersectionObserver for exposure-debiased impression batching
   const flushImpressions = useCallback(() => {
@@ -2430,19 +2510,38 @@ export function CommunityGallery({
                       const val = e.target.value
                       setUploadBvidInput(val)
                       const extracted = extractBilibiliInput(val)
-                      if (extracted?.bvid) {
-                        fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(extracted.bvid)}`)
-                          .then((r) => (r.ok ? r.json() : null))
-                          .then((bm) => {
-                            if (!bm) return
-                            const mapped = mapBiliCategory(bm.tid, bm.tname)
-                            if (mapped !== 'other') {
-                              setUploadCategory(mapped)
-                              if (bm.tname) setAutoDetectedTname(bm.tname)
-                            }
-                          })
-                          .catch(() => {})
+                      const seq = ++biliLookupSeqRef.current
+                      if (!extracted) return
+                      const runLookup = async () => {
+                        let bvid = extracted.bvid || ''
+                        if (!bvid && extracted.kind === 'b23' && bridgeConnected) {
+                          const resolvedShort = await resolveB23(extracted.url, { timeoutMs: 4000 })
+                          const parsedShort = extractBilibiliInput(
+                            resolvedShort?.finalUrl || resolvedShort?.bvid || ''
+                          )
+                          if (parsedShort?.bvid && biliLookupSeqRef.current === seq) {
+                            bvid = parsedShort.bvid
+                            setUploadBvidInput(resolvedShort?.finalUrl || parsedShort.bvid)
+                          }
+                        }
+                        if (!bvid || biliLookupSeqRef.current !== seq) return
+                        const bm = await lookupBiliPartitionMeta(bvid)
+                        if (!bm || biliLookupSeqRef.current !== seq) return
+                        const resolved = resolveBiliCategory(bm)
+                        const validIds = new Set(copy.tags.map((x) => x.id))
+                        const detectedCat = resolved.detected
+                          ? resolved.category
+                          : bm.fallbackCategory && validIds.has(bm.fallbackCategory)
+                            ? bm.fallbackCategory
+                            : ''
+                        if (detectedCat && validIds.has(detectedCat)) {
+                          const catLabel = copy.tags.find((x) => x.id === detectedCat)?.label || ''
+                          userPickedCategoryRef.current = false
+                          setUploadCategory(detectedCat)
+                          setAutoDetectedTname(resolved.label || catLabel)
+                        }
                       }
+                      runLookup().catch(() => {})
                     }}
                     placeholder={ui.linkedBvidPlaceholder}
                   />
@@ -2472,7 +2571,11 @@ export function CommunityGallery({
                       key={item.id}
                       type="button"
                       className={uploadCategory === item.id ? 'active' : ''}
-                      onClick={() => setUploadCategory(item.id)}
+                      onClick={() => {
+                        userPickedCategoryRef.current = true
+                        setUploadCategory(item.id)
+                        setAutoDetectedTname('')
+                      }}
                     >
                       {item.label}
                     </button>

@@ -486,7 +486,7 @@ export async function handleAmberRoutes(
     return res
   }
 
-  // 1a2. GET /api/amber/bili-meta?bvid=BV... (24h cached original Bilibili tid/tname lookup for v1.0.2/v1.0.4 extensions)
+  // 1a2. GET /api/amber/bili-meta?bvid=BV... (24h cached original Bilibili tid/tidV2/tname lookup for v1.0.2/v1.0.4 extensions & local-video BV linking)
   if (pathname === '/api/amber/bili-meta' && request.method === 'GET') {
     const bvid = (url.searchParams.get('bvid') || '').trim()
     if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
@@ -494,40 +494,129 @@ export async function handleAmberRoutes(
     }
     const cache =
       typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
-    const cacheKey = new Request(`${url.origin}/__cache/bili-meta/${bvid}`, { method: 'GET' })
+    const cacheKey = new Request(`${url.origin}/__cache/bili-meta/v2/${bvid}`, { method: 'GET' })
     const cached = cache ? await cache.match(cacheKey) : undefined
     if (cached) return cached
 
     // Rate-limit cache misses to protect upstream Bilibili API from random BV spray
     await checkRateLimit(request, env, 'vote')
 
-    let tid = 0
-    let tname = ''
+    const browserHeaders: Record<string, string> = {
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      Referer: 'https://www.bilibili.com/',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    }
+
+    // Fetch a lightweight anonymous buvid3/buvid4 fingerprint cookie (cached in edge cache for 1h)
+    // because Bilibili's edge WAF frequently returns HTTP 412 to datacenter IPs without buvid3.
+    let biliCookie = ''
     try {
-      const upstream = await fetch(
-        `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-        {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': 'Mozilla/5.0 (compatible; AliceByteMeta/1.0)',
-          },
+      const spiKey = new Request(`${url.origin}/__cache/bili-spi/v1`, { method: 'GET' })
+      let spiRes = cache ? await cache.match(spiKey) : undefined
+      if (!spiRes) {
+        const fetched = await fetch('https://api.bilibili.com/x/frontend/finger/spi', {
+          headers: browserHeaders,
+          signal: AbortSignal.timeout(3000),
+        })
+        if (fetched.ok) {
+          const spiJson = (await fetched.json()) as {
+            code?: number
+            data?: { b_3?: string; b_4?: string }
+          }
+          if (spiJson?.code === 0 && spiJson.data?.b_3) {
+            spiRes = json({ b3: spiJson.data.b_3, b4: spiJson.data.b_4 || '' })
+            spiRes.headers.set('Cache-Control', 'public, max-age=3600')
+            if (cache) {
+              const p = cache.put(spiKey, spiRes.clone())
+              if (ctx?.waitUntil) ctx.waitUntil(p)
+              else await p
+            }
+          }
         }
-      )
-      if (upstream.ok) {
-        const payload = (await upstream.json()) as {
-          code?: number
-          data?: { tid?: number; tname?: string }
-        }
-        if (payload?.code === 0 && payload.data) {
-          tid = Number(payload.data.tid) || 0
-          tname = String(payload.data.tname || '').slice(0, 24)
+      }
+      if (spiRes) {
+        const spiData = (await spiRes.json()) as { b3?: string; b4?: string }
+        if (spiData?.b3) {
+          biliCookie = spiData.b4
+            ? `buvid3=${spiData.b3}; buvid4=${spiData.b4}`
+            : `buvid3=${spiData.b3}`
         }
       }
     } catch {}
-    const found = Boolean(tid || tname)
-    const res = json({ bvid, tid, tname })
-    res.headers.set('Cache-Control', found ? 'public, max-age=86400' : 'public, max-age=300')
-    if (cache) {
+
+    const reqHeaders = biliCookie ? { ...browserHeaders, Cookie: biliCookie } : browserHeaders
+
+    let tid = 0
+    let tname = ''
+    let tidV2 = 0
+    let tnameV2 = ''
+    let definitiveNotFound = false
+
+    const applyViewFields = (d?: {
+      tid?: number
+      tname?: string
+      tid_v2?: number
+      tname_v2?: string
+    }) => {
+      if (!d) return
+      tid = Number(d.tid) || 0
+      tname = String(d.tname || '').trim().slice(0, 24)
+      tidV2 = Number(d.tid_v2) || 0
+      tnameV2 = String(d.tname_v2 || '').trim().slice(0, 24)
+    }
+
+    const upstreamUrls = [
+      `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+      `https://api.biliapi.net/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+    ]
+
+    for (const targetUrl of upstreamUrls) {
+      if (tid || tidV2 || tname || tnameV2 || definitiveNotFound) break
+      try {
+        const upstream = await fetch(targetUrl, {
+          headers: reqHeaders,
+          signal: AbortSignal.timeout(4000),
+        })
+        if (upstream.ok) {
+          const payload = (await upstream.json()) as {
+            code?: number
+            data?: { tid?: number; tname?: string; tid_v2?: number; tname_v2?: string }
+          }
+          if (payload?.code === 0 && payload.data) {
+            applyViewFields(payload.data)
+          } else if (payload?.code === -404 || payload?.code === 62002 || payload?.code === 62004) {
+            definitiveNotFound = true
+          }
+        }
+      } catch {}
+    }
+
+    // Fallback: if Bilibili blocked datacenter egress, check if we already have an approved amber for this BV in D1
+    let knownCategory = ''
+    if (!tid && !tidV2 && !tname && !tnameV2 && !definitiveNotFound) {
+      try {
+        const existing = await env.DB.prepare(
+          `SELECT category FROM ambers WHERE bvid = ?1 AND status = 'approved' AND category != 'other' ORDER BY approved_at DESC LIMIT 1`
+        )
+          .bind(bvid)
+          .first<{ category: string }>()
+        if (existing?.category) knownCategory = existing.category
+      } catch {}
+    }
+
+    const found = Boolean(tid || tidV2 || tname || tnameV2)
+    const res = json({ bvid, tid, tname, tidV2, tnameV2, ...(knownCategory ? { category: knownCategory } : {}) })
+    // Never cache transient upstream WAF/network misses so retries recover immediately
+    if (found) {
+      res.headers.set('Cache-Control', 'public, max-age=86400')
+    } else if (definitiveNotFound) {
+      res.headers.set('Cache-Control', 'public, max-age=300')
+    } else {
+      res.headers.set('Cache-Control', 'no-store')
+    }
+    if (cache && (found || definitiveNotFound)) {
       const p = cache.put(cacheKey, res.clone())
       if (ctx?.waitUntil) ctx.waitUntil(p)
       else await p
