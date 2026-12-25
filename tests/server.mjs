@@ -56,9 +56,19 @@ export async function startStaticServer() {
       response.end('{"user":null}')
       return
     }
-    if (pathname === '/api/amber/feed' || pathname === '/api/amber/tags' || pathname === '/api/zones') {
+    if (
+      pathname === '/api/amber/feed' ||
+      pathname === '/api/amber/tags' ||
+      pathname === '/api/zones' ||
+      pathname === '/api/announcements'
+    ) {
       response.writeHead(200, { 'content-type': types['.json'] })
       response.end('{"items":[]}')
+      return
+    }
+    if (pathname === '/api/amber/showcase') {
+      response.writeHead(200, { 'content-type': types['.json'] })
+      response.end('{"hot":[],"latest":[]}')
       return
     }
     if (pathname === '/api/notifications') {

@@ -732,3 +732,125 @@ export async function exportOriginalMp4Clip({
     }
   }
 }
+
+/**
+ * Export an animated WebP (libwebp_anim) or APNG clip from the same source slice using
+ * the already-bundled @ffmpeg/core WASM encoders (zero extra WASM bundle download).
+ */
+export async function exportAnimatedClip({
+  format = 'webp',
+  mediaBytes,
+  mediaFile,
+  inputExt = 'mp4',
+  trimOffsetSec = 0,
+  durationSec = 5,
+  width = 640,
+  fps = 12,
+  crop = null,
+  signal,
+  onProgress,
+}) {
+  const isApng = format === 'apng'
+  const outName = isApng ? 'clip.apng' : 'clip.webp'
+  const mimeType = isApng ? 'image/apng' : 'image/webp'
+  const { ffmpeg } = await ensureLoaded(onProgress, signal)
+  const ext = sanitizeExt(inputExt)
+  const safeOffset = Math.max(0, Number(trimOffsetSec) || 0)
+  const safeDur = Math.max(0.1, Number(durationSec) || 5)
+  const safeWidth = Math.max(160, Math.min(960, Math.round(Number(width) || 640)))
+  const safeFps = Math.max(5, Math.min(24, Math.round(Number(fps) || 12)))
+  const hasCrop = Boolean(
+    crop &&
+    crop.w > 0.05 &&
+    crop.h > 0.05 &&
+    (crop.x > 0.005 || crop.y > 0.005 || crop.w < 0.995 || crop.h < 0.995)
+  )
+
+  const stderrLines = []
+  const logHandler = ({ message }) => {
+    if (!message) return
+    stderrLines.push(String(message))
+    if (stderrLines.length > 40) stderrLines.shift()
+  }
+  const progressHandler = ({ progress }) => {
+    const clamped = Math.max(0, Math.min(1, Number(progress) || 0))
+    onProgress?.({ stage: format, ratio: 0.15 + clamped * 0.8 })
+  }
+  ffmpeg.on('log', logHandler)
+  ffmpeg.on('progress', progressHandler)
+
+  let attached = null
+  try {
+    attached = await attachInputSource(ffmpeg, { mediaFile, mediaBytes, inputExt: ext, signal })
+    const inPath = attached.inputPath
+
+    const filters = []
+    if (ext === 'gif') {
+      filters.push(
+        `trim=start=${safeOffset.toFixed(3)}:duration=${safeDur.toFixed(3)}`,
+        'setpts=PTS-STARTPTS'
+      )
+    }
+    if (hasCrop) {
+      const cw = Math.max(0.05, Math.min(1, crop.w)).toFixed(4)
+      const ch = Math.max(0.05, Math.min(1, crop.h)).toFixed(4)
+      const cx = Math.max(0, Math.min(1 - Number(cw), crop.x)).toFixed(4)
+      const cy = Math.max(0, Math.min(1 - Number(ch), crop.y)).toFixed(4)
+      filters.push(`crop=iw*${cw}:ih*${ch}:iw*${cx}:ih*${cy}`)
+    }
+    filters.push(
+      `fps=${safeFps}`,
+      `scale='if(gte(iw,ih),min(${safeWidth},iw),-2)':'if(gte(iw,ih),-2,min(${safeWidth},ih))':flags=lanczos`
+    )
+
+    const codecArgs = isApng
+      ? ['-f', 'apng', '-plays', '0', '-pred', 'mixed']
+      : ['-c:v', 'libwebp_anim', '-lossless', '0', '-q:v', '78', '-compression_level', '4', '-loop', '0']
+
+    const args = [
+      ...(ext === 'gif'
+        ? ['-i', inPath]
+        : ['-ss', safeOffset.toFixed(3), '-i', inPath, '-t', safeDur.toFixed(3)]),
+      '-vf',
+      filters.join(','),
+      '-an',
+      ...codecArgs,
+      '-y',
+      outName,
+    ]
+    const code = await ffmpeg.exec(args, -1, { signal })
+    if (code !== 0) {
+      const err = new Error(`Animated ${format.toUpperCase()} export failed (code ${code})`)
+      err.stderrLines = [...stderrLines]
+      throw err
+    }
+    const data = await ffmpeg.readFile(outName, 'binary', { signal }).catch(() => null)
+    const bytes = data ? (data instanceof Uint8Array ? data : new Uint8Array(data)) : null
+    if (!bytes || bytes.byteLength < 64) {
+      const err = new Error(`Output ${format.toUpperCase()} is empty`)
+      err.code = 'START_OUT_OF_RANGE'
+      err.stderrLines = [...stderrLines]
+      throw err
+    }
+    runsOnInstance += 1
+    onProgress?.({ stage: 'done', ratio: 1 })
+    return {
+      blob: new Blob([bytes], { type: mimeType }),
+      bytes: bytes.byteLength,
+      ext: isApng ? 'apng' : 'webp',
+    }
+  } catch (err) {
+    if (err && !err.stderrLines && stderrLines.length) {
+      err.stderrLines = [...stderrLines]
+    }
+    terminateEncoder()
+    throw err
+  } finally {
+    ffmpeg.off('log', logHandler)
+    ffmpeg.off('progress', progressHandler)
+    if (activeInstance === ffmpeg) {
+      if (attached) await attached.cleanup()
+      await ffmpeg.deleteFile(outName).catch(() => {})
+    }
+  }
+}

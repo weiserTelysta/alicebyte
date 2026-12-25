@@ -74,11 +74,44 @@ interface FeedRow {
   comment_count: number
   raw_impressions: number
   hot_score: number
+  boost_factor?: number
   approved_at: number
   author_name: string
   author_uid: number
   author_avatar_key: string | null
   zone_pinned?: number
+}
+
+const FRESH_BADGE_SECONDS = 72 * 3600
+
+async function refreshAmberHotScore(env: ApiEnv, amberId: string, now = nowSeconds()): Promise<void> {
+  const row = await env.DB.prepare(
+    `SELECT like_count, comment_count, weighted_impressions, approved_at, boost_factor
+       FROM ambers
+      WHERE id = ?1 AND status = 'approved'`
+  )
+    .bind(amberId)
+    .first<{
+      like_count: number
+      comment_count: number
+      weighted_impressions: number
+      approved_at: number | null
+      boost_factor: number
+    }>()
+  if (!row || !row.approved_at) return
+  const cutoff = now - 7 * 24 * 3600
+  const score =
+    row.approved_at >= cutoff
+      ? computeHotScore({
+          likeCount: row.like_count,
+          commentCount: row.comment_count,
+          weightedImpressions: row.weighted_impressions,
+          approvedAt: row.approved_at,
+          now,
+          boostFactor: row.boost_factor,
+        })
+      : 0
+  await env.DB.prepare('UPDATE ambers SET hot_score = ?1 WHERE id = ?2').bind(score, amberId).run()
 }
 
 async function syncAmberTags(env: ApiEnv, amberId: string, tags: string[]) {
@@ -169,6 +202,7 @@ function formatPublicCard(row: FeedRow, mediaBase: string, isFresh: boolean) {
     authorUid: row.author_uid,
     authorAvatarUrl: row.author_avatar_key ? `${base}/${row.author_avatar_key}` : null,
     isFresh,
+    isFeatured: Number(row.boost_factor ?? 1) >= 1.5,
     isPinnedInZone: Boolean(row.zone_pinned),
     canEdit: false,
     zoneSlugs: [] as string[],
@@ -184,6 +218,123 @@ export async function handleAmberRoutes(
   url: URL,
   ctx?: ExecutionContext
 ): Promise<Response> {
+  // 1-pre. GET /api/amber/showcase (Homepage 2-row preview: Row 1 Hot top-3 [7d backfilled by all-time], Row 2 Latest top-3 deduped)
+  if (pathname === '/api/amber/showcase' && request.method === 'GET') {
+    const now = nowSeconds()
+    const cache =
+      typeof caches !== 'undefined' ? (caches as unknown as { default?: Cache }).default : undefined
+    const feedGen = cache ? await getSystemGen(env, 'feed_gen') : '0'
+    const cacheKey = cache
+      ? new Request(`${url.origin}/__cache/showcase?v=${feedGen}`, { method: 'GET' })
+      : null
+
+    let hotRows: FeedRow[] = []
+    let latestRows: FeedRow[] = []
+
+    const cachedShowcase = cacheKey && cache ? await cache.match(cacheKey) : undefined
+    if (cachedShowcase) {
+      const payload = (await cachedShowcase.json()) as { hotRows: FeedRow[]; latestRows: FeedRow[] }
+      hotRows = payload.hotRows || []
+      latestRows = payload.latestRows || []
+    } else {
+      const min7d = now - 7 * 86400
+      const selectCols = `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
+                  a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
+                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.boost_factor, a.approved_at,
+                  u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
+                  0 AS zone_pinned
+             FROM ambers a JOIN users u ON u.id = a.author_id`
+      const [hot7dRes, latestRes] = await Promise.all([
+        env.DB.prepare(
+          `${selectCols}
+            WHERE a.status = 'approved' AND a.approved_at >= ?1
+            ORDER BY a.hot_score DESC, a.like_count DESC, a.approved_at DESC
+            LIMIT 3`
+        )
+          .bind(min7d)
+          .all<FeedRow>(),
+        env.DB.prepare(
+          `${selectCols}
+            WHERE a.status = 'approved'
+            ORDER BY a.approved_at DESC
+            LIMIT 6`
+        ).all<FeedRow>(),
+      ])
+      hotRows = [...hot7dRes.results]
+      if (hotRows.length < 3) {
+        const allHotRes = await env.DB.prepare(
+          `${selectCols}
+            WHERE a.status = 'approved'
+            ORDER BY a.like_count DESC, a.hot_score DESC, a.approved_at DESC
+            LIMIT 6`
+        ).all<FeedRow>()
+        const seen = new Set(hotRows.map((r) => r.id))
+        for (const r of allHotRes.results) {
+          if (hotRows.length >= 3) break
+          if (!seen.has(r.id)) {
+            hotRows.push(r)
+            seen.add(r.id)
+          }
+        }
+      }
+      const hotIds = new Set(hotRows.map((r) => r.id))
+      latestRows = latestRes.results.filter((r) => !hotIds.has(r.id)).slice(0, 3)
+
+      if (cache && cacheKey) {
+        const cacheResp = new Response(JSON.stringify({ hotRows, latestRows }), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=30' },
+        })
+        const p = cache.put(cacheKey, cacheResp)
+        if (ctx?.waitUntil) ctx.waitUntil(p)
+        else await p
+      }
+    }
+
+    const allRows = [...hotRows, ...latestRows]
+    const session = await getAuthenticatedSession(request, env)
+    const voter = getOrCreateVoterId(request)
+    const hashes = await Promise.all(
+      allRows.map((row) =>
+        computeVoterHash(request, env, row.id, voter.id, session?.user.id ?? null)
+      )
+    )
+    const likedAmberIds = new Set<string>()
+    if (hashes.length > 0) {
+      const ph = hashes.map((_, i) => `?${i + 1}`).join(', ')
+      const likedRes = await env.DB.prepare(
+        `SELECT amber_id FROM amber_likes WHERE voter_hash IN (${ph})`
+      )
+        .bind(...hashes)
+        .all<{ amber_id: string }>()
+      for (const r of likedRes.results) likedAmberIds.add(r.amber_id)
+    }
+    const isStaff = session?.user.role === 'admin' || session?.user.role === 'superadmin'
+    const zoneMap = await resolveAmberZoneMemberships(
+      env,
+      allRows.map((r) => r.id)
+    )
+    const hydrate = async (row: FeedRow, rank: number) => {
+      const isFresh = row.approved_at >= now - FRESH_BADGE_SECONDS
+      const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
+      card.impToken = await signImpToken(env, row.id, rank, now)
+      card.liked = likedAmberIds.has(row.id)
+      card.zoneSlugs = zoneMap.get(row.id) || []
+      card.canEdit = Boolean(session && (isStaff || session.user.public_uid === row.author_uid))
+      return card
+    }
+    const [hot, latest] = await Promise.all([
+      Promise.all(hotRows.map((r, i) => hydrate(r, i))),
+      Promise.all(latestRows.map((r, i) => hydrate(r, hotRows.length + i))),
+    ])
+
+    const res = json({ hot, latest })
+    if (voter.isNew) {
+      const secure = new URL(request.url).protocol === 'https:'
+      res.headers.append('Set-Cookie', buildCookie(VOTER_COOKIE, voter.id, 180 * 86400, 'Lax', secure))
+    }
+    return res
+  }
+
   // 1. GET /api/amber/feed (D1-backed paginated gallery + optional themed zone dual-track + 30s Edge Cache)
   if (pathname === '/api/amber/feed' && request.method === 'GET') {
     const sortParam = url.searchParams.get('sort') || 'hot'
@@ -310,7 +461,7 @@ export async function handleAmberRoutes(
         listRes = await env.DB.prepare(
           `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.boost_factor, a.approved_at,
                   u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
                   COALESCE((SELECT azp.is_pinned FROM amber_zones azp WHERE azp.zone_id = ?${zPinBindIdx} AND azp.amber_id = a.id AND azp.mode = 'include'), 0) AS zone_pinned
              FROM ambers a JOIN users u ON u.id = a.author_id
@@ -324,7 +475,7 @@ export async function handleAmberRoutes(
         listRes = await env.DB.prepare(
           `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
                   a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+                  a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.boost_factor, a.approved_at,
                   u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
                   0 AS zone_pinned
              FROM ambers a JOIN users u ON u.id = a.author_id
@@ -335,48 +486,6 @@ export async function handleAmberRoutes(
           .all<FeedRow>()
       }
       rows = listRes.results
-
-      // On page 1 of 7-day rolling hot board (outside zone view), interleave 1–2 Fresh Exploration slots
-      if (
-        !activeZone &&
-        sort === 'hot' &&
-        period === '7d' &&
-        page === 1 &&
-        !hashtag &&
-        !q &&
-        rows.length >= 3
-      ) {
-        const existingIds = new Set(rows.slice(0, 6).map((r) => r.id))
-        const freshSql = category
-          ? `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                    a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                    a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
-                    u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
-                    0 AS zone_pinned
-               FROM ambers a JOIN users u ON u.id = a.author_id
-              WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
-                AND a.category = ?2
-              ORDER BY a.approved_at DESC LIMIT 4`
-          : `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
-                    a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-                    a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
-                    u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key,
-                    0 AS zone_pinned
-               FROM ambers a JOIN users u ON u.id = a.author_id
-              WHERE a.status = 'approved' AND (a.approved_at >= ?1 OR a.raw_impressions < 50)
-              ORDER BY a.approved_at DESC LIMIT 4`
-        const freshRes = category
-          ? await env.DB.prepare(freshSql).bind(now - 6 * 3600, category).all<FeedRow>()
-          : await env.DB.prepare(freshSql).bind(now - 6 * 3600).all<FeedRow>()
-
-        const freshCandidates = freshRes.results.filter((f) => !existingIds.has(f.id)).slice(0, 2)
-        for (const [idx, candidate] of freshCandidates.entries()) {
-          const targetPos = idx === 0 ? 2 : 6
-          rows = rows.filter((r) => r.id !== candidate.id)
-          rows.splice(Math.min(targetPos, rows.length), 0, candidate)
-        }
-        rows = rows.slice(0, pageSize)
-      }
 
       if (cache && cacheKey) {
         const cacheResp = new Response(JSON.stringify({ rows, total, totalPages }), {
@@ -416,7 +525,7 @@ export async function handleAmberRoutes(
 
     const items = await Promise.all(
       rows.map(async (row, idx) => {
-        const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
+        const isFresh = row.approved_at >= now - FRESH_BADGE_SECONDS
         const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
         card.impToken = await signImpToken(env, row.id, offset + idx, now)
         card.liked = likedAmberIds.has(row.id)
@@ -631,7 +740,7 @@ export async function handleAmberRoutes(
     const row = await env.DB.prepare(
       `SELECT a.id, a.title, a.category, a.caption, a.tags_json, a.bvid, a.bili_page, a.start_sec, a.end_sec,
               a.public_gif_key, a.public_poster_key, a.gif_bytes, a.width, a.height,
-              a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.approved_at,
+              a.like_count, a.comment_count, a.raw_impressions, a.hot_score, a.boost_factor, a.approved_at,
               u.display_name AS author_name, u.public_uid AS author_uid, u.avatar_key AS author_avatar_key
          FROM ambers a JOIN users u ON u.id = a.author_id
         WHERE a.id = ?1 AND a.status = 'approved'`
@@ -640,7 +749,7 @@ export async function handleAmberRoutes(
       .first<FeedRow>()
     if (!row) throw new HttpError(404, '作品不存在或尚未公开。', 'NOT_FOUND')
     const now = nowSeconds()
-    const isFresh = row.approved_at >= now - 6 * 3600 || row.raw_impressions < 50
+    const isFresh = row.approved_at >= now - FRESH_BADGE_SECONDS
     const card = formatPublicCard(row, env.MEDIA_PUBLIC_BASE, isFresh)
     const session = await getAuthenticatedSession(request, env)
     const voter = getOrCreateVoterId(request)
@@ -1059,6 +1168,7 @@ export async function handleAmberRoutes(
     const updated = await env.DB.prepare('SELECT like_count FROM ambers WHERE id = ?1')
       .bind(amberId)
       .first<{ like_count: number }>()
+    await refreshAmberHotScore(env, amberId)
     await bumpSystemGen(env, 'feed_gen')
 
     const res = json({ id: amberId, liked, likeCount: updated?.like_count ?? 0 })
@@ -1283,6 +1393,8 @@ export async function handleAmberRoutes(
       ),
     ])
     await recordAudit(env, session.user.id, 'comment.create', 'comment', commentId, { amberId })
+    await refreshAmberHotScore(env, amberId, now)
+    await bumpSystemGen(env, 'feed_gen')
     if (parentAuthorId) {
       await pushNotification(env, {
         userId: parentAuthorId,

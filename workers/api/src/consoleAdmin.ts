@@ -15,7 +15,7 @@ import {
   verifyTotpCode,
   verifyUserMfaInput,
 } from './mfa'
-import { pushNotification } from './notifications'
+import { pushNotification, sanitizeAnnouncementLink } from './notifications'
 import { validatePassword, verifyPassword } from './passwords'
 import { computeHotScore, recomputeRollingScores, writeDailyColdBackup } from './ranking'
 import type { ApiEnv, UserRecord } from './types'
@@ -1011,6 +1011,228 @@ export async function handleConsoleApi(
     }
     await recordAudit(env, admin.id, 'logs.prune', 'system', null, { clearAll })
     return json({ ok: true })
+  }
+
+  // 10d. Admin / Superadmin direct user messages (lands in target user's notification bell)
+  if (subPath === '/api/messages' && request.method === 'GET') {
+    const url = new URL(request.url)
+    const limit = Math.max(1, Math.min(50, Math.floor(Number(url.searchParams.get('limit')) || 30)))
+    const rows = await env.DB.prepare(
+      `SELECT n.id, n.title, n.preview, n.link_url, n.is_read, n.created_at,
+              tu.display_name AS target_name, tu.public_uid AS target_uid,
+              au.display_name AS sender_name, au.public_uid AS sender_uid, au.role AS sender_role
+         FROM notifications n
+         JOIN users tu ON tu.id = n.user_id
+         LEFT JOIN users au ON au.id = n.actor_id
+        WHERE n.type = 'admin_message'
+        ORDER BY n.created_at DESC
+        LIMIT ?1`
+    )
+      .bind(limit)
+      .all()
+    return json({ items: rows.results })
+  }
+
+  if (subPath === '/api/messages' && request.method === 'POST') {
+    const body = await readJson(request, 12 * 1024)
+    const rawUserId = typeof body.userId === 'string' ? body.userId.trim() : ''
+    const rawUid = Number(body.publicUid)
+    const title = String(body.title || '')
+      .trim()
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .slice(0, 80)
+    const messageBody = String(body.body || '')
+      .trim()
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    const linkUrl = sanitizeAnnouncementLink(body.linkUrl)
+
+    if (!title || [...title].length > 60) {
+      throw new HttpError(400, '消息标题需为 1–60 个字符。', 'TITLE_INVALID')
+    }
+    if (!messageBody || [...messageBody].length > 500) {
+      throw new HttpError(400, '消息正文需为 1–500 个字符。', 'BODY_INVALID')
+    }
+
+    const target = rawUserId
+      ? await env.DB.prepare('SELECT id, public_uid, display_name FROM users WHERE id = ?1')
+          .bind(rawUserId)
+          .first<{ id: string; public_uid: number; display_name: string }>()
+      : Number.isInteger(rawUid) && rawUid > 0
+        ? await env.DB.prepare('SELECT id, public_uid, display_name FROM users WHERE public_uid = ?1')
+            .bind(rawUid)
+            .first<{ id: string; public_uid: number; display_name: string }>()
+        : null
+    if (!target) {
+      throw new HttpError(404, '目标用户不存在，请核对 UID。', 'USER_NOT_FOUND')
+    }
+
+    await pushNotification(env, {
+      userId: target.id,
+      actorId: admin.id,
+      type: 'admin_message',
+      title,
+      preview: messageBody,
+      linkUrl,
+    })
+    await recordAudit(env, admin.id, 'message.send', 'user', target.id, {
+      targetUid: target.public_uid,
+      title,
+      hasLink: Boolean(linkUrl),
+    })
+    return json(
+      {
+        ok: true,
+        target: { id: target.id, publicUid: target.public_uid, displayName: target.display_name },
+      },
+      201
+    )
+  }
+
+  // 10e. Sitewide announcements management (SUPERADMIN ONLY)
+  if (subPath === '/api/announcements' && request.method === 'GET') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可管理全站公告。', 'SUPERADMIN_REQUIRED')
+    }
+    const rows = await env.DB.prepare(
+      `SELECT an.id, an.title, an.body, an.level, an.link_url, an.status,
+              an.starts_at, an.expires_at, an.created_at, an.updated_at,
+              u.display_name AS author_name, u.public_uid AS author_uid
+         FROM announcements an
+         LEFT JOIN users u ON u.id = an.created_by
+        ORDER BY CASE WHEN an.status = 'active' THEN 0 ELSE 1 END, an.created_at DESC
+        LIMIT 50`
+    ).all()
+    return json({ items: rows.results })
+  }
+
+  if (subPath === '/api/announcements' && request.method === 'POST') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可发布全站公告。', 'SUPERADMIN_REQUIRED')
+    }
+    const body = await readJson(request, 12 * 1024)
+    const title = String(body.title || '')
+      .trim()
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+    const text = String(body.body || '')
+      .trim()
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    const level =
+      body.level === 'warning' || body.level === 'notice' ? body.level : 'info'
+    const linkUrl = sanitizeAnnouncementLink(body.linkUrl)
+
+    if ([...title].length < 1 || [...title].length > 60) {
+      throw new HttpError(400, '公告标题需为 1–60 个字符。', 'TITLE_INVALID')
+    }
+    if ([...text].length < 1 || [...text].length > 500) {
+      throw new HttpError(400, '公告内容需为 1–500 个字符。', 'BODY_INVALID')
+    }
+
+    const now = nowSeconds()
+    let expiresAt: number | null = null
+    if (body.expiresInHours !== undefined && body.expiresInHours !== null && body.expiresInHours !== '') {
+      const hrs = Number(body.expiresInHours)
+      if (!Number.isFinite(hrs) || hrs <= 0 || hrs > 24 * 365) {
+        throw new HttpError(400, '有效时长需为 1–8760 小时。', 'EXPIRES_INVALID')
+      }
+      expiresAt = now + Math.round(hrs * 3600)
+    } else if (body.expiresAt !== undefined && body.expiresAt !== null) {
+      const ts = Math.floor(Number(body.expiresAt))
+      if (!Number.isFinite(ts) || ts <= now) {
+        throw new HttpError(400, '过期时间必须晚于当前时间。', 'EXPIRES_INVALID')
+      }
+      expiresAt = ts
+    }
+
+    const id = crypto.randomUUID()
+    await env.DB.prepare(
+      `INSERT INTO announcements(id, title, body, level, link_url, status, starts_at, expires_at, created_by, created_at, updated_at)
+       VALUES(?1, ?2, ?3, ?4, ?5, 'active', ?6, ?7, ?8, ?6, ?6)`
+    )
+      .bind(id, title, text, level, linkUrl, now, expiresAt, admin.id)
+      .run()
+    await Promise.all([
+      bumpSystemGen(env, 'announcements_gen'),
+      recordAudit(env, admin.id, 'announcement.create', 'announcement', id, {
+        title,
+        level,
+        expiresAt,
+      }),
+    ])
+    return json({ ok: true, id, title, level, expiresAt }, 201)
+  }
+
+  const annPatchMatch = /^\/api\/announcements\/([a-zA-Z0-9-]+)$/.exec(subPath)
+  if (annPatchMatch && request.method === 'PATCH') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可管理全站公告。', 'SUPERADMIN_REQUIRED')
+    }
+    const annId = annPatchMatch[1]
+    const existing = await env.DB.prepare(
+      'SELECT id, title, body, level, link_url, status, expires_at FROM announcements WHERE id = ?1'
+    )
+      .bind(annId)
+      .first<{
+        id: string
+        title: string
+        body: string
+        level: string
+        link_url: string
+        status: string
+        expires_at: number | null
+      }>()
+    if (!existing) throw new HttpError(404, '公告不存在。', 'NOT_FOUND')
+
+    const body = await readJson(request, 12 * 1024)
+    const nextStatus =
+      body.status === 'active' || body.status === 'archived' ? body.status : existing.status
+    const nextTitle =
+      typeof body.title === 'string' && body.title.trim()
+        ? body.title.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 60)
+        : existing.title
+    const nextBody =
+      typeof body.body === 'string' && body.body.trim()
+        ? body.body
+            .trim()
+            .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+            .slice(0, 500)
+        : existing.body
+    const nextLevel =
+      body.level === 'info' || body.level === 'notice' || body.level === 'warning'
+        ? body.level
+        : existing.level
+    const nextLink =
+      body.linkUrl !== undefined ? sanitizeAnnouncementLink(body.linkUrl) : existing.link_url
+
+    const now = nowSeconds()
+    await env.DB.prepare(
+      `UPDATE announcements
+          SET title = ?1, body = ?2, level = ?3, link_url = ?4, status = ?5, updated_at = ?6
+        WHERE id = ?7`
+    )
+      .bind(nextTitle, nextBody, nextLevel, nextLink, nextStatus, now, annId)
+      .run()
+    await Promise.all([
+      bumpSystemGen(env, 'announcements_gen'),
+      recordAudit(env, admin.id, 'announcement.update', 'announcement', annId, {
+        status: nextStatus,
+        level: nextLevel,
+      }),
+    ])
+    return json({ ok: true, id: annId, status: nextStatus })
+  }
+
+  // 10f. Recompute rolling 7d hot_score on demand (superadmin only)
+  if (subPath === '/api/recompute-scores' && request.method === 'POST') {
+    if (!actorIsSuper) {
+      throw new HttpError(403, '仅超级管理员可触发全量热度重算。', 'SUPERADMIN_REQUIRED')
+    }
+    const updated = await recomputeRollingScores(env)
+    await Promise.all([
+      bumpSystemGen(env, 'feed_gen'),
+      bumpSystemGen(env, 'zones_gen'),
+      recordAudit(env, admin.id, 'ranking.recompute', 'system', null, { updated }),
+    ])
+    return json({ ok: true, updated })
   }
 
   // 11. Safe metadata backup export (superadmin + step-up sudo; bounded to avoid 128MiB Worker OOM)

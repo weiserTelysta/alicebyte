@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
+import { isSafeClientLink } from './AnnouncementBar'
 import { resolveBiliCategory } from './engine/biliCategoryMap'
 import { getVideoMeta, resolveB23 } from './engine/bridgeClient'
 import { extractBilibiliInput, formatBytes, formatSeconds } from './engine/timeFormat'
@@ -142,11 +143,10 @@ export function CommunityGallery({
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
   const [total, setTotal] = useState(0)
-  const initialFeedKey = isPreview
-    ? 'sort=hot&period=all&page=1&limit=6'
-    : 'sort=hot&page=1&limit=12&period=7d'
+  const initialFeedKey = isPreview ? 'showcase' : 'sort=hot&page=1&limit=12&period=7d'
   const cachedInit = swrCache.feeds.get(initialFeedKey)
   const [items, setItems] = useState(() => cachedInit?.items || [])
+  const [previewHotCount, setPreviewHotCount] = useState(() => cachedInit?.hotCount || 0)
   const [loading, setLoading] = useState(() => !cachedInit)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(cachedInit))
   const [offline, setOffline] = useState(false)
@@ -360,16 +360,64 @@ export function CommunityGallery({
   }, [searchInput])
 
   const loadFeed = useCallback(async () => {
-    const params = isPreview
-      ? new URLSearchParams({ sort: 'hot', period: 'all', page: '1', limit: '6' })
-      : new URLSearchParams({ sort, page: String(page), limit: '12' })
-    if (!isPreview) {
-      if (sort === 'hot') params.set('period', period)
-      if (activeZoneSlug) params.set('zone', activeZoneSlug)
-      else if (tag) params.set('category', tag)
-      if (activeHashtag) params.set('hashtag', activeHashtag)
-      if (searchQuery) params.set('q', searchQuery)
+    if (isPreview) {
+      const qs = 'showcase'
+      const cached = swrCache.feeds.get(qs)
+      if (cached && Date.now() - cached.at < SWR_TTL_MS) {
+        setPreviewHotCount(cached.hotCount || 0)
+        setItems(cached.items || [])
+        setTotal(cached.total || 0)
+        setTotalPages(1)
+        setHasLoadedOnce(true)
+        setLoading(false)
+      } else {
+        setLoading(true)
+      }
+      setOffline(false)
+      try {
+        const res = await fetch('/api/amber/showcase', { credentials: 'same-origin' })
+        if (!res.ok) {
+          if (!cached) {
+            setOffline(true)
+            setPreviewHotCount(0)
+            setItems([])
+          }
+          return
+        }
+        const data = await res.json()
+        const hotList = Array.isArray(data.hot) ? data.hot : []
+        const latestList = Array.isArray(data.latest) ? data.latest : []
+        const merged = [...hotList, ...latestList]
+        swrCache.feeds.set(qs, {
+          hotCount: hotList.length,
+          items: merged,
+          total: merged.length,
+          totalPages: 1,
+          at: Date.now(),
+        })
+        setPreviewHotCount(hotList.length)
+        setItems(merged)
+        setTotal(merged.length)
+        setTotalPages(1)
+      } catch {
+        if (!cached) {
+          setOffline(true)
+          setPreviewHotCount(0)
+          setItems([])
+        }
+      } finally {
+        setLoading(false)
+        setHasLoadedOnce(true)
+      }
+      return
     }
+
+    const params = new URLSearchParams({ sort, page: String(page), limit: '12' })
+    if (sort === 'hot') params.set('period', period)
+    if (activeZoneSlug) params.set('zone', activeZoneSlug)
+    else if (tag) params.set('category', tag)
+    if (activeHashtag) params.set('hashtag', activeHashtag)
+    if (searchQuery) params.set('q', searchQuery)
     const qs = params.toString()
     const cached = swrCache.feeds.get(qs)
     if (cached && Date.now() - cached.at < SWR_TTL_MS) {
@@ -763,7 +811,7 @@ export function CommunityGallery({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ id: n.id }),
+        body: JSON.stringify({ id: n.id, kind: n.kind || 'notification' }),
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -784,6 +832,14 @@ export function CommunityGallery({
           const data = await res.json().catch(() => ({}))
           if (data?.item) openDetail(data.item)
         }
+      }
+      return
+    }
+    if (isSafeClientLink(n.linkUrl)) {
+      if (n.linkUrl.startsWith('https://')) {
+        window.open(n.linkUrl, '_blank', 'noopener,noreferrer')
+      } else {
+        window.location.assign(n.linkUrl)
       }
     }
   }
@@ -1464,13 +1520,37 @@ export function CommunityGallery({
                     >
                       <div className="notif-item-top">
                         <span>
-                          {n.actorName && <strong>{n.actorName} </strong>}
-                          {ui.notifTypes?.[n.type] || n.type}
+                          {n.type === 'announcement' ? (
+                            <span className={`notif-kind-pill level-${n.level || 'info'}`}>
+                              {ui.notifTypes?.announcement || '全站公告'}
+                            </span>
+                          ) : n.type === 'admin_message' ? (
+                            <span className="notif-kind-pill level-notice">
+                              {ui.notifTypes?.admin_message || '官方消息'}
+                            </span>
+                          ) : (
+                            <>
+                              {n.actorName && <strong>{n.actorName} </strong>}
+                              {ui.notifTypes?.[n.type] || n.type}
+                            </>
+                          )}
                         </span>
                         <time>{formatCommentTime(n.createdAt, ui)}</time>
                       </div>
+                      {n.title && <strong className="notif-item-title">{n.title}</strong>}
                       {(n.preview || n.amberTitle) && (
-                        <span className="notif-item-preview">{n.preview || n.amberTitle}</span>
+                        <span
+                          className={
+                            n.type === 'admin_message' || n.type === 'announcement'
+                              ? 'notif-item-body'
+                              : 'notif-item-preview'
+                          }
+                        >
+                          {n.preview || n.amberTitle}
+                        </span>
+                      )}
+                      {isSafeClientLink(n.linkUrl) && (
+                        <span className="notif-item-link">{ui.announcementLink || '查看详情'} →</span>
                       )}
                     </button>
                   ))}
@@ -1968,11 +2048,342 @@ export function CommunityGallery({
           <div className="community-placeholder glass">
             <p>{copy.communityEmpty}</p>
           </div>
+        ) : isPreview ? (
+          <div className="preview-rows">
+            {items.slice(0, previewHotCount).length > 0 && (
+              <div className="preview-row-block">
+                <div className="preview-row-head">
+                  <span>{copy.previewHotLabel || copy.sortRolling}</span>
+                </div>
+                <div className="community-grid">
+                  {items.slice(0, previewHotCount).map((item) => {
+                    const activeGif = hoveredId === item.id
+                    const jumpUrl = `https://www.bilibili.com/video/${item.bvid}?p=${item.biliPage || 1}&t=${Math.floor(item.startSec || 0)}`
+                    const badges = []
+                    if (item.isPinnedInZone)
+                      badges.push({ key: 'pinned', cls: 'badge-pinned', label: ui.zonePinnedBadge })
+                    if (item.isFeatured)
+                      badges.push({
+                        key: 'featured',
+                        cls: 'badge-featured',
+                        label: copy.featuredBadge || copy.sortAllTime,
+                      })
+                    if (item.isFresh)
+                      badges.push({ key: 'fresh', cls: 'badge-fresh', label: copy.freshBadge })
+                    return (
+                      <article
+                        key={item.id}
+                        className="amber-card"
+                        data-amber-id={item.id}
+                        data-imp-token={item.impToken || ''}
+                        ref={(node) => {
+                          if (node) cardNodesRef.current.set(item.id, node)
+                          else cardNodesRef.current.delete(item.id)
+                        }}
+                        onMouseEnter={() => setHoveredId(item.id)}
+                        onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
+                        onFocus={() => setHoveredId(item.id)}
+                        onClick={() => openDetail(item)}
+                      >
+                        <div className="amber-media">
+                          <img
+                            src={activeGif ? item.gifUrl : item.posterUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            crossOrigin="anonymous"
+                            onLoad={() => {
+                              if (activeGif && !loadedGifIds.has(item.id)) {
+                                setLoadedGifIds((prev) => new Set(prev).add(item.id))
+                              }
+                            }}
+                          />
+                          {badges.length > 0 && (
+                            <div className="card-badge-stack">
+                              {badges.slice(0, 3).map((b) => (
+                                <span key={b.key} className={`card-badge ${b.cls}`}>
+                                  {b.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {!activeGif && (
+                            <span className="gif-cue" aria-hidden="true">
+                              GIF
+                            </span>
+                          )}
+                          {activeGif && !loadedGifIds.has(item.id) && (
+                            <span className="gif-cue loading" aria-hidden="true">
+                              …
+                            </span>
+                          )}
+                        </div>
+                        <div className="amber-card-body">
+                          <div className="amber-title-row">
+                            <h3 title={item.title}>{item.title}</h3>
+                            <button
+                              type="button"
+                              className={'like-btn' + (item.liked ? ' liked' : '')}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleLike(item.id)
+                              }}
+                              aria-label={`Like ${item.title}`}
+                            >
+                              ♥ {item.likeCount}
+                            </button>
+                          </div>
+                          {item.caption && <p className="card-caption">{item.caption}</p>}
+                          <div className="amber-meta">
+                            <div className="amber-meta-left">
+                              {item.authorAvatarUrl && (
+                                <img
+                                  src={item.authorAvatarUrl}
+                                  alt=""
+                                  className="card-author-avatar"
+                                  loading="lazy"
+                                  crossOrigin="anonymous"
+                                />
+                              )}
+                              <span title={`#${item.authorUid}`}>{item.authorName}</span>
+                              <span className="meta-dot">·</span>
+                              <a
+                                href={jumpUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={copy.sourceJump}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {formatSeconds(item.startSec)}
+                              </a>
+                              {Array.isArray(item.tags) &&
+                                item.tags.slice(0, 2).map((t) => (
+                                  <button
+                                    key={t}
+                                    type="button"
+                                    className="meta-tag"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      window.location.assign(
+                                        `${galleryHref}?hashtag=${encodeURIComponent(t)}`
+                                      )
+                                    }}
+                                  >
+                                    #{t}
+                                  </button>
+                                ))}
+                            </div>
+                            <div className="amber-card-actions">
+                              <a
+                                href={
+                                  item.downloadUrl ||
+                                  `${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`
+                                }
+                                download={`${item.bvid}-${item.id}.gif`}
+                                className="card-mini-btn card-dl-btn"
+                                title={`${copy.dockDownload} · ${formatBytes(item.gifBytes)}`}
+                                aria-label={`${copy.dockDownload} ${item.title}`}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <svg
+                                  viewBox="0 0 18 18"
+                                  width="15"
+                                  height="15"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M9 3v8.5M5.5 8.5 9 12l3.5-3.5M3.5 14.5h11" />
+                                </svg>
+                                <span className="dl-label">{copy.dockDownload}</span>
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+            {items.slice(previewHotCount).length > 0 && (
+              <div className="preview-row-block">
+                <div className="preview-row-head">
+                  <span>{copy.previewLatestLabel || copy.sortLatest}</span>
+                </div>
+                <div className="community-grid">
+                  {items.slice(previewHotCount).map((item) => {
+                    const activeGif = hoveredId === item.id
+                    const jumpUrl = `https://www.bilibili.com/video/${item.bvid}?p=${item.biliPage || 1}&t=${Math.floor(item.startSec || 0)}`
+                    const badges = []
+                    if (item.isPinnedInZone)
+                      badges.push({ key: 'pinned', cls: 'badge-pinned', label: ui.zonePinnedBadge })
+                    if (item.isFeatured)
+                      badges.push({
+                        key: 'featured',
+                        cls: 'badge-featured',
+                        label: copy.featuredBadge || copy.sortAllTime,
+                      })
+                    if (item.isFresh)
+                      badges.push({ key: 'fresh', cls: 'badge-fresh', label: copy.freshBadge })
+                    return (
+                      <article
+                        key={item.id}
+                        className="amber-card"
+                        data-amber-id={item.id}
+                        data-imp-token={item.impToken || ''}
+                        ref={(node) => {
+                          if (node) cardNodesRef.current.set(item.id, node)
+                          else cardNodesRef.current.delete(item.id)
+                        }}
+                        onMouseEnter={() => setHoveredId(item.id)}
+                        onMouseLeave={() => setHoveredId((cur) => (cur === item.id ? null : cur))}
+                        onFocus={() => setHoveredId(item.id)}
+                        onClick={() => openDetail(item)}
+                      >
+                        <div className="amber-media">
+                          <img
+                            src={activeGif ? item.gifUrl : item.posterUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            crossOrigin="anonymous"
+                            onLoad={() => {
+                              if (activeGif && !loadedGifIds.has(item.id)) {
+                                setLoadedGifIds((prev) => new Set(prev).add(item.id))
+                              }
+                            }}
+                          />
+                          {badges.length > 0 && (
+                            <div className="card-badge-stack">
+                              {badges.slice(0, 3).map((b) => (
+                                <span key={b.key} className={`card-badge ${b.cls}`}>
+                                  {b.label}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {!activeGif && (
+                            <span className="gif-cue" aria-hidden="true">
+                              GIF
+                            </span>
+                          )}
+                          {activeGif && !loadedGifIds.has(item.id) && (
+                            <span className="gif-cue loading" aria-hidden="true">
+                              …
+                            </span>
+                          )}
+                        </div>
+                        <div className="amber-card-body">
+                          <div className="amber-title-row">
+                            <h3 title={item.title}>{item.title}</h3>
+                            <button
+                              type="button"
+                              className={'like-btn' + (item.liked ? ' liked' : '')}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                toggleLike(item.id)
+                              }}
+                              aria-label={`Like ${item.title}`}
+                            >
+                              ♥ {item.likeCount}
+                            </button>
+                          </div>
+                          {item.caption && <p className="card-caption">{item.caption}</p>}
+                          <div className="amber-meta">
+                            <div className="amber-meta-left">
+                              {item.authorAvatarUrl && (
+                                <img
+                                  src={item.authorAvatarUrl}
+                                  alt=""
+                                  className="card-author-avatar"
+                                  loading="lazy"
+                                  crossOrigin="anonymous"
+                                />
+                              )}
+                              <span title={`#${item.authorUid}`}>{item.authorName}</span>
+                              <span className="meta-dot">·</span>
+                              <a
+                                href={jumpUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={copy.sourceJump}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {formatSeconds(item.startSec)}
+                              </a>
+                              {Array.isArray(item.tags) &&
+                                item.tags.slice(0, 2).map((t) => (
+                                  <button
+                                    key={t}
+                                    type="button"
+                                    className="meta-tag"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      window.location.assign(
+                                        `${galleryHref}?hashtag=${encodeURIComponent(t)}`
+                                      )
+                                    }}
+                                  >
+                                    #{t}
+                                  </button>
+                                ))}
+                            </div>
+                            <div className="amber-card-actions">
+                              <a
+                                href={
+                                  item.downloadUrl ||
+                                  `${item.gifUrl}?dl=1&name=${encodeURIComponent(`${item.bvid}-${item.id}.gif`)}`
+                                }
+                                download={`${item.bvid}-${item.id}.gif`}
+                                className="card-mini-btn card-dl-btn"
+                                title={`${copy.dockDownload} · ${formatBytes(item.gifBytes)}`}
+                                aria-label={`${copy.dockDownload} ${item.title}`}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <svg
+                                  viewBox="0 0 18 18"
+                                  width="15"
+                                  height="15"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.6"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M9 3v8.5M5.5 8.5 9 12l3.5-3.5M3.5 14.5h11" />
+                                </svg>
+                                <span className="dl-label">{copy.dockDownload}</span>
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="community-grid">
             {items.map((item) => {
               const activeGif = hoveredId === item.id
               const jumpUrl = `https://www.bilibili.com/video/${item.bvid}?p=${item.biliPage || 1}&t=${Math.floor(item.startSec || 0)}`
+              const badges = []
+              if (item.isPinnedInZone)
+                badges.push({ key: 'pinned', cls: 'badge-pinned', label: ui.zonePinnedBadge })
+              if (item.isFeatured)
+                badges.push({
+                  key: 'featured',
+                  cls: 'badge-featured',
+                  label: copy.featuredBadge || copy.sortAllTime,
+                })
+              if (item.isFresh) badges.push({ key: 'fresh', cls: 'badge-fresh', label: copy.freshBadge })
               return (
                 <article
                   key={item.id}
@@ -2001,10 +2412,14 @@ export function CommunityGallery({
                         }
                       }}
                     />
-                    {item.isPinnedInZone ? (
-                      <span className="fresh-pill pinned-zone-pill">{ui.zonePinnedBadge}</span>
-                    ) : (
-                      item.isFresh && <span className="fresh-pill">{copy.freshBadge}</span>
+                    {badges.length > 0 && (
+                      <div className="card-badge-stack">
+                        {badges.slice(0, 3).map((b) => (
+                          <span key={b.key} className={`card-badge ${b.cls}`}>
+                            {b.label}
+                          </span>
+                        ))}
+                      </div>
                     )}
                     {!activeGif && (
                       <span className="gif-cue" aria-hidden="true">

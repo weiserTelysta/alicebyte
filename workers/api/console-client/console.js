@@ -251,6 +251,7 @@ const CONSOLE_I18N = {
     navReports: '版权举报',
     navBugs: 'Bug 反馈',
     navUsers: '用户权限',
+    navMessages: '消息与公告',
     navSecurity: '安全与回收站',
     navLogs: '异常日志',
     navOverview: '概览与备份',
@@ -275,6 +276,7 @@ const CONSOLE_I18N = {
       reports: ['版权举报', '处理版权方或用户提交的下架反馈'],
       bugs: ['Bug 反馈', '来自全站左下角灵动岛的异常报告与建议'],
       users: ['用户权限', '查看注册用户，超级管理员可任命或撤销管理员'],
+      messages: ['消息与公告', '向指定用户发送站内通知；超级管理员可发布或撤回全站公告'],
       security: ['安全与回收站', '可选 Bitwarden TOTP 2FA、活跃会话急停、每日 R2 冷备份与 30 天下架回收站'],
       logs: ['异常日志', '持久化记录的后端 5xx、前端报错与切片/编码失败（仅超管，自动保留 30 天）'],
       overview: ['概览与备份', '核心统计、审计日志与脱敏元数据导出（仅超管）'],
@@ -293,6 +295,7 @@ const CONSOLE_I18N = {
     fieldTags: '标签（空格或逗号分隔，最多 10 个）',
     fieldCaption: '推荐词（选填，最多 120 字）',
     indexnowSync: '同步推送 IndexNow',
+    recomputeScores: '重算本周热度分',
     loading: '加载中…',
     changeAvatar: '更换头像',
     saveName: '保存昵称',
@@ -325,6 +328,7 @@ const CONSOLE_I18N = {
     navReports: 'Reports',
     navBugs: 'Bug Feedback',
     navUsers: 'Users & Roles',
+    navMessages: 'Messages & Notices',
     navSecurity: 'Security & Trash',
     navLogs: 'Error Logs',
     navOverview: 'Overview & Backup',
@@ -349,6 +353,7 @@ const CONSOLE_I18N = {
       reports: ['Reports', 'Handle copyright and content takedown reports'],
       bugs: ['Bug Feedback', 'Reports and ideas submitted from the floating island'],
       users: ['Users & Roles', 'Manage accounts; Super Admin can appoint or revoke Admins'],
+      messages: ['Messages & Notices', 'Send direct notices to users; Super Admin publishes sitewide announcements'],
       security: ['Security & Trash', 'Optional TOTP 2FA, session kill-switch, daily R2 cold backups, and 30-day trash'],
       logs: ['Error Logs', 'Persisted backend 5xx, client runtime errors, and slice/encode failures'],
       overview: ['Overview & Backup', 'Live metrics, audit log, and sanitized metadata backup'],
@@ -367,6 +372,7 @@ const CONSOLE_I18N = {
     fieldTags: 'Tags (space or comma separated, up to 10)',
     fieldCaption: 'Caption (optional, max 120 chars)',
     indexnowSync: 'Push all to IndexNow',
+    recomputeScores: 'Recompute 7d hot scores',
     loading: 'Loading…',
     changeAvatar: 'Change avatar',
     saveName: 'Save name',
@@ -399,6 +405,7 @@ const CONSOLE_I18N = {
     navReports: '著作権・報告',
     navBugs: '不具合報告',
     navUsers: 'ユーザー権限',
+    navMessages: 'メッセージ・お知らせ',
     navSecurity: '安全・ゴミ箱',
     navLogs: 'エラーログ',
     navOverview: '概要・バックアップ',
@@ -423,6 +430,7 @@ const CONSOLE_I18N = {
       reports: ['著作権・報告', '著作権や違反報告への対応'],
       bugs: ['不具合報告', 'フローティング島から届いた報告と提案'],
       users: ['ユーザー権限', 'アカウント管理（特権管理者は管理者の任免が可能）'],
+      messages: ['メッセージ・お知らせ', 'ユーザーへの個別通知と特権管理者による全体お知らせ管理'],
       security: ['安全・ゴミ箱', '任意 TOTP 2FA、全端末ログアウト、R2 自動バックアップ、30日間ゴミ箱'],
       logs: ['エラーログ', 'バックエンド5xx・フロントエンド例外・変換エラーの永続ログ'],
       overview: ['概要・バックアップ', '統計・監査ログ・安全なメタデータバックアップ'],
@@ -441,6 +449,7 @@ const CONSOLE_I18N = {
     fieldTags: 'タグ（スペースまたはカンマ区切り・最大10個）',
     fieldCaption: '紹介コメント（任意・120文字以内）',
     indexnowSync: 'IndexNow へ一括送信',
+    recomputeScores: '週間スコアを再計算',
     loading: '読み込み中…',
     changeAvatar: 'アイコン変更',
     saveName: '名前を保存',
@@ -1343,6 +1352,7 @@ async function renderUsers() {
         }</td>
         <td>${esc(u.status)}</td>
         <td><div class="actions">
+          <button type="button" class="btn" data-act="message-user" data-uid="${esc(u.public_uid)}" data-name="${esc(u.display_name)}">发消息</button>
           ${
             u.role === 'superadmin'
               ? '<span class="muted">受保护</span>'
@@ -1362,6 +1372,218 @@ async function renderUsers() {
       .join('')}</tbody></table>
       ${pagerHtml('users', page || usersPage, totalPages || 1, total ?? items.length)}
     </div>`
+}
+
+let prefillMessageUid = ''
+let prefillMessageName = ''
+
+function safeConsoleHref(raw) {
+  const s = String(raw || '').trim()
+  if (!s || /[\u0000-\u001f\u007f\s"'<>`]/.test(s)) return ''
+  if (s.startsWith('/') && !s.startsWith('//')) return s
+  try {
+    const u = new URL(s)
+    if (u.protocol === 'https:') return u.href
+  } catch {}
+  return ''
+}
+
+async function renderMessages() {
+  const isSuper = currentUser?.role === 'superadmin'
+  const [msgRes, annRes] = await Promise.all([
+    req(`${API}/messages?limit=30`),
+    isSuper ? req(`${API}/announcements`) : Promise.resolve({ items: [] }),
+  ])
+  const sentItems = msgRes.items || []
+  const annItems = annRes.items || []
+  const LEVEL_LABEL = { info: '常规信息', notice: '重要提醒', warning: '维护/警示' }
+
+  const superAnnouncementSection = isSuper
+    ? `<div class="card">
+        <div class="card-head">
+          <h3>发布全站公告（仅超级管理员）</h3>
+        </div>
+        <p class="muted" style="margin:0 0 12px">公告会以极简可关闭横幅展示在赛博琥珀顶部（游客与登录用户均可见），并动态同步到登录用户顶部通知铃铛（零数据库扇出写入）。</p>
+        <form id="ann-create-form" class="stack">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+            <label>
+              <span>公告标题（1–60 字）</span>
+              <input type="text" name="title" required maxlength="60" placeholder="例如：赛博琥珀扩展 v1.0.5 上线" />
+            </label>
+            <label>
+              <span>公告级别</span>
+              <select name="level">
+                <option value="info">常规信息（蓝）</option>
+                <option value="notice">重要提醒（琥珀金）</option>
+                <option value="warning">维护 / 警示（红）</option>
+              </select>
+            </label>
+            <label>
+              <span>有效时长（小时，留空为长期）</span>
+              <input type="number" name="expiresInHours" min="1" max="8760" placeholder="例如 72（3 天）" />
+            </label>
+          </div>
+          <label>
+            <span>公告正文（1–500 字）</span>
+            <textarea name="body" required rows="3" maxlength="500" placeholder="输入简明清晰的公告说明…"></textarea>
+          </label>
+          <label>
+            <span>可选跳转链接（仅支持 / 站内路径或 https://）</span>
+            <input type="text" name="linkUrl" maxlength="320" placeholder="/products/cyber-amber/gallery 或 https://..." />
+          </label>
+          <p class="err" id="ann-form-error"></p>
+          <div class="actions">
+            <button type="submit" class="btn primary">发布全站公告</button>
+          </div>
+        </form>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>全站公告列表（${annItems.length}）</h3></div>
+        ${
+          !annItems.length
+            ? '<p class="muted">暂无公告记录。</p>'
+            : `<table>
+                <thead><tr><th>状态</th><th>级别</th><th>标题与内容</th><th>有效期</th><th>操作</th></tr></thead>
+                <tbody>${annItems
+                  .map((a) => {
+                    const href = safeConsoleHref(a.link_url)
+                    const expStr = a.expires_at ? fmtTime(a.expires_at) : '长期有效'
+                    return `<tr>
+                      <td>${statusPill(a.status)}</td>
+                      <td>${esc(LEVEL_LABEL[a.level] || a.level)}</td>
+                      <td>
+                        <strong>${esc(a.title)}</strong>
+                        <div class="muted" style="margin-top:3px;white-space:pre-wrap">${esc(a.body)}</div>
+                        ${href ? `<div style="margin-top:4px"><a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(href)}</a></div>` : ''}
+                      </td>
+                      <td class="muted">${esc(expStr)}</td>
+                      <td><div class="actions">
+                        ${
+                          a.status === 'active'
+                            ? `<button type="button" class="btn danger" data-act="toggle-announcement" data-id="${esc(a.id)}" data-status="archived">下线撤回</button>`
+                            : `<button type="button" class="btn ok" data-act="toggle-announcement" data-id="${esc(a.id)}" data-status="active">重新启用</button>`
+                        }
+                      </div></td>
+                    </tr>`
+                  })
+                  .join('')}</tbody>
+              </table>`
+        }
+      </div>`
+    : ''
+
+  tabBody.innerHTML = `
+    ${superAnnouncementSection}
+    <div class="card">
+      <div class="card-head">
+        <h3>向指定用户发送站内消息</h3>
+      </div>
+      <p class="muted" style="margin:0 0 12px">管理员与超级管理员均可发送，消息会直接送达收件人顶部通知铃铛并记入审计日志。${prefillMessageName ? `当前目标：${esc(prefillMessageName)} (#${esc(prefillMessageUid)})` : ''}</p>
+      <form id="msg-send-form" class="stack">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
+          <label>
+            <span>目标用户 UID（纯数字）</span>
+            <input type="number" name="publicUid" required min="1" value="${esc(prefillMessageUid)}" placeholder="例如 10002" />
+          </label>
+          <label>
+            <span>消息标题（1–60 字）</span>
+            <input type="text" name="title" required maxlength="60" placeholder="例如：投稿规范提示 / 活动通知" />
+          </label>
+        </div>
+        <label>
+          <span>消息正文（1–500 字）</span>
+          <textarea name="body" required rows="3" maxlength="500" placeholder="输入发送给该用户的站内消息…"></textarea>
+        </label>
+        <label>
+          <span>可选跳转链接（仅支持 / 站内路径或 https://）</span>
+          <input type="text" name="linkUrl" maxlength="320" placeholder="/products/cyber-amber" />
+        </label>
+        <p class="err" id="msg-form-error"></p>
+        <div class="actions">
+          <button type="submit" class="btn primary">发送站内消息</button>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>近期已发定向消息（${sentItems.length}）</h3></div>
+      ${
+        !sentItems.length
+          ? '<p class="muted">暂无已发定向消息。</p>'
+          : `<table>
+              <thead><tr><th>收件人</th><th>标题与正文</th><th>发送人</th><th>状态</th><th>时间</th></tr></thead>
+              <tbody>${sentItems
+                .map((m) => {
+                  const href = safeConsoleHref(m.link_url)
+                  return `<tr>
+                    <td><strong>${esc(m.target_name)}</strong> <span class="muted">#${esc(m.target_uid)}</span></td>
+                    <td>
+                      <strong>${esc(m.title || '官方通知')}</strong>
+                      <div class="muted" style="margin-top:3px;white-space:pre-wrap">${esc(m.preview)}</div>
+                      ${href ? `<div style="margin-top:4px"><a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(href)}</a></div>` : ''}
+                    </td>
+                    <td class="muted">${esc(m.sender_name || '-')}</td>
+                    <td class="muted">${m.is_read ? '已读' : '未读'}</td>
+                    <td class="muted">${esc(fmtTime(m.created_at))}</td>
+                  </tr>`
+                })
+                .join('')}</tbody>
+            </table>`
+      }
+    </div>`
+
+  document.getElementById('msg-send-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const form = ev.currentTarget
+    const errEl = document.getElementById('msg-form-error')
+    const btn = form.querySelector('button[type="submit"]')
+    if (errEl) errEl.textContent = ''
+    if (btn) btn.disabled = true
+    try {
+      await req(`${API}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          publicUid: Number(form.elements.publicUid.value),
+          title: form.elements.title.value.trim(),
+          body: form.elements.body.value.trim(),
+          linkUrl: form.elements.linkUrl.value.trim(),
+        }),
+      })
+      prefillMessageUid = ''
+      prefillMessageName = ''
+      await renderMessages()
+    } catch (err) {
+      if (errEl) errEl.textContent = err.message
+      if (btn) btn.disabled = false
+    }
+  })
+
+  document.getElementById('ann-create-form')?.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const form = ev.currentTarget
+    const errEl = document.getElementById('ann-form-error')
+    const btn = form.querySelector('button[type="submit"]')
+    if (errEl) errEl.textContent = ''
+    if (btn) btn.disabled = true
+    try {
+      const expRaw = String(form.elements.expiresInHours.value || '').trim()
+      await req(`${API}/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: form.elements.title.value.trim(),
+          body: form.elements.body.value.trim(),
+          level: form.elements.level.value,
+          linkUrl: form.elements.linkUrl.value.trim(),
+          expiresInHours: expRaw ? Number(expRaw) : null,
+        }),
+      })
+      await renderMessages()
+    } catch (err) {
+      if (errEl) errEl.textContent = err.message
+      if (btn) btn.disabled = false
+    }
+  })
 }
 
 async function renderOverview() {
@@ -1384,6 +1606,7 @@ async function renderOverview() {
           ? `<div class="actions">
               <button type="button" class="btn primary" data-act="export-backup">${esc(t().exportBackup)}</button>
               <button type="button" class="btn" data-act="indexnow-sync">${esc(t().indexnowSync)}</button>
+              <button type="button" class="btn" data-act="recompute-scores">${esc(t().recomputeScores)}</button>
             </div>`
           : ''
       }
@@ -1412,6 +1635,7 @@ async function renderCurrentTab() {
     else if (currentTab === 'reports') await renderReports()
     else if (currentTab === 'bugs') await renderBugs()
     else if (currentTab === 'users') await renderUsers()
+    else if (currentTab === 'messages') await renderMessages()
     else if (currentTab === 'security') await renderSecurity()
     else if (currentTab === 'logs') await renderLogs()
     else if (currentTab === 'profile') await renderProfile()
@@ -1792,6 +2016,28 @@ tabBody.addEventListener('click', async (e) => {
     } else if (act === 'indexnow-sync') {
       const res = await req(`${API}/indexnow-sync`, { method: 'POST' })
       alert(`IndexNow 已推送 ${res.count} 条 URL（状态：${res.submitted ? '已受理' : '待重试'}）`)
+    } else if (act === 'recompute-scores') {
+      const res = await req(`${API}/recompute-scores`, { method: 'POST' })
+      alert(`已重算本周热度分，共更新 ${res.updated ?? 0} 条作品。`)
+    } else if (act === 'message-user') {
+      prefillMessageUid = String(btn.dataset.uid || '')
+      prefillMessageName = String(btn.dataset.name || '')
+      currentTab = 'messages'
+      document.querySelectorAll('.nav-item').forEach((n) => {
+        n.classList.toggle('active', n.dataset.tab === 'messages')
+      })
+      const u = new URL(location.href)
+      u.searchParams.set('tab', 'messages')
+      history.replaceState(null, '', u.pathname + u.search)
+      await renderCurrentTab()
+      return
+    } else if (act === 'toggle-announcement') {
+      const nextStatus = btn.dataset.status === 'active' ? 'active' : 'archived'
+      await req(`${API}/announcements/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
     } else if (act === 'prune-logs') {
       await req(`${API}/logs`, { method: 'DELETE' })
     } else if (act === 'delete-mine') {
@@ -2015,7 +2261,7 @@ async function boot(keepTab = false) {
 
   if (!keepTab) {
     const requested = new URLSearchParams(location.search).get('tab')
-    const staffTabs = new Set(['pending', 'ambers', 'comments', 'reports', 'bugs', 'users'])
+    const staffTabs = new Set(['pending', 'ambers', 'comments', 'reports', 'bugs', 'users', 'messages'])
     const superTabs = new Set(['zones', 'security', 'overview', 'logs'])
     if (requested && superTabs.has(requested) && isSuper) currentTab = requested
     else if (requested && (isStaff || !staffTabs.has(requested)) && !superTabs.has(requested)) {

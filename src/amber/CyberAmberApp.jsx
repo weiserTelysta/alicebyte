@@ -3,13 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { reportClientError, setBridgeDiag } from '../shared/clientDiagnostics'
 import { cyberAmberCopy } from '../site/content'
+import { AnnouncementBar } from './AnnouncementBar'
 import { CommunityGallery } from './CommunityGallery'
 import { OutputDock } from './OutputDock'
 import { PluginGuideModal } from './PluginGuideModal'
 import { SegmentedTimeInput } from './SegmentedTimeInput'
 import { fetchMediaRange, getPlayInfo, getVideoMeta, pingBridge, resolveB23 } from './engine/bridgeClient'
 import {
+  assembleDashClip,
+  isDashSessionReusable,
+  planMissingSegmentSpans,
+  storeFetchedSpan,
+} from './engine/dashCache'
+import {
   encodeClipToGif,
+  exportAnimatedClip,
   exportOriginalMp4Clip,
   probeMediaDuration,
   terminateEncoder,
@@ -27,12 +35,14 @@ import {
   COMPACT_SHARE_GIF_BYTES,
   LONG_CLIP_HINT_SECONDS,
   PRESETS,
+  WECHAT_EMOJI_GIF_BYTES,
   estimateEncodeLoad,
   isInAppBrowserEnv,
   isMobileDeviceEnv,
   isMobileOrSafariEnv,
   pickCompactSharePreset,
   pickSaferUploadPreset,
+  pickWechatEmojiPreset,
 } from './engine/memoryGuard'
 import { parseByteRange, parseSidxBox, resolveSliceByteRange } from './engine/sidxParser'
 import { extractBilibiliInput, formatBytes, formatSeconds } from './engine/timeFormat'
@@ -128,7 +138,7 @@ export function CyberAmberApp({ locale }) {
   const [selectedCid, setSelectedCid] = useState(null)
 
   const [busy, setBusy] = useState(false)
-  const [mp4Busy, setMp4Busy] = useState(false)
+  const [exportBusyFormat, setExportBusyFormat] = useState('')
   const [stageText, setStageText] = useState('')
   const [progress, setProgress] = useState(0)
   const [softNotice, setSoftNotice] = useState('')
@@ -144,6 +154,7 @@ export function CyberAmberApp({ locale }) {
   const abortRef = useRef(null)
   const fileInputRef = useRef(null)
   const resultUrlRef = useRef(null)
+  const dashSessionRef = useRef(null)
 
   const activePreset =
     presetId === 'custom'
@@ -470,6 +481,7 @@ export function CyberAmberApp({ locale }) {
       setUrlInput('')
       setVideoMeta(null)
       setSelectedCid(null)
+      dashSessionRef.current = null
 
       await executeLocalFlow(nextSource, activePreset, false)
     } catch (err) {
@@ -541,125 +553,286 @@ export function CyberAmberApp({ locale }) {
         if (extracted.page) pageNum = extracted.page
       }
 
-      const meta = await getVideoMeta(bvid, { signal: controller.signal })
-      setVideoMeta(meta)
-      const chosenPage =
-        meta.pages?.find((p) => p.cid === selectedCid) ||
-        meta.pages?.find((p) => p.page === pageNum) ||
-        meta.pages?.[0]
-      const cid = chosenPage?.cid || meta.cid
-      const actualPage = chosenPage?.page || 1
-      setSelectedCid(cid)
+      // Check reusable DASH session for the exact same (bvid, cid) before calling network APIs
+      const prevSession = dashSessionRef.current
+      const prevMeta = prevSession?.bvid === bvid ? prevSession.meta : null
+      const prevChosenPage =
+        prevMeta?.pages?.find((p) => p.cid === selectedCid) ||
+        prevMeta?.pages?.find((p) => p.page === pageNum) ||
+        prevMeta?.pages?.[0]
+      const targetCidHint = prevChosenPage?.cid || prevMeta?.cid || null
+      let session =
+        targetCidHint && isDashSessionReusable(prevSession, bvid, targetCidHint) ? prevSession : null
 
-      let resolvedTid = Number(meta.tid) || 0
-      let resolvedTname = String(meta.tname || '')
-      let resolvedTidV2 = Number(meta.tidV2 ?? meta.tid_v2) || 0
-      let resolvedTnameV2 = String(meta.tnameV2 ?? meta.tname_v2 ?? '')
+      let meta
+      let cid
+      let actualPage
+      let resolvedTid = 0
+      let resolvedTname = ''
+      let resolvedTidV2 = 0
+      let resolvedTnameV2 = ''
       let resolvedCategory = ''
-      if (!resolvedTid && !resolvedTidV2 && !resolvedTname && !resolvedTnameV2) {
-        try {
-          const r = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`, {
-            signal: controller.signal,
-          })
-          if (r.ok) {
-            const bm = await r.json()
-            resolvedTid = Number(bm?.tid) || 0
-            resolvedTname = String(bm?.tname || '')
-            resolvedTidV2 = Number(bm?.tidV2 ?? bm?.tid_v2) || 0
-            resolvedTnameV2 = String(bm?.tnameV2 ?? bm?.tname_v2 ?? '')
-            resolvedCategory = String(bm?.category || '')
-          }
-        } catch {}
-      }
-
-      const playInfo = await getPlayInfo(bvid, cid, { signal: controller.signal })
       let clipBytes
       let trimOffsetSec = 0
       let sliceDurationSec = durationSec
       let segmentDurationSec = durationSec
 
-      const dashVideo = pickBestAvcVideoStream(playInfo?.dash?.video)
-      if (dashVideo && dashVideo.segmentBase?.initialization && dashVideo.segmentBase?.indexRange) {
-        const candidateUrls = [
-          dashVideo.baseUrl || dashVideo.base_url,
-          ...(Array.isArray(dashVideo.backupUrls) ? dashVideo.backupUrls : []),
-        ].filter(Boolean)
-        if (!candidateUrls.length) {
-          throw new Error('未能获取该视频的 DASH 分段地址，请稍后重试。')
-        }
-        let mediaUrl = candidateUrls[0]
-        const mediaToken = playInfo.mediaToken
-        const initRange = parseByteRange(dashVideo.segmentBase.initialization)
-        const idxRange = parseByteRange(dashVideo.segmentBase.indexRange)
+      const loadFreshDashSession = async () => {
+        setStageText(copy.stageResolving)
+        setProgress(5)
+        const freshMeta = await getVideoMeta(bvid, { signal: controller.signal })
+        setVideoMeta(freshMeta)
+        const chosenPage =
+          freshMeta.pages?.find((p) => p.cid === selectedCid) ||
+          freshMeta.pages?.find((p) => p.page === pageNum) ||
+          freshMeta.pages?.[0]
+        const freshCid = chosenPage?.cid || freshMeta.cid
+        const freshPage = chosenPage?.page || 1
+        setSelectedCid(freshCid)
 
-        const fetchRangeWithFallback = async (start, end) => {
-          let lastErr
-          const ordered = [mediaUrl, ...candidateUrls.filter((u) => u !== mediaUrl)]
-          for (const url of ordered) {
-            try {
-              const bytes = await fetchMediaRange(
-                { url, start, end, mediaToken },
-                { signal: controller.signal }
-              )
-              mediaUrl = url
-              return bytes
-            } catch (err) {
-              if (err?.name === 'AbortError') throw err
-              lastErr = err
+        let tid = Number(freshMeta.tid) || 0
+        let tname = String(freshMeta.tname || '')
+        let tidV2 = Number(freshMeta.tidV2 ?? freshMeta.tid_v2) || 0
+        let tnameV2 = String(freshMeta.tnameV2 ?? freshMeta.tname_v2 ?? '')
+        let fallbackCat = ''
+        if (!tid && !tidV2 && !tname && !tnameV2) {
+          try {
+            const r = await fetch(`/api/amber/bili-meta?bvid=${encodeURIComponent(bvid)}`, {
+              signal: controller.signal,
+            })
+            if (r.ok) {
+              const bm = await r.json()
+              tid = Number(bm?.tid) || 0
+              tname = String(bm?.tname || '')
+              tidV2 = Number(bm?.tidV2 ?? bm?.tid_v2) || 0
+              tnameV2 = String(bm?.tnameV2 ?? bm?.tname_v2 ?? '')
+              fallbackCat = String(bm?.category || '')
             }
+          } catch {}
+        }
+
+        const playInfo = await getPlayInfo(bvid, freshCid, { signal: controller.signal })
+        const dashVideo = pickBestAvcVideoStream(playInfo?.dash?.video)
+        if (dashVideo && dashVideo.segmentBase?.initialization && dashVideo.segmentBase?.indexRange) {
+          const candidateUrls = [
+            dashVideo.baseUrl || dashVideo.base_url,
+            ...(Array.isArray(dashVideo.backupUrls) ? dashVideo.backupUrls : []),
+          ].filter(Boolean)
+          if (!candidateUrls.length) {
+            throw new Error('未能获取该视频的 DASH 分段地址，请稍后重试。')
           }
-          throw lastErr
+          const mediaToken = playInfo.mediaToken
+          const initRange = parseByteRange(dashVideo.segmentBase.initialization)
+          const idxRange = parseByteRange(dashVideo.segmentBase.indexRange)
+          let activeUrl = candidateUrls[0]
+
+          const fetchRange = async (start, end) => {
+            let lastErr
+            const ordered = [activeUrl, ...candidateUrls.filter((u) => u !== activeUrl)]
+            for (const url of ordered) {
+              try {
+                const bytes = await fetchMediaRange(
+                  { url, start, end, mediaToken },
+                  { signal: controller.signal }
+                )
+                activeUrl = url
+                return bytes
+              } catch (err) {
+                if (err?.name === 'AbortError') throw err
+                lastErr = err
+              }
+            }
+            throw lastErr
+          }
+
+          setStageText(copy.stageIndex)
+          setProgress(10)
+          let initBytes
+          let idxBytes
+          if (idxRange.start === initRange.end + 1) {
+            const headBytes = await fetchRange(initRange.start, idxRange.end)
+            const initLen = initRange.end - initRange.start + 1
+            initBytes = headBytes.subarray(0, initLen)
+            idxBytes = headBytes.subarray(initLen)
+          } else {
+            ;[initBytes, idxBytes] = await Promise.all([
+              fetchRange(initRange.start, initRange.end),
+              fetchRange(idxRange.start, idxRange.end),
+            ])
+          }
+          const parsedSidx = parseSidxBox(idxBytes, idxRange.end)
+          const nextSession = {
+            bvid,
+            cid: freshCid,
+            actualPage: freshPage,
+            meta: freshMeta,
+            resolvedTid: tid,
+            resolvedTname: tname,
+            resolvedTidV2: tidV2,
+            resolvedTnameV2: tnameV2,
+            resolvedCategory: fallbackCat,
+            candidateUrls,
+            activeUrl,
+            mediaToken,
+            initBytes: initBytes.slice(),
+            parsedSidx,
+            segments: new Map(),
+            createdAt: Date.now(),
+          }
+          dashSessionRef.current = nextSession
+          return { kind: 'dash', session: nextSession }
         }
 
-        setStageText(copy.stageIndex)
-        setProgress(10)
-
-        let initBytes
-        let idxBytes
-        if (idxRange.start === initRange.end + 1) {
-          const headBytes = await fetchRangeWithFallback(initRange.start, idxRange.end)
-          const initLen = initRange.end - initRange.start + 1
-          initBytes = headBytes.subarray(0, initLen)
-          idxBytes = headBytes.subarray(initLen)
-        } else {
-          ;[initBytes, idxBytes] = await Promise.all([
-            fetchRangeWithFallback(initRange.start, initRange.end),
-            fetchRangeWithFallback(idxRange.start, idxRange.end),
-          ])
+        // Legacy non-DASH MP4 fallback
+        dashSessionRef.current = null
+        return {
+          kind: 'durl',
+          meta: freshMeta,
+          cid: freshCid,
+          actualPage: freshPage,
+          playInfo,
+          resolvedTid: tid,
+          resolvedTname: tname,
+          resolvedTidV2: tidV2,
+          resolvedTnameV2: tnameV2,
+          resolvedCategory: fallbackCat,
         }
+      }
 
-        const parsedSidx = parseSidxBox(idxBytes, idxRange.end)
-        const slice = resolveSliceByteRange(parsedSidx.segments, startSec, endSec)
-
-        setStageText(copy.stageRange)
-        setProgress(16)
-        const segBytes = await fetchRangeWithFallback(slice.byteStart, slice.byteEnd)
-
-        clipBytes = new Uint8Array(initBytes.byteLength + segBytes.byteLength)
-        clipBytes.set(initBytes, 0)
-        clipBytes.set(segBytes, initBytes.byteLength)
-
-        trimOffsetSec = slice.trimOffsetSec
-        sliceDurationSec = slice.clipDurationSec
-        segmentDurationSec = Math.max(slice.clipDurationSec, slice.segmentEndSec - slice.segmentStartSec)
-      } else if (playInfo?.durl?.length) {
-        const first = playInfo.durl[0]
-        const size = Number(first?.size) || 0
-        const isMp4 = /mp4/i.test(String(playInfo.format || first?.url || ''))
-        if (!first?.url || !isMp4 || !size || size > MAX_NON_DASH_BYTES) {
-          throw new Error('该老旧非 DASH 视频超过 50 MB 或非 MP4 格式，暂不支持按秒精准切片。')
-        }
-        setStageText(copy.stageRange)
-        setProgress(16)
-        clipBytes = await fetchMediaRange(
-          { url: first.url, start: 0, end: size - 1, mediaToken: playInfo.mediaToken },
-          { signal: controller.signal }
+      const fetchDashSliceFromSession = async (activeSession) => {
+        const slice = resolveSliceByteRange(activeSession.parsedSidx.segments, startSec, endSec)
+        const missingSpans = planMissingSegmentSpans(
+          activeSession.parsedSidx.segments,
+          slice.firstIndex,
+          slice.lastIndex,
+          activeSession.segments
         )
-        trimOffsetSec = startSec
-        sliceDurationSec = durationSec
-        segmentDurationSec = Math.max(endSec, (Number(first.length) || 0) / 1000)
-      } else {
-        throw new Error('未获取到 DASH 视频轨，请确认当前浏览器已登录 B 站。')
+
+        if (missingSpans.length === 0) {
+          setStageText(copy.stageCacheHit || '复用本地分片，跳过重拉…')
+          setProgress(18)
+        } else {
+          const hadAnyHit =
+            missingSpans.reduce((sum, s) => sum + (s.lastIndex - s.firstIndex + 1), 0) <
+            slice.segmentCount
+          setStageText(hadAnyHit ? copy.stageCachePartial || '增量拉取新增片段…' : copy.stageRange)
+          setProgress(16)
+          for (const span of missingSpans) {
+            let lastErr
+            const ordered = [
+              activeSession.activeUrl,
+              ...activeSession.candidateUrls.filter((u) => u !== activeSession.activeUrl),
+            ]
+            let spanBytes = null
+            for (const url of ordered) {
+              try {
+                spanBytes = await fetchMediaRange(
+                  {
+                    url,
+                    start: span.byteStart,
+                    end: span.byteEnd,
+                    mediaToken: activeSession.mediaToken,
+                  },
+                  { signal: controller.signal }
+                )
+                activeSession.activeUrl = url
+                break
+              } catch (err) {
+                if (err?.name === 'AbortError') throw err
+                lastErr = err
+              }
+            }
+            if (!spanBytes) throw lastErr
+            storeFetchedSpan(activeSession.parsedSidx.segments, span, spanBytes, activeSession.segments, {
+              anchorStart: slice.firstIndex,
+              anchorEnd: slice.lastIndex,
+            })
+          }
+        }
+
+        return {
+          clipBytes: assembleDashClip(
+            activeSession.initBytes,
+            slice.firstIndex,
+            slice.lastIndex,
+            activeSession.segments
+          ),
+          trimOffsetSec: slice.trimOffsetSec,
+          sliceDurationSec: slice.clipDurationSec,
+          segmentDurationSec: Math.max(
+            slice.clipDurationSec,
+            slice.segmentEndSec - slice.segmentStartSec
+          ),
+        }
+      }
+
+      if (session) {
+        try {
+          const assembled = await fetchDashSliceFromSession(session)
+          meta = session.meta
+          cid = session.cid
+          actualPage = session.actualPage
+          resolvedTid = session.resolvedTid
+          resolvedTname = session.resolvedTname
+          resolvedTidV2 = session.resolvedTidV2
+          resolvedTnameV2 = session.resolvedTnameV2
+          resolvedCategory = session.resolvedCategory
+          clipBytes = assembled.clipBytes
+          trimOffsetSec = assembled.trimOffsetSec
+          sliceDurationSec = assembled.sliceDurationSec
+          segmentDurationSec = assembled.segmentDurationSec
+        } catch (cacheErr) {
+          if (cacheErr?.name === 'AbortError') throw cacheErr
+          // CDN signed URL or bridge mediaToken expired -> transparently rebuild session
+          dashSessionRef.current = null
+          session = null
+        }
+      }
+
+      if (!session) {
+        const fresh = await loadFreshDashSession()
+        if (fresh.kind === 'dash') {
+          const activeSession = fresh.session
+          const assembled = await fetchDashSliceFromSession(activeSession)
+          meta = activeSession.meta
+          cid = activeSession.cid
+          actualPage = activeSession.actualPage
+          resolvedTid = activeSession.resolvedTid
+          resolvedTname = activeSession.resolvedTname
+          resolvedTidV2 = activeSession.resolvedTidV2
+          resolvedTnameV2 = activeSession.resolvedTnameV2
+          resolvedCategory = activeSession.resolvedCategory
+          clipBytes = assembled.clipBytes
+          trimOffsetSec = assembled.trimOffsetSec
+          sliceDurationSec = assembled.sliceDurationSec
+          segmentDurationSec = assembled.segmentDurationSec
+        } else if (fresh.playInfo?.durl?.length) {
+          meta = fresh.meta
+          cid = fresh.cid
+          actualPage = fresh.actualPage
+          resolvedTid = fresh.resolvedTid
+          resolvedTname = fresh.resolvedTname
+          resolvedTidV2 = fresh.resolvedTidV2
+          resolvedTnameV2 = fresh.resolvedTnameV2
+          resolvedCategory = fresh.resolvedCategory
+          const first = fresh.playInfo.durl[0]
+          const size = Number(first?.size) || 0
+          const isMp4 = /mp4/i.test(String(fresh.playInfo.format || first?.url || ''))
+          if (!first?.url || !isMp4 || !size || size > MAX_NON_DASH_BYTES) {
+            throw new Error('该老旧非 DASH 视频超过 50 MB 或非 MP4 格式，暂不支持按秒精准切片。')
+          }
+          setStageText(copy.stageRange)
+          setProgress(16)
+          clipBytes = await fetchMediaRange(
+            { url: first.url, start: 0, end: size - 1, mediaToken: fresh.playInfo.mediaToken },
+            { signal: controller.signal }
+          )
+          trimOffsetSec = startSec
+          sliceDurationSec = durationSec
+          segmentDurationSec = Math.max(endSec, (Number(first.length) || 0) / 1000)
+        } else {
+          throw new Error('未获取到 DASH 视频轨，请确认当前浏览器已登录 B 站。')
+        }
       }
 
       const sourceMeta = {
@@ -797,13 +970,21 @@ export function CyberAmberApp({ locale }) {
                 currentBayerScale: cur.bayerScale || 3,
                 currentBytes: cur.bytes,
               })
-            : pickCompactSharePreset({
-                currentWidth: curLongEdge,
-                currentFps: cur.fps,
-                currentMaxColors: cur.maxColors || 256,
-                currentBayerScale: cur.bayerScale || 3,
-                currentBytes: cur.bytes,
-              })
+            : limitBytes === WECHAT_EMOJI_GIF_BYTES
+              ? pickWechatEmojiPreset({
+                  currentWidth: curLongEdge,
+                  currentFps: cur.fps,
+                  currentMaxColors: cur.maxColors || 128,
+                  currentBayerScale: cur.bayerScale || 4,
+                  currentBytes: cur.bytes,
+                })
+              : pickCompactSharePreset({
+                  currentWidth: curLongEdge,
+                  currentFps: cur.fps,
+                  currentMaxColors: cur.maxColors || 256,
+                  currentBayerScale: cur.bayerScale || 3,
+                  currentBytes: cur.bytes,
+                })
 
         cur = await runEncodePipeline({
           mediaBytes: clipBuffer.bytes,
@@ -843,43 +1024,67 @@ export function CyberAmberApp({ locale }) {
     a.remove()
   }
 
-  async function handleExportOriginalMp4() {
-    if ((!clipBuffer?.bytes && !clipBuffer?.file) || busy || mp4Busy) return
+  async function handleExportFormat(format) {
+    if ((!clipBuffer?.bytes && !clipBuffer?.file) || busy || exportBusyFormat) return
     setErrorText('')
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
-    setMp4Busy(true)
+    setExportBusyFormat(format)
     try {
-      const exported = await exportOriginalMp4Clip({
-        mediaBytes: clipBuffer.bytes,
-        mediaFile: clipBuffer.file,
-        inputExt: clipBuffer.inputExt || 'mp4',
-        trimOffsetSec: clipBuffer.trimOffsetSec,
-        durationSec: clipBuffer.clipDurationSec,
-        crop: clipBuffer.crop || null,
-        signal: controller.signal,
-      })
-      const mp4Url = URL.createObjectURL(exported.mp4Blob)
-      const a = document.createElement('a')
-      a.href = mp4Url
       const rawName = clipBuffer.sourceMeta?.bvid || clipBuffer.sourceMeta?.title || 'cyber-amber'
       const safeName =
         String(rawName)
           .replace(/[\\/:*?"<>|]/g, '_')
           .slice(0, 72) || 'cyber-amber'
-      a.download = `${safeName}-source.mp4`
+
+      let blob
+      let filename
+      if (format === 'mp4') {
+        const exported = await exportOriginalMp4Clip({
+          mediaBytes: clipBuffer.bytes,
+          mediaFile: clipBuffer.file,
+          inputExt: clipBuffer.inputExt || 'mp4',
+          trimOffsetSec: clipBuffer.trimOffsetSec,
+          durationSec: clipBuffer.clipDurationSec,
+          crop: clipBuffer.crop || null,
+          signal: controller.signal,
+        })
+        blob = exported.mp4Blob
+        filename = `${safeName}-source.mp4`
+      } else {
+        const longEdge = Math.max(result?.width || 0, result?.height || 0) || activePreset.width || 640
+        const exported = await exportAnimatedClip({
+          format,
+          mediaBytes: clipBuffer.bytes,
+          mediaFile: clipBuffer.file,
+          inputExt: clipBuffer.inputExt || 'mp4',
+          trimOffsetSec: clipBuffer.trimOffsetSec,
+          durationSec: clipBuffer.clipDurationSec,
+          width: longEdge,
+          fps: result?.fps || activePreset.fps || 12,
+          crop: clipBuffer.crop || null,
+          signal: controller.signal,
+        })
+        blob = exported.blob
+        filename = `${safeName}.${exported.ext}`
+      }
+
+      const objUrl = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = objUrl
+      a.download = filename
       document.body.appendChild(a)
       a.click()
       a.remove()
-      setTimeout(() => URL.revokeObjectURL(mp4Url), 15000)
+      setTimeout(() => URL.revokeObjectURL(objUrl), 15000)
     } catch (err) {
       const classified = classifyEncodeError(err, err?.stderrLines)
       if (classified.code !== 'ABORTED') {
         setErrorText(formatMediaError(classified.code, locale))
       }
     } finally {
-      if (abortRef.current === controller) setMp4Busy(false)
+      if (abortRef.current === controller) setExportBusyFormat('')
     }
   }
 
@@ -920,6 +1125,7 @@ export function CyberAmberApp({ locale }) {
       onDrop={handleDrop}
     >
       <main className={`${styles.main} wrap`}>
+        <AnnouncementBar locale={locale} />
         <section
           className={`${styles.stage}${dragActive ? ` ${styles.stageDropActive}` : ''}`}
           style={{ viewTransitionName: 'cyber-amber-card' }}
@@ -1342,14 +1548,15 @@ export function CyberAmberApp({ locale }) {
           result={result}
           clipBuffer={clipBuffer}
           busy={busy}
-          mp4Busy={mp4Busy}
+          exportBusyFormat={exportBusyFormat}
           isMobileUi={isMobileUi}
           onDownload={handleDownload}
-          onExportMp4={handleExportOriginalMp4}
+          onExportFormat={handleExportFormat}
           onReencode={(opts) => handleReencodeInPlace(opts)}
           onRequestUpload={() => result && setUploadTriggerResult(result)}
           onCompressForUpload={() => handleAdaptiveCompress(COMMUNITY_MAX_GIF_BYTES)}
           onCompressCompact={() => handleAdaptiveCompress(COMPACT_SHARE_GIF_BYTES)}
+          onCompressWechat={() => handleAdaptiveCompress(WECHAT_EMOJI_GIF_BYTES)}
         />
 
         <CommunityGallery

@@ -478,12 +478,44 @@ try {
       body: JSON.stringify({ items: [sf6Zone] }),
     })
   })
+  await gallery.route('**/api/announcements', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [
+          {
+            id: 'ann-test-1',
+            title: '测试公告',
+            body: '赛博琥珀新版本上线',
+            level: 'notice',
+            linkUrl: '/products/cyber-amber/gallery',
+            startsAt: 1700000000,
+            expiresAt: null,
+            createdAt: 1700000000,
+          },
+        ],
+      }),
+    })
+  )
+  await gallery.route('**/api/amber/showcase', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        hot: [
+          { ...galleryItem('layout-1', '24下晃拆-草薙真吾', 1), isFeatured: true, isFresh: true },
+          galleryItem('layout-2', '梅原大吾 Evo Moment 37 背水一战【AI修复+4k】', 0),
+          galleryItem('layout-3', '紧张哥绿冲捡手柄', 0),
+        ],
+        latest: [],
+      }),
+    })
+  )
   await gallery.route('**/api/amber/feed**', (route) =>
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
         items: [
-          galleryItem('layout-1', '24下晃拆-草薙真吾', 1),
+          { ...galleryItem('layout-1', '24下晃拆-草薙真吾', 1), isFeatured: true, isFresh: true },
           galleryItem('layout-2', '梅原大吾 Evo Moment 37 背水一战【AI修复+4k】', 0),
           galleryItem('layout-3', '紧张哥绿冲捡手柄', 0),
         ],
@@ -493,7 +525,11 @@ try {
     })
   )
   await gallery.goto('/products/cyber-amber')
+  await gallery.waitForSelector('.site-announcement-bar')
+  await gallery.locator('.site-announcement-close').click()
+  assert.equal(await gallery.locator('.site-announcement-bar').count(), 0)
   await gallery.waitForSelector('.amber-card')
+  assert.equal(await gallery.locator('.amber-card').first().locator('.card-badge').count(), 2)
   await gallery.locator('.community-section').scrollIntoViewIfNeeded()
   await gallery.waitForTimeout(400)
 

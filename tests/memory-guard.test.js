@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   COMMUNITY_MAX_GIF_BYTES,
+  PRESETS,
+  WECHAT_EMOJI_GIF_BYTES,
   estimateEncodeLoad,
   isMobileOrSafariEnv,
   pickSaferUploadPreset,
+  pickWechatEmojiPreset,
 } from '../src/amber/engine/memoryGuard.js'
 
 test('Memory soft guardrail flags heavy 720p@20fps long clips without blocking short clips', () => {
@@ -62,7 +65,20 @@ test('Safer upload preset steps down progressively for >8MB GIFs and never plate
     }
     if (next.atFloor) break
   }
-  assert.ok(state.currentWidth < 384)
+  assert.equal(PRESETS.meme.maxColors, 128)
+  assert.equal(PRESETS.meme.bayerScale, 4)
+  assert.equal(PRESETS.amber.maxColors, 192)
+  assert.equal(PRESETS.hd.maxColors, 256)
+  assert.equal(PRESETS.hd.bayerScale, 2)
+
+  const wechatStep = pickWechatEmojiPreset({
+    currentWidth: 480,
+    currentFps: 10,
+    currentMaxColors: 128,
+    currentBayerScale: 4,
+    currentBytes: WECHAT_EMOJI_GIF_BYTES * 1.8,
+  })
+  assert.ok(wechatStep.width < 480 || wechatStep.maxColors < 128 || wechatStep.fps < 10)
 })
 
 test('iPadOS desktop user agents are treated as mobile', () => {

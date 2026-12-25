@@ -1,11 +1,12 @@
 export const PRESETS = {
-  meme: { id: 'meme', width: 480, fps: 10, bayerScale: 3, maxColors: 256 },
-  amber: { id: 'amber', width: 640, fps: 12, bayerScale: 3, maxColors: 256 },
+  meme: { id: 'meme', width: 480, fps: 10, bayerScale: 4, maxColors: 128 },
+  amber: { id: 'amber', width: 640, fps: 12, bayerScale: 3, maxColors: 192 },
   hd: { id: 'hd', width: 720, fps: 20, bayerScale: 2, maxColors: 256 },
 }
 
 export const COMMUNITY_MAX_GIF_BYTES = 8 * 1024 * 1024 // 8 MiB hard community upload cap
 export const COMPACT_SHARE_GIF_BYTES = 2 * 1024 * 1024 // 2 MiB chat / comment friendly size
+export const WECHAT_EMOJI_GIF_BYTES = 1 * 1024 * 1024 // 1 MiB WeChat custom sticker cap
 export const LONG_CLIP_HINT_SECONDS = 10
 
 export function isMobileDeviceEnv() {
@@ -199,6 +200,24 @@ export function pickCompactSharePreset({
   currentBayerScale = 3,
   currentBytes = 4 * 1024 * 1024,
   targetBytes = Math.round(1.85 * 1024 * 1024),
+}) {
+  return solveAdaptiveGifPreset({
+    currentWidth,
+    currentFps,
+    currentMaxColors,
+    currentBayerScale,
+    currentBytes,
+    targetBytes,
+  })
+}
+
+export function pickWechatEmojiPreset({
+  currentWidth = 480,
+  currentFps = 10,
+  currentMaxColors = 128,
+  currentBayerScale = 4,
+  currentBytes = 2 * 1024 * 1024,
+  targetBytes = Math.round(0.9 * 1024 * 1024),
 }) {
   return solveAdaptiveGifPreset({
     currentWidth,

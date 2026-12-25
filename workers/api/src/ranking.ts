@@ -2,39 +2,52 @@ import { nowSeconds } from './http'
 import type { ApiEnv } from './types'
 import { recomputeAllZoneHeatScores } from './zones'
 
-// Rolling 7-day exposure-debiased ranking formula:
-//   I_eff = max(weightedImpressions, likes)    <- prevents impression-blocking gaming
-//   CTR   = (likes + alpha * p0) / (I_eff + alpha)
-//   Score = CTR * ln(likes + e) / ((ageHours + 6) ^ 1.35) * boostFactor
+// Rolling 7-day engagement-driven ranking formula:
+//   - Engagement = likes * 1.5 + min(comments, likes * 2 + 4) * 0.5
+//   - 0-engagement fresh items receive only a tiny recency tiebreaker so they NEVER outrank liked works.
+//   - Exposure debiasing applies a bounded CTR multiplier (0.70–1.18x) rather than granting phantom likes to 0-like posts.
+//   - Gentle 7-day gravity: (ageHours + 36) ^ 0.85
 const ROLLING_WINDOW_SECONDS = 7 * 24 * 3600
-const PRIOR_ALPHA = 25
-const PRIOR_RATE = 0.08
-const GRAVITY = 1.35
-const GRACE_HOURS = 6
+const PRIOR_ALPHA = 30
+const PRIOR_RATE = 0.06
+const GRAVITY = 0.85
+const GRACE_HOURS = 36
 const TRASH_RETENTION_SECONDS = 30 * 86400
 const BACKUP_RETENTION_DAYS = 30
 
 export function computeHotScore({
   likeCount,
+  commentCount = 0,
   weightedImpressions,
   approvedAt,
   now,
   boostFactor = 1.0,
 }: {
   likeCount: number
+  commentCount?: number
   weightedImpressions: number
   approvedAt: number
   now: number
   boostFactor?: number
 }): number {
   const likes = Math.max(0, Number(likeCount) || 0)
+  const comments = Math.max(0, Number(commentCount) || 0)
   const effectiveImpressions = Math.max(likes, Math.max(0, Number(weightedImpressions) || 0))
   const ageHours = Math.max(0, (now - approvedAt) / 3600)
-  const bayesianCtr = (likes + PRIOR_ALPHA * PRIOR_RATE) / (effectiveImpressions + PRIOR_ALPHA)
-  const logPop = Math.log(likes + Math.E)
   const decay = Math.pow(ageHours + GRACE_HOURS, GRAVITY)
   const boost = Math.max(0.1, Math.min(3.0, Number(boostFactor) || 1.0))
-  return Number(((bayesianCtr * logPop * boost) / decay).toFixed(8))
+
+  // Cap comment contribution relative to likes so spam commenting cannot game ranking alone
+  const cappedComments = Math.min(comments, likes * 2 + 4)
+  const engagement = likes * 1.5 + cappedComments * 0.5
+  if (engagement <= 0) {
+    return Number(((0.0001 * boost) / decay).toFixed(8))
+  }
+
+  const bayesianCtr = (likes + PRIOR_ALPHA * PRIOR_RATE) / (effectiveImpressions + PRIOR_ALPHA)
+  const ctrFactor = 0.7 + Math.min(1.6, bayesianCtr / PRIOR_RATE) * 0.3
+  const pop = Math.log1p(engagement)
+  return Number(((pop * ctrFactor * boost) / decay).toFixed(8))
 }
 
 /**
@@ -53,7 +66,7 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
     .run()
 
   const active = await env.DB.prepare(
-    `SELECT id, like_count, weighted_impressions, approved_at, boost_factor, hot_score
+    `SELECT id, like_count, comment_count, weighted_impressions, approved_at, boost_factor, hot_score
        FROM ambers
       WHERE status = 'approved' AND approved_at >= ?1
       ORDER BY approved_at DESC
@@ -63,6 +76,7 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
     .all<{
       id: string
       like_count: number
+      comment_count: number
       weighted_impressions: number
       approved_at: number
       boost_factor: number
@@ -75,6 +89,7 @@ export async function recomputeRollingScores(env: ApiEnv, now = nowSeconds()): P
   for (const row of active.results) {
     const score = computeHotScore({
       likeCount: row.like_count,
+      commentCount: row.comment_count,
       weightedImpressions: row.weighted_impressions,
       approvedAt: row.approved_at,
       now,
@@ -123,6 +138,7 @@ export async function writeDailyColdBackup(env: ApiEnv, now = nowSeconds()): Pro
     { table: 'amber_zones', sql: 'SELECT * FROM amber_zones ORDER BY created_at ASC', orderCol: 'created_at' },
     { table: 'ambers', sql: 'SELECT * FROM ambers ORDER BY created_at ASC', orderCol: 'created_at' },
     { table: 'amber_comments', sql: 'SELECT * FROM amber_comments ORDER BY created_at ASC', orderCol: 'created_at' },
+    { table: 'announcements', sql: 'SELECT * FROM announcements ORDER BY created_at ASC', orderCol: 'created_at' },
     { table: 'config_revisions', sql: 'SELECT * FROM config_revisions ORDER BY created_at ASC', orderCol: 'created_at' },
     { table: 'audit_events', sql: 'SELECT * FROM audit_events ORDER BY created_at DESC', orderCol: 'created_at' },
   ]

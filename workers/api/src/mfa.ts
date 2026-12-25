@@ -221,7 +221,10 @@ export async function verifyUserMfaInput(
   return { ok: false, via: 'none' }
 }
 
-export async function bumpSystemGen(env: ApiEnv, key: 'feed_gen' | 'zones_gen'): Promise<void> {
+export async function bumpSystemGen(
+  env: ApiEnv,
+  key: 'feed_gen' | 'zones_gen' | 'announcements_gen'
+): Promise<void> {
   const now = nowSeconds()
   await env.DB.prepare(
     `INSERT INTO system_kv(key, value, updated_at) VALUES(?1, '2', ?2)
@@ -231,7 +234,10 @@ export async function bumpSystemGen(env: ApiEnv, key: 'feed_gen' | 'zones_gen'):
     .run()
 }
 
-export async function getSystemGen(env: ApiEnv, key: 'feed_gen' | 'zones_gen'): Promise<string> {
+export async function getSystemGen(
+  env: ApiEnv,
+  key: 'feed_gen' | 'zones_gen' | 'announcements_gen'
+): Promise<string> {
   const row = await env.DB.prepare('SELECT value FROM system_kv WHERE key = ?1')
     .bind(key)
     .first<{ value: string }>()

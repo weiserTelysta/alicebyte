@@ -106,8 +106,12 @@ export default {
         SAFE_METHODS.has(request.method)
       ) {
         response = await handleAmberRssFeed(request, env, ctx)
-      } else if (pathname === '/api/notifications' || pathname === '/api/notifications/read') {
-        response = await handleNotificationRoutes(request, env, pathname)
+      } else if (
+        pathname === '/api/announcements' ||
+        pathname === '/api/notifications' ||
+        pathname === '/api/notifications/read'
+      ) {
+        response = await handleNotificationRoutes(request, env, pathname, url, ctx)
       } else if (
         (pathname === '/sitemaps/ambers.xml' || pathname === '/api/sitemap-ambers.xml') &&
         SAFE_METHODS.has(request.method)

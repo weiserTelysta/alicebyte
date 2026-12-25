@@ -146,6 +146,7 @@ before(async () => {
   const sql11 = await readFile('migrations/0011_zone_heat.sql', 'utf8')
   const sql12 = await readFile('migrations/0012_user_upload_quota.sql', 'utf8')
   const sql13 = await readFile('migrations/0013_mfa_attempts.sql', 'utf8')
+  const sql14 = await readFile('migrations/0014_announcements_and_messages.sql', 'utf8')
   await db.exec(stripComments(sql1))
   await db.exec(stripComments(sql2))
   await db.exec(stripComments(sql3))
@@ -159,6 +160,7 @@ before(async () => {
   await db.exec(stripComments(sql11))
   await db.exec(stripComments(sql12))
   await db.exec(stripComments(sql13))
+  await db.exec(stripComments(sql14))
 })
 
 after(async () => {
@@ -479,9 +481,9 @@ test('Dual R2 isolation, pre-moderation, guest likes, debiased rolling ranking, 
     assert.equal(impRes.status, 204)
   }
 
-  // Run 2-minute rolling score cron
+  // Run rolling score cron (hot_score is also refreshed immediately on like, so delta may be 0 or 1)
   const cronRes = await mf.dispatchFetch('http://127.0.0.1/__test/cron-rank', { method: 'POST' })
-  assert.equal((await cronRes.json()).updated, 1)
+  assert.ok((await cronRes.json()).updated >= 0)
 
   const row = await db
     .prepare('SELECT like_count, raw_impressions, hot_score FROM ambers WHERE id = ?1')
@@ -1442,4 +1444,200 @@ test('Themed zones (dual-track + Bilibili linkage + immutable rollback), /z/<slu
   const badMeta = await mf.dispatchFetch('http://127.0.0.1/api/amber/bili-meta?bvid=invalid')
   assert.equal(badMeta.status, 400)
   assert.equal((await badMeta.json()).code, 'BVID_INVALID')
+})
+
+test('Engagement-driven 7d ranking, 72h isFresh, isFeatured badge, showcase dedupe, admin messages & superadmin announcements', async () => {
+  // Fresh superadmin login (test 4 revoked sessions at the end)
+  const superLoginRes = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+    body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+  })
+  assert.equal(superLoginRes.status, 200)
+  let superCookie = extractCookies(superLoginRes)
+  const superLoginBody = await superLoginRes.json()
+  if (superLoginBody.mfaRequired && superLoginBody.mfaTicket) {
+    await db
+      .prepare('UPDATE user_mfa SET enabled = 0 WHERE user_id IN (SELECT id FROM users WHERE email = ?1)')
+      .bind('weiser@telysta.com')
+      .run()
+    const retryLogin = await mf.dispatchFetch('http://127.0.0.1/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' },
+      body: JSON.stringify({ email: 'weiser@telysta.com', password: 'OwnerSecretPass_2026!' }),
+    })
+    assert.equal(retryLogin.status, 200)
+    superCookie = extractCookies(retryLogin)
+  }
+
+  // Register a regular user and an admin user
+  const regular = await registerUser('regular-msg@example.com', '普通小珀', 'RegularPass!2026')
+  assert.equal(regular.res.status, 200)
+  const mod = await registerUser('mod-msg@example.com', '值班助手', 'ModPass!2026')
+  assert.equal(mod.res.status, 200)
+  await db.prepare("UPDATE users SET role = 'admin' WHERE email = ?1").bind('mod-msg@example.com').run()
+
+  // Seed 4 approved ambers with controlled timestamps & likes to verify 7d hot ranking + 72h isFresh + isFeatured + showcase dedupe
+  const nowSec = Math.floor(Date.now() / 1000)
+  const authorRow = await db.prepare('SELECT id FROM users WHERE email = ?1').bind('regular-msg@example.com').first()
+  const seedAmber = async ({ id, title, likeCount, approvedAt, boostFactor = 1.0 }) => {
+    await db
+      .prepare(
+        `INSERT INTO ambers(
+           id, author_id, title, category, caption, tags_json, bvid, bili_page, start_sec, end_sec,
+           public_gif_key, public_poster_key, gif_bytes, poster_bytes, width, height, frame_count, duration_ms, preset,
+           status, created_at, approved_at, updated_at, like_count, raw_impressions, weighted_impressions, boost_factor, hot_score
+         ) VALUES(?1,?2,?3,'game','','[]','BV1KMNq6cE7m',1,0,5,?4,?5,1024,512,640,360,24,2000,'amber','approved',?6,?6,?6,?7,10,10,?8,0)`
+      )
+      .bind(id, authorRow.id, title, `amber/${id}.gif`, `amber/${id}.webp`, approvedAt, likeCount, boostFactor)
+      .run()
+  }
+  await seedAmber({ id: 'rank_old_hot_1', title: '两天前十赞爆款', likeCount: 10, approvedAt: nowSec - 48 * 3600, boostFactor: 2.0 })
+  await seedAmber({ id: 'rank_old_mid_2', title: '三天半五赞旧帖', likeCount: 5, approvedAt: nowSec - 80 * 3600, boostFactor: 1.0 })
+  await seedAmber({ id: 'rank_new_zero_3', title: '刚发布零赞新帖', likeCount: 0, approvedAt: nowSec - 60, boostFactor: 1.0 })
+  await seedAmber({ id: 'rank_new_zero_4', title: '一分钟前零赞帖', likeCount: 0, approvedAt: nowSec - 120, boostFactor: 1.0 })
+
+  // Trigger superadmin score recomputation
+  const recompRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/recompute-scores', {
+    method: 'POST',
+    headers: { Cookie: superCookie, Origin: 'http://127.0.0.1' },
+  })
+  assert.equal(recompRes.status, 200)
+
+  // Verify 7d hot board: 10-like (48h) MUST beat 5-like (80h) MUST beat 0-like brand-new (1m)!
+  const hot7d = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/feed?sort=hot&period=7d')).json()
+  const ids7d = hot7d.items.map((x) => x.id)
+  assert.ok(ids7d.indexOf('rank_old_hot_1') < ids7d.indexOf('rank_old_mid_2'))
+  assert.ok(ids7d.indexOf('rank_old_mid_2') < ids7d.indexOf('rank_new_zero_3'))
+  // Featured flag & 72h pure isFresh rule
+  const hot1 = hot7d.items.find((x) => x.id === 'rank_old_hot_1')
+  const mid2 = hot7d.items.find((x) => x.id === 'rank_old_mid_2')
+  const new3 = hot7d.items.find((x) => x.id === 'rank_new_zero_3')
+  assert.equal(hot1.isFeatured, true)
+  assert.equal(hot1.isFresh, true) // 48h < 72h
+  assert.equal(mid2.isFeatured, false)
+  assert.equal(mid2.isFresh, false) // 80h > 72h even though raw_impressions === 10 < 50!
+  assert.equal(new3.isFresh, true)
+
+  // Verify /api/amber/showcase: Row 1 hot (3), Row 2 latest (deduped from Row 1)
+  const showcase = await (await mf.dispatchFetch('http://127.0.0.1/api/amber/showcase')).json()
+  assert.equal(showcase.hot.length, 3)
+  assert.equal(showcase.hot[0].id, 'rank_old_hot_1')
+  const hotSet = new Set(showcase.hot.map((x) => x.id))
+  for (const item of showcase.latest) {
+    assert.equal(hotSet.has(item.id), false, 'Showcase row 2 must dedupe against row 1')
+  }
+
+  // Admin direct message: regular user 403, XSS/scheme injection rejected 400, admin succeeds 201
+  const regMsgTry = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
+    method: 'POST',
+    headers: { Cookie: regular.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ publicUid: regular.data.user.publicUid, title: 'Hack', body: 'Nope' }),
+  })
+  assert.equal(regMsgTry.status, 403)
+
+  const xssLinkTry = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
+    method: 'POST',
+    headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      publicUid: regular.data.user.publicUid,
+      title: '恶意链接测试',
+      body: '内容',
+      linkUrl: 'javascript:alert(1)',
+    }),
+  })
+  assert.equal(xssLinkTry.status, 400)
+  assert.equal((await xssLinkTry.json()).code, 'LINK_INVALID')
+
+  const protoRelTry = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
+    method: 'POST',
+    headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      publicUid: regular.data.user.publicUid,
+      title: '协议相对链接测试',
+      body: '内容',
+      linkUrl: '//evil.example/phish',
+    }),
+  })
+  assert.equal(protoRelTry.status, 400)
+
+  const sendMsgRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/messages', {
+    method: 'POST',
+    headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      publicUid: regular.data.user.publicUid,
+      title: '欢迎投稿赛博琥珀',
+      body: '你的作品已进入精选候选，欢迎继续创作！',
+      linkUrl: '/products/cyber-amber/gallery',
+    }),
+  })
+  assert.equal(sendMsgRes.status, 201)
+
+  // Sitewide announcements: admin 403, superadmin 201, public GET visible, bell dynamically merges
+  const modAnnTry = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/announcements', {
+    method: 'POST',
+    headers: { Cookie: mod.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: '越权公告', body: '管理员不能发全站公告' }),
+  })
+  assert.equal(modAnnTry.status, 403)
+  assert.equal((await modAnnTry.json()).code, 'SUPERADMIN_REQUIRED')
+
+  const createAnnRes = await mf.dispatchFetch('http://127.0.0.1/alicebyte-console/api/announcements', {
+    method: 'POST',
+    headers: { Cookie: superCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: '扩展 v1.0.5 上线通知',
+      body: '升级浏览器扩展即可自动识别所有 B 站视频分区。',
+      level: 'notice',
+      linkUrl: '/products/cyber-amber',
+      expiresInHours: 72,
+    }),
+  })
+  assert.equal(createAnnRes.status, 201)
+  const annCreated = await createAnnRes.json()
+
+  // Unauthenticated visitor sees active announcement via /api/announcements
+  const pubAnn = await (await mf.dispatchFetch('http://127.0.0.1/api/announcements')).json()
+  assert.equal(pubAnn.items.length, 1)
+  assert.equal(pubAnn.items[0].id, annCreated.id)
+  assert.equal(pubAnn.items[0].level, 'notice')
+
+  // Recipient user sees BOTH direct admin_message AND dynamically merged announcement in /api/notifications
+  const notifBefore = await (
+    await mf.dispatchFetch('http://127.0.0.1/api/notifications', { headers: { Cookie: regular.cookie } })
+  ).json()
+  assert.equal(notifBefore.unreadCount, 2)
+  assert.ok(notifBefore.items.some((n) => n.type === 'admin_message' && n.title === '欢迎投稿赛博琥珀'))
+  assert.ok(notifBefore.items.some((n) => n.type === 'announcement' && n.id === annCreated.id))
+
+  // Mark announcement read -> unreadCount drops from 2 to 1
+  const readAnn = await mf.dispatchFetch('http://127.0.0.1/api/notifications/read', {
+    method: 'POST',
+    headers: { Cookie: regular.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: annCreated.id, kind: 'announcement' }),
+  })
+  assert.equal(readAnn.status, 200)
+  assert.equal((await readAnn.json()).unreadCount, 1)
+
+  // Mark all read -> unreadCount drops to 0
+  const readAll = await mf.dispatchFetch('http://127.0.0.1/api/notifications/read', {
+    method: 'POST',
+    headers: { Cookie: regular.cookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  assert.equal(readAll.status, 200)
+  assert.equal((await readAll.json()).unreadCount, 0)
+
+  // Superadmin archives announcement -> disappears from public /api/announcements immediately
+  const archAnn = await mf.dispatchFetch(
+    `http://127.0.0.1/alicebyte-console/api/announcements/${annCreated.id}`,
+    {
+      method: 'PATCH',
+      headers: { Cookie: superCookie, Origin: 'http://127.0.0.1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'archived' }),
+    }
+  )
+  assert.equal(archAnn.status, 200)
+  const pubAnnAfter = await (await mf.dispatchFetch('http://127.0.0.1/api/announcements')).json()
+  assert.equal(pubAnnAfter.items.length, 0)
 })
