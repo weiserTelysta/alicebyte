@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cyberAmberCopy } from '../site/content'
+import { fetchSessionWithRefresh } from '../shared/authClient'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
 import styles from './amber.module.css'
@@ -44,13 +45,27 @@ export function CyberAmberZonesApp({ locale = 'zh' }) {
   const catLabel = useCallback((id) => copy.tags.find((c) => c.id === id)?.label || '', [copy.tags])
 
   useEffect(() => {
+    let active = true
+    let lastCheckedAt = 0
     setAccountSlot(document.getElementById('immersive-account-slot'))
-    fetch('/api/auth/session', { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.user) setUser(d.user)
-      })
-      .catch(() => {})
+    const syncSession = async () => {
+      lastCheckedAt = Date.now()
+      try {
+        const data = await fetchSessionWithRefresh()
+        if (active && data.ok) setUser(data.user || null)
+      } catch {}
+    }
+    syncSession()
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastCheckedAt >= 60_000) {
+        syncSession()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   useEffect(() => {

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { authFetch, fetchSessionWithRefresh } from '../shared/authClient'
 import { localizedPath } from '../site/routes'
 import { amberUi } from './amberI18n'
 import { isSafeClientLink } from './AnnouncementBar'
@@ -324,29 +325,23 @@ export function CommunityGallery({
     window.history.pushState({ zone: '' }, '', u.pathname + (u.search || '') + u.hash)
   }, [])
 
+  const syncUserFromRefresh = useCallback((nextUser) => {
+    swrCache.session = { data: nextUser || null, at: Date.now() }
+    setUser(nextUser || null)
+  }, [])
+
+  const authedFetch = useCallback(
+    (url, options = {}) => authFetch(url, options, { onSessionRefreshed: syncUserFromRefresh }),
+    [syncUserFromRefresh]
+  )
+
   const loadSession = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/session', { credentials: 'same-origin' })
-      if (!res.ok) return
-      const data = await res.json()
-      if (data.user) {
-        swrCache.session = { data: data.user, at: Date.now() }
-        setUser(data.user)
-        return
-      }
-      if (data.hasRefresh) {
-        const ref = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
-        if (ref.ok) {
-          const refData = await ref.json().catch(() => ({}))
-          swrCache.session = { data: refData.user || null, at: Date.now() }
-          setUser(refData.user || null)
-          return
-        }
-      }
-      swrCache.session = { data: null, at: Date.now() }
-      setUser(null)
+      const data = await fetchSessionWithRefresh()
+      if (!data.ok) return
+      syncUserFromRefresh(data.user || null)
     } catch {}
-  }, [])
+  }, [syncUserFromRefresh])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -521,13 +516,13 @@ export function CommunityGallery({
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await fetch('/api/notifications', { credentials: 'same-origin' })
+      const res = await authedFetch('/api/notifications')
       if (!res.ok) return
       const data = await res.json()
       setNotifs(Array.isArray(data.items) ? data.items : [])
       setUnreadCount(Number(data.unreadCount) || 0)
     } catch {}
-  }, [])
+  }, [authedFetch])
 
   useEffect(() => {
     if (user) {
@@ -575,8 +570,17 @@ export function CommunityGallery({
         })
         .catch(() => {})
     }
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - (swrCache.session.at || 0) >= 60_000) {
+        loadSession()
+      }
+    }
     window.addEventListener('popstate', syncFromUrl)
-    return () => window.removeEventListener('popstate', syncFromUrl)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [isPreview, loadSession, loadHotTags])
 
   useEffect(() => {
@@ -645,10 +649,9 @@ export function CommunityGallery({
     setCommentBusy(true)
     setCommentMsg('')
     try {
-      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/comments`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(detailItem.id)}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({
           body: commentText.trim(),
           replyToId: replyTarget?.id || undefined,
@@ -687,9 +690,9 @@ export function CommunityGallery({
       setAuthOpen(true)
       return
     }
-    const res = await fetch(
+    const res = await authedFetch(
       `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}/like`,
-      { method: 'POST', credentials: 'same-origin' }
+      { method: 'POST' }
     )
     if (!res.ok) return
     const data = await res.json()
@@ -713,9 +716,9 @@ export function CommunityGallery({
 
   async function handleToggleCommentPin(commentId) {
     if (!detailItem?.id) return
-    const res = await fetch(
+    const res = await authedFetch(
       `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}/pin`,
-      { method: 'POST', credentials: 'same-origin' }
+      { method: 'POST' }
     )
     if (res.ok) {
       loadComments(detailItem.id, 1, false, commentsSort)
@@ -724,9 +727,9 @@ export function CommunityGallery({
 
   async function handleDeleteComment(commentId, rootId = null) {
     if (!detailItem?.id) return
-    const res = await fetch(
+    const res = await authedFetch(
       `/api/amber/${encodeURIComponent(detailItem.id)}/comments/${encodeURIComponent(commentId)}`,
-      { method: 'DELETE', credentials: 'same-origin' }
+      { method: 'DELETE' }
     )
     if (res.ok) {
       const data = await res.json().catch(() => ({}))
@@ -760,10 +763,9 @@ export function CommunityGallery({
     setProposeTagBusy(true)
     setProposeTagMsg('')
     try {
-      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({ tag: cleaned }),
       })
       const data = await res.json().catch(() => ({}))
@@ -782,10 +784,9 @@ export function CommunityGallery({
     setProposeTagBusy(true)
     setProposeTagMsg('')
     try {
-      const res = await fetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes/adopt`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(detailItem.id)}/tag-votes/adopt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({ tag, replaceTag: replaceTag || undefined }),
       })
       const data = await res.json().catch(() => ({}))
@@ -808,10 +809,9 @@ export function CommunityGallery({
     setNotifOpen(false)
     let readPromise = null
     if (!n.isRead) {
-      readPromise = fetch('/api/notifications/read', {
+      readPromise = authedFetch('/api/notifications/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         keepalive: true,
         body: JSON.stringify({ id: n.id, kind: n.kind || 'notification' }),
       })
@@ -850,10 +850,9 @@ export function CommunityGallery({
   }
 
   async function handleMarkAllRead() {
-    const res = await fetch('/api/notifications/read', {
+    const res = await authedFetch('/api/notifications/read', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
       body: JSON.stringify({}),
     }).catch(() => null)
     if (res?.ok) {
@@ -1123,9 +1122,8 @@ export function CommunityGallery({
     setItems((prev) => prev.map(flip))
     setDetailItem((cur) => (cur ? flip(cur) : cur))
     try {
-      const res = await fetch(`/api/amber/${encodeURIComponent(amberId)}/like`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(amberId)}/like`, {
         method: 'POST',
-        credentials: 'same-origin',
       })
       if (!res.ok) throw new Error('like failed')
       const data = await res.json()
@@ -1256,12 +1254,11 @@ export function CommunityGallery({
     if (!activeZone?.id || zoneActionBusy) return
     setZoneActionBusy(true)
     try {
-      const res = await fetch(
+      const res = await authedFetch(
         `/alicebyte-console/api/zones/${encodeURIComponent(activeZone.id)}/ambers`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
           body: JSON.stringify({ amberId, mode, isPinned }),
         }
       )
@@ -1346,9 +1343,8 @@ export function CommunityGallery({
               : 'webp'
         form.append('poster', uploadTriggerResult.posterBlob, `poster.${posterExt}`)
       }
-      const res = await fetch('/api/amber/upload', {
+      const res = await authedFetch('/api/amber/upload', {
         method: 'POST',
-        credentials: 'same-origin',
         body: form,
       })
       const data = await res.json().catch(() => ({}))
@@ -1398,10 +1394,9 @@ export function CommunityGallery({
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 10)
-      const res = await fetch(`/api/amber/${encodeURIComponent(editingItem.id)}`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(editingItem.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({
           title: editTitle.trim(),
           category: editCategory,
@@ -1444,10 +1439,9 @@ export function CommunityGallery({
     if (!reportTarget) return
     setReportMsg('')
     try {
-      const res = await fetch(`/api/amber/${encodeURIComponent(reportTarget.id)}/report`, {
+      const res = await authedFetch(`/api/amber/${encodeURIComponent(reportTarget.id)}/report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
         body: JSON.stringify({
           reason: reportReason,
           detail: reportDetail,

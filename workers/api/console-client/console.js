@@ -229,14 +229,62 @@ sudoForm?.addEventListener('submit', async (e) => {
   }
 })
 
+let pendingSessionRefresh = null
+let lastConsoleSessionCheckAt = 0
+
+async function runConsoleRefresh() {
+  const res = await fetch('/api/auth/refresh', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+  })
+  if (res.ok) {
+    const data = await res.json().catch(() => ({}))
+    return data.user || null
+  }
+  if (res.status === 409) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    const sesRes = await fetch('/api/auth/session', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    })
+    if (sesRes.ok) {
+      const data = await sesRes.json().catch(() => ({}))
+      return data.user || null
+    }
+  }
+  return null
+}
+
+function refreshConsoleSession() {
+  if (pendingSessionRefresh) return pendingSessionRefresh
+  const execute = () => runConsoleRefresh().catch(() => null)
+  const useLock = typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function'
+  const promise = (useLock ? navigator.locks.request('alicebyte-session-refresh', execute) : execute()).finally(
+    () => {
+      if (pendingSessionRefresh === promise) pendingSessionRefresh = null
+    }
+  )
+  pendingSessionRefresh = promise
+  return promise
+}
+
 async function req(url, options = {}) {
-  const { _sudoRetried, ...fetchOpts } = options
+  const { _sudoRetried, _authRetried, ...fetchOpts } = options
   const res = await fetch(url, { credentials: 'same-origin', ...fetchOpts })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if (res.status === 401 && !_authRetried && !String(url).startsWith('/api/auth/')) {
+      const refreshedUser = await refreshConsoleSession()
+      if (refreshedUser) {
+        currentUser = refreshedUser
+        lastConsoleSessionCheckAt = Date.now()
+        return req(url, { ...fetchOpts, _sudoRetried, _authRetried: true })
+      }
+    }
     if (res.status === 403 && data.code === 'STEP_UP_REQUIRED' && !_sudoRetried) {
       await requestSudoConfirmation(data.error)
-      return req(url, { ...fetchOpts, _sudoRetried: true })
+      return req(url, { ...fetchOpts, _sudoRetried: true, _authRetried })
     }
     const err = new Error(data.error || `HTTP ${res.status}`)
     err.code = data.code || ''
@@ -2260,6 +2308,7 @@ mfaForm?.addEventListener('submit', async (e) => {
 })
 
 async function boot(keepTab = false) {
+  lastConsoleSessionCheckAt = Date.now()
   let { user, hasRefresh, turnstileEnabled, turnstileSiteKey } = await req('/api/auth/session').catch(
     () => ({
       user: null,
@@ -2269,8 +2318,7 @@ async function boot(keepTab = false) {
     })
   )
   if (!user && hasRefresh) {
-    const ref = await req('/api/auth/refresh', { method: 'POST' }).catch(() => ({ user: null }))
-    user = ref.user || null
+    user = await refreshConsoleSession()
   }
   currentUser = user
   if (!user) {
@@ -2532,6 +2580,27 @@ editForm?.addEventListener('submit', async (e) => {
   } finally {
     if (saveBtn) saveBtn.disabled = false
   }
+})
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !currentUser || Date.now() - lastConsoleSessionCheckAt < 60_000) return
+  lastConsoleSessionCheckAt = Date.now()
+  req('/api/auth/session')
+    .then(async (data) => {
+      if (data?.user) {
+        currentUser = data.user
+        return
+      }
+      if (data?.hasRefresh) {
+        const refreshed = await refreshConsoleSession()
+        if (refreshed) {
+          currentUser = refreshed
+          return
+        }
+      }
+      boot(true)
+    })
+    .catch(() => {})
 })
 
 boot()
