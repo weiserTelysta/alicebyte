@@ -234,14 +234,14 @@ export const routes = [
     ja: 'Bilibili 動画から数秒だけ原画質 MP4 を切り出す方法',
     en: 'Extract Original-Quality MP4 Clips from Bilibili by Seconds',
     titles: {
-      zh: 'B 站视频怎么只截取几秒原画 MP4 片段？无损导出教程｜AliceByte 赛博琥珀',
+      zh: 'B 站视频怎么只截取几秒原画 MP4 片段？精准导出教程｜AliceByte 赛博琥珀',
       ja: 'Bilibili 動画の好きな数秒だけを原画質 MP4 で切り出す方法｜AliceByte',
       en: 'How to Extract Original-Quality MP4 Clips from Bilibili Videos｜AliceByte',
     },
     descriptions: {
-      zh: '只需要 B 站长视频里的 5 秒高光镜头？使用 AliceByte 赛博琥珀的 DASH 按秒拉取与「更多格式 → 原画 MP4」流拷贝导出，零云端上传直接保存原分辨率 MP4、动态 WebP 或 APNG。',
-      ja: 'Bilibili の長尺動画から数秒のハイライトだけを原画質 MP4 で保存したいときの最短手順。ストリームコピーによる高速書き出しと、アニメ WebP・APNG 出力も解説します。',
-      en: 'Need just a 5-second highlight from a long Bilibili video? Slice exact seconds in Cyber Amber and export original-resolution MP4, animated WebP, or lossless APNG 100% locally.',
+      zh: '只需要 B 站长视频里的 5 秒高光镜头？使用 AliceByte 赛博琥珀的 DASH 按秒拉取与「更多格式 → 原画 MP4」帧级精准导出，零云端上传直接保存原分辨率 MP4、动态 WebP 或 APNG。',
+      ja: 'Bilibili の長尺動画から数秒のハイライトだけを原画質 MP4 で保存したいときの最短手順。フレーム単位で正確な H.264 書き出しと、アニメ WebP・APNG 出力も解説します。',
+      en: 'Need just a 5-second highlight from a long Bilibili video? Slice exact seconds in Cyber Amber and export frame-accurate original-resolution MP4, animated WebP, or lossless APNG 100% locally.',
     },
   },
 ]

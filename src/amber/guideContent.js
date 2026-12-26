@@ -236,8 +236,8 @@ export const guideContent = {
   guideBiliMp4: {
     zh: {
       kicker: '使用指南 · 原画 MP4 片段截取',
-      h1: 'B 站视频怎么只截取几秒原画 MP4？无需下载整片的无损导出方法',
-      lead: '想保存 B 站视频里的 5 秒高光镜头用于本地留存、聊天转发或二次剪辑，却不想下载整部几十分钟的原片？赛博琥珀支持按秒拉取 DASH 片段，并直接以无损流拷贝导出原画 MP4。',
+      h1: 'B 站视频怎么只截取几秒原画 MP4？无需下载整片的精准导出方法',
+      lead: '想保存 B 站视频里的 5 秒高光镜头用于本地留存、聊天转发或二次剪辑，却不想下载整部几十分钟的原片？赛博琥珀支持按秒拉取 DASH 片段，并以原分辨率视觉无损 H.264 帧级精准导出原画 MP4。',
       cta: '打开赛博琥珀截取原画 MP4',
       secondaryCta: '浏览社区琥珀陈列',
       stepsHeading: '3 步导出原画 MP4 片段',
@@ -248,7 +248,7 @@ export const guideContent = {
         },
         {
           title: '如需裁切画面，可在「微调」中框选区域',
-          desc: '不裁切时导出走 `-c copy` 零重编码无损流拷贝，保留 100% 原始分辨率与帧率；若设置了画面裁切，则自动以原分辨率视觉无损 H.264（CRF 18）重编码。',
+          desc: '无论是否裁切画面，导出均采用原分辨率视觉无损 H.264（CRF 18、yuv420p）帧级精准编码，起止帧与 GIF 严格一致，避免关键帧错位导致的前后多出画面。',
         },
         {
           title: '点击「更多格式 ▾」选择原画 MP4（或动态 WebP / APNG）',
@@ -259,7 +259,7 @@ export const guideContent = {
       faqs: [
         {
           q: '原画 MP4 导出会降低原视频的分辨率吗？',
-          a: '不会。未裁切时采用 FFmpeg 无损流拷贝（stream copy），直接复用原片视频流，1080p 源片导出即为 1080p 原画 MP4。',
+          a: '不会。导出保持 100% 原始分辨率，并以高码率视觉无损 H.264（CRF 18、yuv420p）逐帧精准裁切输出，1080p 源片导出即为 1080p 原画 MP4，且全平台播放器都能准确从指定首帧起播。',
         },
         {
           q: '为什么 B 站导出的原画 MP4 没有声音？',
@@ -275,7 +275,7 @@ export const guideContent = {
     en: {
       kicker: 'Guide · Original MP4 Clip Extraction',
       h1: 'How to Extract Original-Quality MP4 Clips from Bilibili by Seconds',
-      lead: 'Need just a 5-second highlight from a 40-minute Bilibili video for local archiving or editing? Cyber Amber fetches only your target seconds via DASH ranges and exports an original-resolution MP4 with lossless stream copy.',
+      lead: 'Need just a 5-second highlight from a 40-minute Bilibili video for local archiving or editing? Cyber Amber fetches only your target seconds via DASH ranges and exports a frame-accurate, original-resolution H.264 MP4 locally.',
       cta: 'Extract an MP4 Clip in Cyber Amber',
       secondaryCta: 'Explore Community Gallery',
       stepsHeading: '3 Steps to Export Source MP4',
@@ -286,7 +286,7 @@ export const guideContent = {
         },
         {
           title: 'Optional: trim or crop inside Trim & Crop',
-          desc: 'Uncropped clips use zero-reencode stream copy (-c copy) to keep 100% original resolution and frame rate. Cropped clips fall back to visually lossless H.264 (CRF 18) at full resolution.',
+          desc: 'Exports use frame-accurate, visually lossless H.264 (CRF 18, yuv420p) at 100% original resolution so start and end frames match the GIF exactly with no keyframe pre-roll bleed.',
         },
         {
           title: 'Open More Formats ▾ and select Source MP4',
@@ -297,7 +297,7 @@ export const guideContent = {
       faqs: [
         {
           q: 'Does Source MP4 downscale my video?',
-          a: 'No. Uncropped exports use FFmpeg stream copy, preserving the exact source resolution and frame rate (e.g., 1080p stays 1080p).',
+          a: 'No. Exports keep 100% source resolution using visually lossless H.264 (CRF 18, yuv420p) with frame-accurate trimming, so 1080p stays 1080p and plays cleanly in every player.',
         },
         {
           q: 'Does the exported MP4 include audio?',
@@ -313,7 +313,7 @@ export const guideContent = {
     ja: {
       kicker: 'ガイド · 原画質 MP4 切り出し',
       h1: 'Bilibili 動画から数秒だけ原画質 MP4 を切り出す方法',
-      lead: '長尺の Bilibili 動画から 5 秒のハイライトだけをローカル保存・再編集用に抜き出したいとき、動画全体を落とす必要はありません。サイバーアンバーなら指定秒数だけを取得し、無劣化ストリームコピーで原画質 MP4 を書き出せます。',
+      lead: '長尺の Bilibili 動画から 5 秒のハイライトだけをローカル保存・再編集用に抜き出したいとき、動画全体を落とす必要はありません。サイバーアンバーなら指定秒数だけを取得し、フレーム単位で正確な原画質 H.264 MP4 を書き出せます。',
       cta: 'サイバーアンバーで原画質 MP4 を切り出す',
       secondaryCta: 'コミュニティ展示を見る',
       stepsHeading: '3 ステップで原画質 MP4 を保存',
@@ -324,7 +324,7 @@ export const guideContent = {
         },
         {
           title: '必要に応じて「微調整」でトリミング',
-          desc: '切り抜きなしの場合は -c copy の高速無劣化ストリームコピーで元の解像度・フレームレートを 100% 維持。切り抜き時は原画質のまま H.264 (CRF 18) で再エンコードします。',
+          desc: '切り抜きの有無にかかわらず、元の解像度を 100% 維持した視覚的無劣化 H.264 (CRF 18・yuv420p) でフレーム単位に正確に書き出すため、前後に余計な映像が混ざりません。',
         },
         {
           title: '「他の形式 ▾」から「原画質 MP4」を選択',
@@ -335,7 +335,7 @@ export const guideContent = {
       faqs: [
         {
           q: '原画質 MP4 の書き出しで解像度は落ちますか？',
-          a: 'いいえ。切り抜きなしの場合は FFmpeg のストリームコピーを使うため、1080p の元映像はそのまま 1080p の MP4 として出力されます。',
+          a: 'いいえ。元の解像度を維持したまま視覚的無劣化の H.264 (CRF 18・yuv420p) でフレーム単位に正確に切り出すため、1080p の元映像はそのまま 1080p の MP4 として出力されます。',
         },
         {
           q: '音声は含まれますか？',
